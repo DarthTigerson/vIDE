@@ -20,6 +20,9 @@ import { useTabContextMenuStore } from '@/stores/tabContextMenuStore'
 import { useTabDragStore } from '@/stores/tabDragStore'
 import { isScratchTab } from './paths'
 import { requestCloseTab } from '@/stores/discardScratchStore'
+import { useGeneralSettingsStore } from '@/stores/generalSettingsStore'
+import { openNewBrowserTab } from '@/lib/openBrowserTab'
+import { NewTabMenu, type NewTabChoice } from './NewTabMenu'
 
 export function TabBar({ paneId }: { paneId: string }) {
   const tabs = useEditorStore((s) => s.tabs)
@@ -40,6 +43,14 @@ export function TabBar({ paneId }: { paneId: string }) {
   const moveTabWithinPane = useEditorStore((s) => s.moveTabWithinPane)
   const moveTabBetweenPanes = useEditorStore((s) => s.moveTabBetweenPanes)
   const setPaneActive = useEditorStore((s) => s.setPaneActive)
+  const newTabButton = useGeneralSettingsStore((s) => s.newTabButton)
+  // Right edge and bottom of the "+" while its "Choose each time" menu is open.
+  const [newTabMenu, setNewTabMenu] = useState<{ x: number; y: number } | null>(null)
+  const closeNewTabMenu = useCallback(() => setNewTabMenu(null), [])
+  const openNewTab = (choice: NewTabChoice) => {
+    if (choice === 'browser') openNewBrowserTab(paneId)
+    else openScratchTab(paneId)
+  }
 
   const activePath = paneTabs[paneId] ?? null
   const paneTabPaths = orderTabsForDisplay(paneTabLists[paneId] ?? [], pinnedPaths)
@@ -281,17 +292,35 @@ export function TabBar({ paneId }: { paneId: string }) {
           </div>
         )
       })}
-      {/* Same as the bottom terminal panel's "+": a new blank file, like
-          double-clicking the empty strip. */}
+      {/* Opens what Settings > General > "New tab button" says: a blank file
+          (like double-clicking the empty strip), a browser tab, or a menu
+          offering both. Always in this pane, since the click names it. */}
       <button
         type="button"
-        aria-label="New file"
-        title="New file"
-        className="flex w-7 shrink-0 items-center justify-center text-base leading-none text-fg-muted hover:text-fg"
-        onClick={() => openScratchTab(paneId)}
+        aria-label={newTabButton === 'ask' ? 'New tab' : newTabButton === 'browser' ? 'New browser tab' : 'New file'}
+        title={newTabButton === 'ask' ? 'New tab' : newTabButton === 'browser' ? 'New browser tab' : 'New file'}
+        aria-haspopup={newTabButton === 'ask' ? 'menu' : undefined}
+        aria-expanded={newTabButton === 'ask' ? newTabMenu !== null : undefined}
+        className={[
+          'flex shrink-0 items-center justify-center gap-0.5 text-base leading-none text-fg-muted hover:text-fg',
+          newTabButton === 'ask' ? 'w-9' : 'w-7',
+          newTabMenu ? 'text-fg' : '',
+        ].join(' ')}
+        onClick={(e) => {
+          if (newTabButton !== 'ask') { openNewTab(newTabButton); return }
+          e.stopPropagation()
+          if (newTabMenu) { setNewTabMenu(null); return }
+          const rect = e.currentTarget.getBoundingClientRect()
+          setNewTabMenu({ x: rect.right, y: rect.bottom + 2 })
+        }}
         onDoubleClick={(e) => e.stopPropagation()}
       >
         +
+        {newTabButton === 'ask' && (
+          <svg width="7" height="7" viewBox="0 0 7 7" fill="none" stroke="currentColor" strokeWidth="1.1" aria-hidden="true">
+            <path d="M1 2.5l2.5 2.5 2.5-2.5" />
+          </svg>
+        )}
       </button>
       </div>
       {/* Outside the scrolling list on purpose: padding on the list itself
@@ -302,6 +331,9 @@ export function TabBar({ paneId }: { paneId: string }) {
         title="Double-click for a new file"
         onDoubleClick={() => openScratchTab(paneId)}
       />
+      {newTabMenu && (
+        <NewTabMenu x={newTabMenu.x} y={newTabMenu.y} onPick={openNewTab} onClose={closeNewTabMenu} />
+      )}
       {hoverTip && !contextMenu && <TabTooltip label={hoverTip.label} anchor={hoverTip.anchor} />}
       {contextMenu && (
         <TabContextMenu
