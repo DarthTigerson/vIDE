@@ -1,4 +1,9 @@
 # vIDE
+## v0.3.9 (2026-12-13)
+- **New tab button**: a new setting in Settings > General chooses what the + at the end of each editor tab bar opens: a blank file (as before), a browser tab, or a small menu to pick either each time. The new tab always opens in the window whose + you clicked. Double-clicking the empty tab strip still opens a blank file
+- **Updated libraries**: fixed known vulnerabilities in vIDE's dependencies and build tools, including `cross-spawn`, `tar`, `node-forge`, `minimatch` and `dompurify`
+
+
 ## v0.3.8 (2026-11-22)
 - **Expired Claude login**: when generating a commit message fails because your Claude login has expired, the notification bell now says so and has a Log in button. Clicking it opens a new Claude session and runs `/login` for you
 - **Find and replace per pane**: with the editor split, each pane now has its own find box, with its own search text, replacement and options, so searching in one pane no longer changes another
