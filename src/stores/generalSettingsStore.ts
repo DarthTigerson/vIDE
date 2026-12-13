@@ -7,6 +7,7 @@ const NEW_TAB_PANE_KEY = 'vide:general:newTabPane'
 const LEGACY_OPEN_IN_BIGGEST_PANE_KEY = 'vide:general:openInBiggestPane'
 const FILE_TREE_GIT_STATUS_KEY = 'vide:general:fileTreeGitStatus'
 const AGENT_BAR_MODE_KEY = 'vide:general:agentBarMode'
+const NEW_TAB_BUTTON_KEY = 'vide:general:newTabButton'
 
 // How the file tree shows each file's git status (Settings > General > File
 // Tree): nothing, just the M/A/D/R/U letter, or the letter plus coloured
@@ -23,6 +24,11 @@ export type NewTabPane = 'active' | 'biggest'
 // chevron toggle that collapses/expands it, or icons only that widen while
 // hovered.
 export type AgentBarMode = 'collapse' | 'hover'
+
+// What the "+" at the end of each editor tab bar opens (Settings > General):
+// a blank file, a browser tab, or a small menu offering both.
+export type NewTabButton = 'blank' | 'browser' | 'ask'
+const NEW_TAB_BUTTON_VALUES: NewTabButton[] = ['blank', 'browser', 'ask']
 
 // editorStore imports this store, so it loads in every test that touches
 // tabs, including plain-node ones with no localStorage. Reads fall back to
@@ -50,6 +56,11 @@ function getAgentBarMode(): AgentBarMode {
   return read(AGENT_BAR_MODE_KEY) === 'hover' ? 'hover' : 'collapse'
 }
 
+function getNewTabButton(): NewTabButton {
+  const value = read(NEW_TAB_BUTTON_KEY) as NewTabButton | null
+  return value && NEW_TAB_BUTTON_VALUES.includes(value) ? value : 'blank'
+}
+
 interface GeneralSettingsStore {
   newTabPane: NewTabPane
   setNewTabPane: (value: NewTabPane) => void
@@ -57,6 +68,8 @@ interface GeneralSettingsStore {
   setFileTreeGitStatus: (value: FileTreeGitStatus) => void
   agentBarMode: AgentBarMode
   setAgentBarMode: (value: AgentBarMode) => void
+  newTabButton: NewTabButton
+  setNewTabButton: (value: NewTabButton) => void
 }
 
 export const useGeneralSettingsStore = create<GeneralSettingsStore>((set) => ({
@@ -81,6 +94,14 @@ export const useGeneralSettingsStore = create<GeneralSettingsStore>((set) => ({
   setAgentBarMode: (value) => {
     localStorage.setItem(AGENT_BAR_MODE_KEY, value)
     set({ agentBarMode: value })
+    notifySettingChanged()
+  },
+
+  newTabButton: getNewTabButton(),
+
+  setNewTabButton: (value) => {
+    localStorage.setItem(NEW_TAB_BUTTON_KEY, value)
+    set({ newTabButton: value })
     notifySettingChanged()
   },
 }))

@@ -1,11 +1,11 @@
 import { useState, useEffect } from 'react'
 import { useOnboardingStore } from '@/stores/onboardingStore'
-import { useGeneralSettingsStore, type NewTabPane, type AgentBarMode } from '@/stores/generalSettingsStore'
+import { useGeneralSettingsStore, type NewTabPane, type AgentBarMode, type NewTabButton } from '@/stores/generalSettingsStore'
 import { useConfigRepoStore } from '@/stores/configRepoStore'
 import { RadioGroup } from '@/components/ui/RadioGroup'
 import { TextField } from './SettingsLayout'
 import { FeatureBlock, SettingRow } from './FeatureBlock'
-import { AgentBarPreview, NewTabPreview, SyncPreview } from './previews/generalPreviews'
+import { AgentBarPreview, NewTabButtonPreview, NewTabPreview, SyncPreview } from './previews/generalPreviews'
 import { SyncStatusPill } from './SyncStatusPill'
 
 const SYNC_ITEMS = [
@@ -24,6 +24,8 @@ export function GeneralSettingsPage() {
 
   const newTabPane = useGeneralSettingsStore((s) => s.newTabPane)
   const setNewTabPane = useGeneralSettingsStore((s) => s.setNewTabPane)
+  const newTabButton = useGeneralSettingsStore((s) => s.newTabButton)
+  const setNewTabButton = useGeneralSettingsStore((s) => s.setNewTabButton)
   const agentBarMode = useGeneralSettingsStore((s) => s.agentBarMode)
   const setAgentBarMode = useGeneralSettingsStore((s) => s.setAgentBarMode)
 
@@ -66,6 +68,32 @@ export function GeneralSettingsPage() {
             {newTabPane === 'biggest'
               ? 'Tabs open in the largest editor window, so a small split never gets crowded.'
               : 'Tabs open in the window you last clicked in.'}
+          </p>
+        </FeatureBlock>
+
+        <FeatureBlock
+          title="New tab button"
+          description="What the + at the end of each editor window's tab bar opens. The new tab always opens in the window you clicked."
+          preview={<NewTabButtonPreview />}
+        >
+          <SettingRow label="Clicking + opens">
+            <RadioGroup<NewTabButton>
+              ariaLabel="Clicking + opens"
+              value={newTabButton}
+              onChange={setNewTabButton}
+              options={[
+                { value: 'blank', label: 'Blank file' },
+                { value: 'browser', label: 'Browser' },
+                { value: 'ask', label: 'Choose each time' },
+              ]}
+            />
+          </SettingRow>
+          <p className="max-w-[460px] text-xs text-fg-muted">
+            {newTabButton === 'browser'
+              ? 'The + opens a new browser tab.'
+              : newTabButton === 'ask'
+                ? 'The + shows a small menu to pick a blank file or a browser tab.'
+                : 'The + opens an empty Untitled file. Double-clicking the empty tab strip always does this too.'}
           </p>
         </FeatureBlock>
 

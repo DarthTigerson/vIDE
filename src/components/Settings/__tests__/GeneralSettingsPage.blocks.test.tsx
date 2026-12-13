@@ -18,9 +18,23 @@ afterEach(cleanup)
 const block = (name: string) => screen.getByRole('region', { name })
 
 describe('GeneralSettingsPage — feature blocks', () => {
-  it('lays the page out as Tabs, Agent panel, vIDE Sync and Setup wizard', () => {
+  it('lays the page out as Tabs, New tab button, Agent panel, vIDE Sync and Setup wizard', () => {
     render(<GeneralSettingsPage />)
-    expect(screen.getAllByRole('region').map((r) => r.getAttribute('aria-label'))).toEqual(['Tabs', 'Agent panel', 'vIDE Sync', 'Setup wizard'])
+    expect(screen.getAllByRole('region').map((r) => r.getAttribute('aria-label'))).toEqual(['Tabs', 'New tab button', 'Agent panel', 'vIDE Sync', 'Setup wizard'])
+  })
+
+  it('previews what the + opens for each New tab button choice', () => {
+    const { rerender } = render(<GeneralSettingsPage />)
+    const preview = () => screen.getByTestId('new-tab-button-preview')
+    expect(preview().querySelector('[data-new]')).toHaveTextContent('Untitled-1')
+    useGeneralSettingsStore.setState({ newTabButton: 'browser' })
+    rerender(<GeneralSettingsPage />)
+    expect(preview().querySelector('[data-new]')).toHaveTextContent('New Tab')
+    useGeneralSettingsStore.setState({ newTabButton: 'ask' })
+    rerender(<GeneralSettingsPage />)
+    expect(preview().querySelector('[data-new]')).toBeNull()
+    expect(preview().querySelector('[data-new-tab-menu]')).toHaveTextContent('Blank fileBrowser')
+    useGeneralSettingsStore.setState({ newTabButton: 'blank' })
   })
 
   it('draws the new tab in the biggest or the active window', () => {

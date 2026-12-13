@@ -29,9 +29,9 @@
     "d3-force": "^3.0.1",
     "diff": "^9.0.0",
     "fflate": "^0.8.3",
-    "minimatch": "^11.0.9",
+    "minimatch": "^11.0.13",
     "monaco-editor": "^0.57.0",
-    "node-forge": "^1.4.3",
+    "node-forge": "^1.4.4",
     "node-pty": "^1.1.0",
     "pdfjs-dist": "^6.5.438",
     "qrcode": "^1.5.4",
@@ -68,7 +68,10 @@
     "vitest": "^5.1.0"
   },
   "overrides": {
-    "dompurify": "^3.4.17"
+    "dompurify": "^3.5.1",
+    "cross-spawn": "^7.1.2",
+    "tar": "^8.1.8",
+    "node-gyp": "^13.2.0"
   },
   "allowScripts": {
     "electron@45.3.4": true

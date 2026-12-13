@@ -72,3 +72,35 @@ describe('generalSettingsStore — open new tabs in', () => {
     expect(notifySettingChanged).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('generalSettingsStore — new tab button', () => {
+  beforeEach(() => {
+    Object.keys(store).forEach((k) => delete store[k])
+    vi.mocked(notifySettingChanged).mockClear()
+  })
+
+  it('opens a blank file by default', async () => {
+    vi.resetModules()
+    const { useGeneralSettingsStore: fresh } = await import('../generalSettingsStore')
+    expect(fresh.getState().newTabButton).toBe('blank')
+  })
+
+  it('saves the choice under the general sync prefix and pushes it to vIDE Sync', () => {
+    useGeneralSettingsStore.getState().setNewTabButton('ask')
+    expect(useGeneralSettingsStore.getState().newTabButton).toBe('ask')
+    expect(store['vide:general:newTabButton']).toBe('ask')
+    expect(notifySettingChanged).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps a saved choice and ignores an unknown one', async () => {
+    store['vide:general:newTabButton'] = 'browser'
+    vi.resetModules()
+    let fresh = (await import('../generalSettingsStore')).useGeneralSettingsStore
+    expect(fresh.getState().newTabButton).toBe('browser')
+
+    store['vide:general:newTabButton'] = 'terminal'
+    vi.resetModules()
+    fresh = (await import('../generalSettingsStore')).useGeneralSettingsStore
+    expect(fresh.getState().newTabButton).toBe('blank')
+  })
+})
