@@ -1,5 +1,12 @@
 # vIDE
+## v0.3.10 (2026-12-13)
+**Bug fixes**
+- Fixed the v0.3.9 release failing to build. Release builds now run on Node.js 24, which the updated build tools need
+
+
 ## v0.3.9 (2026-12-13)
+Not released: the release build failed. Its changes ship in v0.3.10.
+
 - **New tab button**: a new setting in Settings > General chooses what the + at the end of each editor tab bar opens: a blank file (as before), a browser tab, or a small menu to pick either each time. The new tab always opens in the window whose + you clicked. Double-clicking the empty tab strip still opens a blank file
 - **Updated libraries**: fixed known vulnerabilities in vIDE's dependencies and build tools, including `cross-spawn`, `tar`, `node-forge`, `minimatch` and `dompurify`
 
