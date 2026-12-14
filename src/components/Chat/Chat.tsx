@@ -9,6 +9,7 @@ import { useCustomThemeStore, effectiveXtermTheme } from '@/stores/customThemeSt
 import { useFontSizeStore } from '@/stores/fontSizeStore'
 import { useInstanceFontSizeStore } from '@/stores/instanceFontSizeStore'
 import { useDisplayStore, type PanelStyle } from '@/stores/displayStore'
+import { usePeekEventStore } from '@/stores/peekEventStore'
 import { BridgeChat } from './BridgeChat'
 import { toLaunchConfig, useLlamaModelsStore } from '@/stores/llamaModelsStore'
 import { useLlamaStore } from '@/stores/llamaStore'
@@ -132,8 +133,13 @@ export function Chat() {
   const activeInstanceRef = useRef<string>(activeInstanceId)
   const isFirstRestart = useRef(true)
   const seenFocusTokenRef = useRef(focusToken)
-  const [menu, setMenu] = useState<{ x: number; y: number; selection: string; instanceId: string } | null>(null)
+  const [menu, setMenu] = useState<{ x: number; y: number; selection: string; instanceId: string; appOwnsMouse: boolean } | null>(null)
   const closeMenu = useCallback(() => setMenu(null), [])
+  // Copy while Claude Code owns the mouse: its own highlight is already on
+  // the clipboard, so Copy explains that instead of overwriting it.
+  const showCopyNotice = useCallback(() => {
+    usePeekEventStore.getState().show('Already copied: Claude Code copies highlighted text automatically', 'claude')
+  }, [])
   const pasteIntoClaude = useCallback((text: string) => {
     const xterm = menu ? terminalsRef.current[menu.instanceId]?.xterm : undefined
     if (!xterm) return
@@ -436,10 +442,16 @@ export function Chat() {
               const instanceId = activeInstanceRef.current
               const xterm = terminalsRef.current[instanceId]?.xterm
               if (!xterm) return
+              // Claude Code's fullscreen TUI turns on mouse tracking and draws
+              // and copies its own highlight; xterm then holds no selection,
+              // and its macOS right-click word-select would make Copy put a
+              // single word over what Claude Code copied. Drop that word.
+              const appOwnsMouse = xterm.modes.mouseTrackingMode !== 'none'
+              if (appOwnsMouse) xterm.clearSelection()
               // Read after xterm's own right-click handling; joined so a path
               // or URL Claude Code wrapped across rows copies as one line.
-              const selection = xterm.hasSelection() ? joinedSelectionText(xterm) : ''
-              setMenu({ x: event.clientX, y: event.clientY, selection, instanceId })
+              const selection = !appOwnsMouse && xterm.hasSelection() ? joinedSelectionText(xterm) : ''
+              setMenu({ x: event.clientX, y: event.clientY, selection, instanceId, appOwnsMouse })
             }}
           />
           {menu && (
@@ -448,6 +460,7 @@ export function Chat() {
               y={menu.y}
               selection={menu.selection}
               onPaste={pasteIntoClaude}
+              onCopy={menu.appOwnsMouse ? showCopyNotice : undefined}
               copyPasteOnly
               onClose={closeMenu}
             />
