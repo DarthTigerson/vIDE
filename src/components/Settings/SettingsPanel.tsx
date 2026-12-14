@@ -1,18 +1,16 @@
-import { useState, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { useEditorStore } from '@/stores/editorStore'
 import {
   GENERAL_SETTINGS_TAB_PATH, DISPLAY_TAB_PATH, EDITOR_SETTINGS_TAB_PATH, GIT_SETTINGS_TAB_PATH, FILE_TREE_SETTINGS_TAB_PATH,
   BROWSER_SETTINGS_TAB_PATH, CLAUDE_SETTINGS_TAB_PATH, BRIDGE_SETTINGS_TAB_PATH, GRAPHIFY_SETTINGS_TAB_PATH,
   MOBILE_SETTINGS_TAB_PATH, NOTES_SETTINGS_TAB_PATH, SCRIPTS_SETTINGS_TAB_PATH,
-  TODO_SETTINGS_TAB_PATH, LLAMA_SETTINGS_TAB_PATH, ABOUT_SETTINGS_TAB_PATH, STORE_SETTINGS_TAB_PATH, AGENT_TOOLING_SETTINGS_TAB_PATH, buildAppSettingsPath, buildStoreAppPath,
+  TODO_SETTINGS_TAB_PATH, LLAMA_SETTINGS_TAB_PATH, ABOUT_SETTINGS_TAB_PATH, STORE_SETTINGS_TAB_PATH, AGENT_TOOLING_SETTINGS_TAB_PATH, buildAppSettingsPath,
 } from './paths'
 import { useAppContribStore } from '@/apps/appContribStore'
 import { StoreBagIcon } from '@/components/Store/storeUi'
-import { UninstallAppConfirm } from '@/components/Store/UninstallAppConfirm'
+import { useStoreAppMenu } from '@/components/Store/useStoreAppMenu'
 import { AllAppsContextMenu } from '@/components/AllApps/AllAppsContextMenu'
-import { useStoreStore, findStoreApp } from '@/stores/storeStore'
-import { usePeekEventStore } from '@/stores/peekEventStore'
-import { hasUpdate } from '@/lib/storeUpdates'
+import { MoreButton, useRowMenu } from '@/components/ui/RowMenu'
 import {
   SettingsIcon, EditorIcon, DisplaySettingsIcon, FilesIcon, ClaudeIcon, BridgeIcon, GitIcon,
   BrowserIcon, GraphIcon, PhoneIcon, NotesIcon, ScriptsIcon, TodoIcon, LlamaIcon, McpIcon,
@@ -142,77 +140,25 @@ function NavRow({ item, isActive }: { item: NavItem; isActive: boolean }) {
   )
 }
 
-function peekError(error: string) {
-  usePeekEventStore.getState().show(error, 'info')
-}
-
 // A store app's row: the same nav button plus a menu (⋯ or right-click) to open
-// its Store page, update it and uninstall it. Each item is left out when it
-// can't apply: not in the catalog, no update, a dev app, or a request running.
+// its Store page, update it and uninstall it.
 function AppNavRow({ item, appId, isActive }: { item: NavItem; appId: string; isActive: boolean }) {
-  const installed = useAppContribStore((s) => s.apps.find((a) => a.id === appId))
-  const listing = useStoreStore((s) => findStoreApp(s.registry, appId))
-  const busy = useStoreStore((s) => !!s.busy[appId])
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
-  const [confirming, setConfirming] = useState(false)
-
-  const canUpdate = !busy && hasUpdate(listing ?? undefined, installed)
-  const canUninstall = !busy && !!installed && installed.source !== 'dev'
-  const hasMenu = !!listing || canUpdate || canUninstall
-
-  const update = async () => {
-    await useStoreStore.getState().install(appId)
-    const error = useStoreStore.getState().errors[appId]
-    if (error) peekError(error)
-  }
-
+  const { actions, confirm } = useStoreAppMenu(appId, item.label)
+  const menu = useRowMenu(Object.values(actions).some(Boolean))
   return (
-    <div
-      className="relative"
-      onContextMenu={hasMenu ? (e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY }) } : undefined}
-    >
+    <div className="relative" onContextMenu={menu.onContextMenu}>
       <NavRow item={item} isActive={isActive} />
-      {hasMenu && (
-        <button
-          type="button"
-          aria-label={`${item.label} options`}
-          aria-haspopup="menu"
-          aria-expanded={!!menu}
-          onClick={(e) => {
-            // The menu closes on any window click, including this one.
-            e.stopPropagation()
-            const rect = e.currentTarget.getBoundingClientRect()
-            setMenu(menu ? null : { x: rect.left, y: rect.bottom + 2 })
-          }}
-          className="absolute right-2 top-1/2 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded-sm text-fg-muted transition-colors hover:bg-white/10 hover:text-fg"
-        >
-          <MoreIcon />
-        </button>
-      )}
-      {menu && hasMenu && (
-        <AllAppsContextMenu
-          x={menu.x}
-          y={menu.y}
-          onOpenInStore={listing ? () => useEditorStore.getState().openTab({ path: buildStoreAppPath(appId), content: '', dirty: false }) : undefined}
-          onUpdate={canUpdate ? () => void update() : undefined}
-          onUninstall={canUninstall ? () => setConfirming(true) : undefined}
-          onClose={() => setMenu(null)}
+      {menu.available && (
+        <MoreButton
+          label={`${item.label} options`}
+          expanded={!!menu.position}
+          onClick={menu.onButtonClick}
+          className="absolute right-2 top-1/2 -translate-y-1/2"
         />
       )}
-      {confirming && (
-        <UninstallAppConfirm appId={appId} name={installed?.name ?? item.label} onError={peekError} onClose={() => setConfirming(false)} />
-      )}
+      {menu.position && <AllAppsContextMenu {...menu.position} {...actions} onClose={menu.close} />}
+      {confirm}
     </div>
-  )
-}
-
-function MoreIcon() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-      <circle cx="5" cy="12" r="1.75" />
-      <circle cx="12" cy="12" r="1.75" />
-      <circle cx="19" cy="12" r="1.75" />
-    </svg>
   )
 }
 

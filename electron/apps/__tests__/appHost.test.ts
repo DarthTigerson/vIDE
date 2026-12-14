@@ -360,6 +360,18 @@ describe('AppHost', () => {
     expect(broadcast).toHaveBeenCalledWith('apps:changed')
   })
 
+  it('lists the icon as a URL the renderer can load, also while the app is off', async () => {
+    installFixture()
+    const manifestPath = join(dir, 'hello', '1.0.0', 'manifest.json')
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
+    writeFileSync(manifestPath, JSON.stringify({ ...manifest, icon: 'assets/icon.svg' }))
+    writeInstalled(dir, [{ ...record('hello'), disabled: true }])
+    const host = make()
+    await host.start()
+    expect(host.list()[0]).toMatchObject({ status: 'disabled', icon: 'vide-app://hello/assets/icon.svg?v=1.0.0' })
+    expect(host.rootFor('hello')).not.toBeNull()
+  })
+
   it('a reloaded dev folder gets a fresh renderer URL', async () => {
     const devDir = join(dir, 'devsrc')
     cpSync(FIXTURE, devDir, { recursive: true })

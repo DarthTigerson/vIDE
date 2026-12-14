@@ -15,6 +15,7 @@ export interface AppInfo {
   // vide-app:// URL of the manifest's `style`, versioned like rendererUrl.
   styleUrl?: string
   hasMain: boolean
+  // vide-app:// URL of the manifest's `icon`, versioned like rendererUrl.
   icon?: string
   contributes: AppContributes
   // Tools the app offers agents (also for disabled apps, so the Store/Settings can list them).

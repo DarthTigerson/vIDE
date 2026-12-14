@@ -51,43 +51,102 @@ beforeEach(() => {
 })
 afterEach(() => { cleanup(); vi.clearAllMocks() })
 
+const listing = (version = '0.1.0') => ({
+  status: 'ok', languageServers: [],
+  apps: [{ id: 'duckduckgo', name: 'DuckDuckGo', description: 'Web search for every agent.', compatible: true, latest: { version } }],
+}) as never
+
+const card = (name: string) => screen.getByRole('listitem', { name })
+const menuItems = () => [...screen.getByRole('menu').querySelectorAll('button')].map((b) => b.textContent)
+
 describe('AgentToolingSettingsPage', () => {
-  it('lists the built-in servers with tool counts and an Always on label for docs', async () => {
+  it('lists the built-in servers with tool counts and the total that is on', async () => {
+    useTodoMcpStore.setState({ enabled: false })
     render(<AgentToolingSettingsPage />)
-    const builtIn = screen.getByRole('list', { name: 'Built in' })
-    expect(await within(builtIn).findByText('2 tools')).toBeInTheDocument()
-    expect(within(builtIn).getByText('vide-docs')).toBeInTheDocument()
-    expect(within(builtIn).queryByText('vide-search')).toBeNull()
-    expect(within(builtIn).getByText('Always on')).toBeInTheDocument()
-    expect(within(builtIn).getByRole('switch', { name: 'Enable vide-todos' })).toBeChecked()
+    expect(await within(card('vide-todos')).findByText('2 tools')).toBeInTheDocument()
+    expect(within(card('vide-todos')).getByText('Disabled')).toBeInTheDocument()
+    expect(screen.getByText(/of 6 tools on/)).toBeInTheDocument()
+  })
+
+  it('docs is always on and has no menu', () => {
+    render(<AgentToolingSettingsPage />)
+    expect(within(card('vide-docs')).getByText('Always on')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'vide-docs options' })).toBeNull()
+    fireEvent.contextMenu(card('vide-docs'))
+    expect(screen.queryByRole('menu')).toBeNull()
+  })
+
+  it('right-click disables a built-in server, and offers Enable once it is off', async () => {
+    render(<AgentToolingSettingsPage />)
+    fireEvent.contextMenu(card('vide-todos'))
+    expect(menuItems()).toEqual(['Disable'])
+    fireEvent.click(screen.getByText('Disable'))
+    expect(await within(card('vide-todos')).findByText('Disabled')).toBeInTheDocument()
+    expect(api.todosMcpDisable).toHaveBeenCalled()
+    fireEvent.click(await screen.findByRole('button', { name: 'vide-todos options' }))
+    expect(menuItems()).toEqual(['Enable'])
   })
 
   it('shows one empty line when no installed app adds tools', () => {
     useAppContribStore.setState({ apps: [app({ agentTools: [] }), app({ id: 'x', agentTools: undefined })] })
     render(<AgentToolingSettingsPage />)
     expect(screen.getByText('No installed Store app adds agent tools yet.')).toBeInTheDocument()
-    expect(screen.queryByRole('list', { name: 'From apps' })).toBeNull()
+    expect(screen.queryByRole('list', { name: 'From the Store' })).toBeNull()
   })
 
-  it('lists apps with tools, expands their tool list, and switches the app', () => {
+  it('expands an app card to its tool list', () => {
     useAppContribStore.setState({ apps: [app()] })
     render(<AgentToolingSettingsPage />)
-    const list = screen.getByRole('list', { name: 'From apps' })
-    expect(within(list).getByText('Store app · v0.1.0')).toBeInTheDocument()
-    expect(within(list).getByText('1 tool')).toBeInTheDocument()
-    expect(within(list).queryByLabelText('DuckDuckGo tools')).toBeNull()
-    fireEvent.click(within(list).getByRole('button', { name: /DuckDuckGo/ }))
-    expect(within(list).getByLabelText('DuckDuckGo tools')).toHaveTextContent('Search the web.')
-    fireEvent.click(within(list).getByRole('switch', { name: 'Enable DuckDuckGo' }))
-    expect(api.appsSetEnabled).toHaveBeenCalledWith('duckduckgo', false)
+    expect(within(card('DuckDuckGo')).getByText('v0.1.0')).toBeInTheDocument()
+    expect(screen.queryByLabelText('DuckDuckGo tools')).toBeNull()
+    fireEvent.click(within(card('DuckDuckGo')).getByRole('button', { name: '1 tool' }))
+    expect(screen.getByLabelText('DuckDuckGo tools')).toHaveTextContent('Search the web.')
   })
 
-  it('shows a disabled app with its switch off, and opens its Store page', () => {
+  it('an app menu has Store, update, disable and uninstall', () => {
+    useAppContribStore.setState({ apps: [app()] })
+    useStoreStore.setState({ registry: listing('0.2.0') })
+    render(<AgentToolingSettingsPage />)
+    expect(screen.getByRole('button', { name: 'Update to v0.2.0' })).toBeInTheDocument()
+    fireEvent.contextMenu(card('DuckDuckGo'))
+    expect(menuItems()).toEqual(['Open in Store', 'Update', 'Disable', 'Uninstall'])
+    fireEvent.click(screen.getByText('Open in Store'))
+    expect(openTab).toHaveBeenCalledWith({ path: 'store://app/duckduckgo', content: '', dirty: false })
+  })
+
+  it('enables a disabled app from its menu', () => {
     useAppContribStore.setState({ apps: [app({ status: 'disabled' })] })
     render(<AgentToolingSettingsPage />)
-    expect(screen.getByRole('switch', { name: 'Enable DuckDuckGo' })).not.toBeChecked()
-    fireEvent.click(screen.getByRole('button', { name: 'Store page' }))
-    expect(openTab).toHaveBeenCalledWith({ path: 'store://app/duckduckgo', content: '', dirty: false })
+    expect(within(card('DuckDuckGo')).getByText('Disabled')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'DuckDuckGo options' }))
+    fireEvent.click(screen.getByText('Enable'))
+    expect(api.appsSetEnabled).toHaveBeenCalledWith('duckduckgo', true)
+  })
+
+  it('Uninstall asks first', () => {
+    useAppContribStore.setState({ apps: [app()] })
+    render(<AgentToolingSettingsPage />)
+    fireEvent.contextMenu(card('DuckDuckGo'))
+    fireEvent.click(screen.getByText('Uninstall'))
+    expect(screen.getByText('Uninstall DuckDuckGo?')).toBeInTheDocument()
+  })
+
+  it('a dev app cannot be switched off or uninstalled here', () => {
+    useAppContribStore.setState({ apps: [app({ source: 'dev' })] })
+    render(<AgentToolingSettingsPage />)
+    expect(screen.queryByRole('button', { name: 'DuckDuckGo options' })).toBeNull()
+  })
+
+  it('search keeps matching cards and opens the matching tools', async () => {
+    render(<AgentToolingSettingsPage />)
+    await within(card('vide-todos')).findByText('2 tools')
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search tools' }), { target: { value: 'start_todo' } })
+    expect(screen.getAllByRole('listitem')).toHaveLength(1)
+    const list = screen.getByLabelText('vide-todos tools')
+    expect(list).toHaveTextContent('start_todo')
+    expect(list).not.toHaveTextContent('get_todo')
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search tools' }), { target: { value: 'zzz' } })
+    expect(screen.getByText('No tool matches that search.')).toBeInTheDocument()
   })
 
   it('"Get more tools in the Store" opens the Store on the Agent tools category', () => {
