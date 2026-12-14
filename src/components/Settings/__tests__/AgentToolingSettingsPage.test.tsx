@@ -94,13 +94,37 @@ describe('AgentToolingSettingsPage', () => {
     expect(screen.queryByRole('list', { name: 'From the Store' })).toBeNull()
   })
 
-  it('expands an app card to its tool list', () => {
+  it('clicking a card lists its tools in a modal, closed by Esc or the X', () => {
     useAppContribStore.setState({ apps: [app()] })
     render(<AgentToolingSettingsPage />)
     expect(within(card('DuckDuckGo')).getByText('v0.1.0')).toBeInTheDocument()
-    expect(screen.queryByLabelText('DuckDuckGo tools')).toBeNull()
-    fireEvent.click(within(card('DuckDuckGo')).getByRole('button', { name: '1 tool' }))
-    expect(screen.getByLabelText('DuckDuckGo tools')).toHaveTextContent('Search the web.')
+    const open = () => fireEvent.click(screen.getByRole('button', { name: 'Show DuckDuckGo tools' }))
+    open()
+    expect(screen.getByRole('dialog', { name: 'DuckDuckGo tools' })).toHaveTextContent('Search the web.')
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    open()
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('a right-click inside the modal does not open the card menu', () => {
+    useAppContribStore.setState({ apps: [app()] })
+    render(<AgentToolingSettingsPage />)
+    fireEvent.click(screen.getByRole('button', { name: 'Show DuckDuckGo tools' }))
+    fireEvent.contextMenu(screen.getByRole('dialog'))
+    expect(screen.queryByRole('menu')).toBeNull()
+  })
+
+  it('the ⋯ and Update buttons do not open the tool list', () => {
+    const install = vi.fn(async () => {})
+    useAppContribStore.setState({ apps: [app()] })
+    useStoreStore.setState({ registry: listing('0.2.0'), install })
+    render(<AgentToolingSettingsPage />)
+    fireEvent.click(screen.getByRole('button', { name: 'Update to v0.2.0' }))
+    fireEvent.click(screen.getByRole('button', { name: 'DuckDuckGo options' }))
+    expect(install).toHaveBeenCalledWith('duckduckgo')
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 
   it('an app menu has Store, update, disable and uninstall', () => {
@@ -137,14 +161,19 @@ describe('AgentToolingSettingsPage', () => {
     expect(screen.queryByRole('button', { name: 'DuckDuckGo options' })).toBeNull()
   })
 
-  it('search keeps matching cards and opens the matching tools', async () => {
+  it('search keeps matching cards, and the modal shows the matches until Show all', async () => {
     render(<AgentToolingSettingsPage />)
     await within(card('vide-todos')).findByText('2 tools')
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search tools' }), { target: { value: 'start_todo' } })
     expect(screen.getAllByRole('listitem')).toHaveLength(1)
-    const list = screen.getByLabelText('vide-todos tools')
-    expect(list).toHaveTextContent('start_todo')
-    expect(list).not.toHaveTextContent('get_todo')
+    expect(within(card('vide-todos')).getByText('1 of 2 tools matches')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Show vide-todos tools' }))
+    const dialog = screen.getByRole('dialog')
+    expect(dialog).toHaveTextContent('start_todo')
+    expect(dialog).not.toHaveTextContent('get_todo')
+    fireEvent.click(screen.getByRole('button', { name: 'Show all 2' }))
+    expect(dialog).toHaveTextContent('get_todo')
+    fireEvent.keyDown(window, { key: 'Escape' })
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search tools' }), { target: { value: 'zzz' } })
     expect(screen.getByText('No tool matches that search.')).toBeInTheDocument()
   })

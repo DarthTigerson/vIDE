@@ -1,18 +1,20 @@
 import { useEffect, useState } from 'react'
 import type { AppInfo } from '@/types/api'
 import { accentSolidColor } from '@/components/ui/pillButton'
+import { Modal } from '@/components/ui/Modal'
 import { MoreButton, useRowMenu } from '@/components/ui/RowMenu'
 import { useMcpCatalogStore } from '@/stores/mcpCatalogStore'
 import { findStoreApp, useStoreStore } from '@/stores/storeStore'
 import { useAppContribStore } from '@/apps/appContribStore'
 import { MCP_SERVERS, useMcpServerStates, type McpServerId, type McpServerMeta, type McpServerState } from '@/lib/mcpServers'
 import { AppMonogram, DisabledBadge } from '@/components/Store/storeUi'
-import { AgentToolList } from '@/components/Store/AgentToolList'
 import { peekStoreError, useStoreAppMenu } from '@/components/Store/useStoreAppMenu'
 import { AllAppsContextMenu } from '@/components/AllApps/AllAppsContextMenu'
 import { BrowserIcon, NotesIcon, ScriptsIcon, TodoIcon } from '@/components/ActivityBar/ActivityBar'
 
 interface AgentTool { name: string; description: string }
+// `shown` is the part of `all` that the search matches.
+interface ToolMatches { all: AgentTool[]; shown: AgentTool[] }
 
 const SERVER_ICONS: Record<McpServerId, React.ReactNode> = {
   todos: <TodoIcon />,
@@ -27,17 +29,18 @@ const isAppOn = (app: AppInfo) => app.status === 'loaded' || app.status === 'res
 
 // The tools a card shows for a search: all of them when the card itself matches
 // (or nothing was typed), else the matching ones. Null hides the card.
-function searchTools(query: string, name: string, description: string, tools: AgentTool[]): AgentTool[] | null {
+function searchTools(query: string, name: string, description: string, tools: AgentTool[]): ToolMatches | null {
   const q = query.trim().toLowerCase()
   const has = (...text: string[]) => text.some((t) => t.toLowerCase().includes(q))
-  if (!q || has(name, description)) return tools
+  if (!q || has(name, description)) return { all: tools, shown: tools }
   const hits = tools.filter((t) => has(t.name, t.description))
-  return hits.length > 0 ? hits : null
+  return hits.length > 0 ? { all: tools, shown: hits } : null
 }
 
 // Settings > Integrations > Agent Tooling: every tool an agent can call,
 // vIDE's own and the ones Store apps add. A card's icon is in the accent colour
-// while it is on; right-click or ⋯ turns it on or off. Built-in switches are
+// while it is on; clicking it lists its tools, right-click or ⋯ turns it on or
+// off. Built-in switches are
 // the ones on the Notes, Scripts, To Do and Browser pages; an app's is the
 // app's own enable/disable.
 export function AgentToolingSettingsPage() {
@@ -104,7 +107,7 @@ export function AgentToolingSettingsPage() {
                 state={states[server.id]}
                 count={catalog ? catalog[server.id]?.length ?? 0 : null}
                 tools={tools}
-                searching={query.trim() !== ''}
+                query={query}
               />
             ))}
           </Group>
@@ -112,7 +115,7 @@ export function AgentToolingSettingsPage() {
 
         {appCards.length > 0 && (
           <Group title="From the Store">
-            {appCards.map((card) => <AppCard key={card.app.id} {...card} searching={query.trim() !== ''} />)}
+            {appCards.map((card) => <AppCard key={card.app.id} {...card} query={query} />)}
           </Group>
         )}
         {toolApps.length === 0 && !query.trim() && (
@@ -144,12 +147,12 @@ function Group({ title, children }: { title: string; children: React.ReactNode }
   )
 }
 
-function BuiltInCard({ server, state, count, tools, searching }: {
+function BuiltInCard({ server, state, count, tools, query }: {
   server: McpServerMeta
   state: McpServerState
   count: number | null
-  tools: AgentTool[]
-  searching: boolean
+  tools: ToolMatches
+  query: string
 }) {
   const { enabled, pending, error, setEnabled } = state
   const canSwitch = !!setEnabled && !pending
@@ -170,7 +173,7 @@ function BuiltInCard({ server, state, count, tools, searching }: {
       error={error}
       count={count}
       tools={tools}
-      searching={searching}
+      query={query}
       menu={{
         onEnable: canSwitch && !enabled ? () => void setEnabled(true) : undefined,
         onDisable: canSwitch && enabled ? () => void setEnabled(false) : undefined,
@@ -179,11 +182,11 @@ function BuiltInCard({ server, state, count, tools, searching }: {
   )
 }
 
-function AppCard({ app, description, tools, searching }: {
+function AppCard({ app, description, tools, query }: {
   app: AppInfo
   description: string
-  tools: AgentTool[]
-  searching: boolean
+  tools: ToolMatches
+  query: string
 }) {
   const busy = useStoreStore((s) => s.busy[app.id])
   const { listing, actions, confirm } = useStoreAppMenu(app.id, app.name)
@@ -206,7 +209,7 @@ function AppCard({ app, description, tools, searching }: {
         error={app.status === 'failed' ? app.error ?? 'Failed to load' : null}
         count={app.agentTools?.length ?? 0}
         tools={tools}
-        searching={searching}
+        query={query}
         update={actions.onUpdate && listing ? { version: listing.latest.version, run: actions.onUpdate } : undefined}
         menu={{
           ...actions,
@@ -221,8 +224,8 @@ function AppCard({ app, description, tools, searching }: {
 
 type CardMenu = Pick<React.ComponentProps<typeof AllAppsContextMenu>, 'onEnable' | 'onDisable' | 'onOpenInStore' | 'onUpdate' | 'onUninstall'>
 
-// One source of tools. Opening its tool list makes the card span the full row.
-function ToolCard({ name, meta, description, icon, on, disabled = !on, note, error, count, tools, searching, update, menu: items }: {
+// One source of tools. Clicking anywhere on the card opens its tool list.
+function ToolCard({ name, meta, description, icon, on, disabled = !on, note, error, count, tools, query, update, menu: items }: {
   name: string
   meta?: string
   description: string
@@ -234,66 +237,125 @@ function ToolCard({ name, meta, description, icon, on, disabled = !on, note, err
   error: string | null
   // Null while the catalog loads.
   count: number | null
-  tools: AgentTool[]
-  searching: boolean
+  // The card's tools, or only the matching ones during a search.
+  tools: ToolMatches
+  query: string
   update?: { version: string; run: () => void }
   menu: CardMenu
 }) {
   const [open, setOpen] = useState(false)
   const menu = useRowMenu(Object.values(items).some(Boolean))
-  // A search that hit only some of the card's tools shows those right away.
-  const expanded = open || (searching && tools.length < (count ?? 0))
+  const partial = tools.shown.length < tools.all.length
   return (
-    <li
-      aria-label={name}
-      onContextMenu={menu.onContextMenu}
-      className={`flex min-w-0 flex-col gap-2 rounded-[10px] border border-border bg-bg/40 p-3 ${expanded ? 'col-span-full' : ''}`}
-    >
-      <div className="flex items-center gap-2.5">
-        {icon}
-        <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
-          <span className={`min-w-0 break-words text-sm font-medium ${on ? 'text-fg' : 'text-fg-muted'}`}>{name}</span>
-          {meta && <span className="text-[0.6875rem] text-fg-subtle">{meta}</span>}
-          {disabled && <DisabledBadge />}
-        </div>
-        {menu.available && (
-          <MoreButton label={`${name} options`} expanded={!!menu.position} onClick={menu.onButtonClick} className="self-start" />
-        )}
-      </div>
-      <p className="flex-1 text-xs leading-relaxed text-fg-muted">{description}</p>
-      {error && <p className="text-xs text-red-500">{error}</p>}
-      <div className="flex min-h-6 items-center gap-2.5">
+    <>
+      <li
+        aria-label={name}
+        onContextMenu={menu.onContextMenu}
+        className="relative flex min-w-0 flex-col gap-2 rounded-[10px] border border-border bg-bg/40 p-3 transition-colors hover:border-accent/45"
+      >
+        {/* Covers the card; the ⋯ and Update buttons sit above it. */}
         {count !== null && (
           <button
             type="button"
-            aria-expanded={expanded}
-            onClick={() => setOpen(!open)}
-            className="flex items-center gap-1.5 text-xs text-fg-muted transition-colors hover:text-fg"
-          >
-            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={`transition-transform ${expanded ? 'rotate-90' : ''}`}>
-              <path d="M9 5l7 7-7 7" />
-            </svg>
-            {countLabel(count)}
-          </button>
+            aria-label={`Show ${name} tools`}
+            aria-haspopup="dialog"
+            onClick={() => setOpen(true)}
+            className="absolute inset-0 rounded-[10px]"
+          />
         )}
-        {note && <span className="ml-auto text-[0.6875rem] text-fg-subtle">{note}</span>}
-        {update && (
+        <div className="flex items-center gap-2.5">
+          {icon}
+          <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
+            <span className={`min-w-0 break-words text-sm font-medium ${on ? 'text-fg' : 'text-fg-muted'}`}>{name}</span>
+            {meta && <span className="text-[0.6875rem] text-fg-subtle">{meta}</span>}
+            {disabled && <DisabledBadge />}
+          </div>
+          {menu.available && (
+            <MoreButton label={`${name} options`} expanded={!!menu.position} onClick={menu.onButtonClick} className="relative self-start" />
+          )}
+        </div>
+        <p className="flex-1 text-xs leading-relaxed text-fg-muted">{description}</p>
+        {error && <p className="text-xs text-red-500">{error}</p>}
+        <div className="flex min-h-6 items-center gap-2.5">
+          {count !== null && (
+            <span className={`text-xs ${partial ? 'text-accent' : 'text-fg-muted'}`}>
+              {partial ? `${tools.shown.length} of ${countLabel(count)} ${tools.shown.length === 1 ? 'matches' : 'match'}` : countLabel(count)}
+            </span>
+          )}
+          {note && <span className="ml-auto text-[0.6875rem] text-fg-subtle">{note}</span>}
+          {update && (
+            <button
+              type="button"
+              onClick={update.run}
+              className="relative ml-auto h-6 whitespace-nowrap rounded-full border border-accent px-2.5 text-[0.6875rem] font-bold text-accent transition-colors hover:bg-accent/10"
+            >
+              Update to v{update.version}
+            </button>
+          )}
+        </div>
+      </li>
+      {/* Outside the <li>: React events bubble through portals, so a
+          right-click in here would open the card's menu. */}
+      {menu.position && <AllAppsContextMenu {...menu.position} {...items} onClose={menu.close} />}
+      {open && (
+        <ToolsModal name={name} meta={meta} description={description} icon={icon} tools={tools} query={query} onClose={() => setOpen(false)} />
+      )}
+    </>
+  )
+}
+
+// Read-only: turning things on or off stays in the card's menu.
+function ToolsModal({ name, meta, description, icon, tools, query, onClose }: {
+  name: string
+  meta?: string
+  description: string
+  icon: React.ReactNode
+  tools: ToolMatches
+  query: string
+  onClose: () => void
+}) {
+  const [showAll, setShowAll] = useState(false)
+  const filtered = !showAll && tools.shown.length < tools.all.length
+  return (
+    <Modal wide onClose={onClose}>
+      <div role="dialog" aria-modal="true" aria-label={`${name} tools`} className="flex max-h-[70vh] flex-col">
+        <div className="flex items-center gap-3">
+          {icon}
+          <div className="min-w-0 flex-1">
+            <h2 className="break-words text-sm font-semibold text-fg">{name}</h2>
+            <p className="text-xs text-fg-subtle">{meta ? `${meta} · ` : ''}{countLabel(tools.all.length)}</p>
+          </div>
           <button
             type="button"
-            onClick={update.run}
-            className="ml-auto h-6 whitespace-nowrap rounded-full border border-accent px-2.5 text-[0.6875rem] font-bold text-accent transition-colors hover:bg-accent/10"
+            autoFocus
+            aria-label="Close"
+            onClick={onClose}
+            className="flex h-7 w-7 shrink-0 items-center justify-center self-start rounded-md text-fg-muted transition-colors hover:bg-white/10 hover:text-fg"
           >
-            Update to v{update.version}
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+              <path d="M6 6l12 12M18 6L6 18" />
+            </svg>
           </button>
-        )}
-      </div>
-      {expanded && (
-        <div className="border-t border-border pt-2.5">
-          <AgentToolList tools={tools} label={`${name} tools`} />
         </div>
-      )}
-      {menu.position && <AllAppsContextMenu {...menu.position} {...items} onClose={menu.close} />}
-    </li>
+        <p className="mt-3 text-xs leading-relaxed text-fg-muted">{description}</p>
+        {filtered && (
+          <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-fg">
+            <span>Showing {tools.shown.length} that match “{query.trim()}”</span>
+            <button type="button" onClick={() => setShowAll(true)} className="font-bold text-accent hover:underline">
+              Show all {tools.all.length}
+            </button>
+          </div>
+        )}
+        <ul aria-label={`${name} tools`} className="-mx-6 mt-3.5 min-h-0 space-y-2.5 overflow-y-auto border-t border-border px-6 pt-3.5 text-xs leading-relaxed">
+          {(filtered ? tools.shown : tools.all).map((t) => (
+            <li key={t.name}>
+              <code className="block break-all font-mono text-fg">{t.name}</code>
+              <span className="text-fg-muted">{t.description}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </Modal>
   )
 }
 
