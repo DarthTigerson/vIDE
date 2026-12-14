@@ -6,8 +6,9 @@ import { useCoverNativeViews } from '@/lib/nativeViewCover'
 
 // Right-click menu on an All Apps row: put the app on the bar or take it off,
 // open its settings page, and turn it off (omitted for apps without an Enable
-// switch) or, on a Disabled row, back on.
-export function AllAppsContextMenu({ x, y, favorite, onToggleFavorite, onSettings, onDisable, onUninstall, onEnable, onClose }: {
+// switch) or, on a Disabled row, back on. Also the menu of a store app's row in
+// the Settings panel (open in Store, update, uninstall).
+export function AllAppsContextMenu({ x, y, favorite, onToggleFavorite, onSettings, onOpenInStore, onUpdate, onDisable, onUninstall, onEnable, onClose }: {
   x: number
   y: number
   // Omitted on Disabled rows, which can't go on the bar.
@@ -15,6 +16,9 @@ export function AllAppsContextMenu({ x, y, favorite, onToggleFavorite, onSetting
   onToggleFavorite?: () => void
   // Omitted for an app with no settings page.
   onSettings?: () => void
+  onOpenInStore?: () => void
+  // Omitted when the app has no update.
+  onUpdate?: () => void
   onDisable?: () => void
   onUninstall?: () => void
   onEnable?: () => void
@@ -55,6 +59,8 @@ export function AllAppsContextMenu({ x, y, favorite, onToggleFavorite, onSetting
       )}
       {onEnable && <MenuButton onClick={() => { onEnable(); onClose() }}>Enable</MenuButton>}
       {onSettings && <MenuButton onClick={() => { onSettings(); onClose() }}>Settings</MenuButton>}
+      {onOpenInStore && <MenuButton onClick={() => { onOpenInStore(); onClose() }}>Open in Store</MenuButton>}
+      {onUpdate && <MenuButton onClick={() => { onUpdate(); onClose() }}>Update</MenuButton>}
       {onDisable && (
         <>
           <MenuDivider />

@@ -1,14 +1,18 @@
 /// <reference types="@testing-library/jest-dom" />
-import { describe, it, expect, afterEach } from 'vitest'
-import { render, screen, cleanup, fireEvent } from '@testing-library/react'
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
+import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
 import { SettingsPanel } from '../SettingsPanel'
 import { useEditorStore } from '@/stores/editorStore'
+import { useStoreStore } from '@/stores/storeStore'
+import { usePeekEventStore } from '@/stores/peekEventStore'
+import { useAppContribStore } from '@/apps/appContribStore'
+import type { AppInfo, StoreListing } from '@/types/api'
 import {
   GENERAL_SETTINGS_TAB_PATH, DISPLAY_TAB_PATH, EDITOR_SETTINGS_TAB_PATH, GIT_SETTINGS_TAB_PATH,
   BROWSER_SETTINGS_TAB_PATH, CLAUDE_SETTINGS_TAB_PATH, BRIDGE_SETTINGS_TAB_PATH, GRAPHIFY_SETTINGS_TAB_PATH,
   MOBILE_SETTINGS_TAB_PATH, NOTES_SETTINGS_TAB_PATH,
   TODO_SETTINGS_TAB_PATH, LLAMA_SETTINGS_TAB_PATH, FILE_TREE_SETTINGS_TAB_PATH,
-  AGENT_TOOLING_SETTINGS_TAB_PATH,
+  AGENT_TOOLING_SETTINGS_TAB_PATH, buildStoreAppPath,
 } from '../paths'
 
 const ITEMS: { label: string; path: string }[] = [
@@ -50,5 +54,87 @@ describe('SettingsPanel', () => {
     render(<SettingsPanel />)
     fireEvent.click(screen.getByRole('button', { name: label }))
     expect(useEditorStore.getState().activeTabPath).toBe(path)
+  })
+})
+
+describe('SettingsPanel store app menu', () => {
+  const install = vi.fn()
+  const uninstall = vi.fn()
+
+  function setup({ version = '1.0.0', latest = '1.1.0', source = 'store' as AppInfo['source'], listed = true } = {}) {
+    const listing = { id: 'docker', name: 'Docker', compatible: true, latest: { version: latest } } as unknown as StoreListing
+    useAppContribStore.setState({
+      apps: [{ id: 'docker', name: 'Docker', version, source, status: 'loaded' } as AppInfo],
+      settingsPages: { docker: { appId: 'docker', title: 'Docker' } } as never,
+      panels: {},
+    })
+    useStoreStore.setState({
+      registry: { status: 'ok', apps: listed ? [listing] : [], languageServers: [] } as never,
+      busy: {}, errors: {}, install, uninstall,
+    })
+    render(<SettingsPanel />)
+  }
+  const openMenu = () => fireEvent.click(screen.getByRole('button', { name: 'Docker options' }))
+  const items = () => [...screen.getByRole('menu').querySelectorAll('button')].map((b) => b.textContent)
+
+  beforeEach(() => {
+    install.mockReset().mockResolvedValue(undefined)
+    uninstall.mockReset().mockResolvedValue(undefined)
+  })
+  afterEach(() => {
+    useAppContribStore.setState({ apps: [], settingsPages: {}, panels: {} })
+    useStoreStore.setState({ registry: null, busy: {}, errors: {} })
+    usePeekEventStore.setState({ events: [] })
+  })
+
+  it('opens from the dots without opening the settings tab', () => {
+    setup()
+    openMenu()
+    expect(items()).toEqual(['Open in Store', 'Update', 'Uninstall'])
+    expect(useEditorStore.getState().activeTabPath).toBeNull()
+  })
+
+  it('opens the same menu on right-click', () => {
+    setup()
+    fireEvent.contextMenu(screen.getByRole('button', { name: 'Docker' }))
+    expect(items()).toEqual(['Open in Store', 'Update', 'Uninstall'])
+  })
+
+  it('Open in Store opens the app page', () => {
+    setup()
+    openMenu()
+    fireEvent.click(screen.getByText('Open in Store'))
+    expect(useEditorStore.getState().activeTabPath).toBe(buildStoreAppPath('docker'))
+    expect(screen.queryByRole('menu')).toBeNull()
+  })
+
+  it('Update installs the new version and peeks a failure', async () => {
+    install.mockImplementation(async () => useStoreStore.setState({ errors: { docker: 'No network' } }))
+    setup()
+    openMenu()
+    fireEvent.click(screen.getByText('Update'))
+    expect(install).toHaveBeenCalledWith('docker')
+    await waitFor(() => expect(usePeekEventStore.getState().events.map((e) => e.text)).toEqual(['No network']))
+  })
+
+  it('leaves Update out when the app is current', () => {
+    setup({ version: '1.1.0' })
+    openMenu()
+    expect(items()).toEqual(['Open in Store', 'Uninstall'])
+  })
+
+  it('Uninstall asks first', () => {
+    setup()
+    openMenu()
+    fireEvent.click(screen.getByText('Uninstall'))
+    expect(uninstall).not.toHaveBeenCalled()
+    expect(screen.getByText('Uninstall Docker?')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Uninstall' }))
+    expect(uninstall).toHaveBeenCalledWith('docker')
+  })
+
+  it('shows no dots for a dev app that is not in the Store', () => {
+    setup({ source: 'dev', listed: false })
+    expect(screen.queryByRole('button', { name: 'Docker options' })).toBeNull()
   })
 })

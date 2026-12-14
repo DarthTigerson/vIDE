@@ -1,13 +1,18 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useEditorStore } from '@/stores/editorStore'
 import {
   GENERAL_SETTINGS_TAB_PATH, DISPLAY_TAB_PATH, EDITOR_SETTINGS_TAB_PATH, GIT_SETTINGS_TAB_PATH, FILE_TREE_SETTINGS_TAB_PATH,
   BROWSER_SETTINGS_TAB_PATH, CLAUDE_SETTINGS_TAB_PATH, BRIDGE_SETTINGS_TAB_PATH, GRAPHIFY_SETTINGS_TAB_PATH,
   MOBILE_SETTINGS_TAB_PATH, NOTES_SETTINGS_TAB_PATH, SCRIPTS_SETTINGS_TAB_PATH,
-  TODO_SETTINGS_TAB_PATH, LLAMA_SETTINGS_TAB_PATH, ABOUT_SETTINGS_TAB_PATH, STORE_SETTINGS_TAB_PATH, AGENT_TOOLING_SETTINGS_TAB_PATH, buildAppSettingsPath,
+  TODO_SETTINGS_TAB_PATH, LLAMA_SETTINGS_TAB_PATH, ABOUT_SETTINGS_TAB_PATH, STORE_SETTINGS_TAB_PATH, AGENT_TOOLING_SETTINGS_TAB_PATH, buildAppSettingsPath, buildStoreAppPath,
 } from './paths'
 import { useAppContribStore } from '@/apps/appContribStore'
 import { StoreBagIcon } from '@/components/Store/storeUi'
+import { UninstallAppConfirm } from '@/components/Store/UninstallAppConfirm'
+import { AllAppsContextMenu } from '@/components/AllApps/AllAppsContextMenu'
+import { useStoreStore, findStoreApp } from '@/stores/storeStore'
+import { usePeekEventStore } from '@/stores/peekEventStore'
+import { hasUpdate } from '@/lib/storeUpdates'
 import {
   SettingsIcon, EditorIcon, DisplaySettingsIcon, FilesIcon, ClaudeIcon, BridgeIcon, GitIcon,
   BrowserIcon, GraphIcon, PhoneIcon, NotesIcon, ScriptsIcon, TodoIcon, LlamaIcon, McpIcon,
@@ -17,6 +22,8 @@ interface NavItem {
   path: string
   label: string
   icon: ReactNode
+  // Store apps only: gives the row its ⋯ button and right-click menu.
+  appId?: string
 }
 
 interface NavGroup {
@@ -76,7 +83,7 @@ export function SettingsPanel() {
   // One row per store app that registered a settings page, under the built-ins.
   const appItems = Object.values(appSettingsPages).map((page) => {
     const PanelIcon = appPanels[page.appId]?.icon
-    return { path: buildAppSettingsPath(page.appId), label: page.title, icon: PanelIcon ? <PanelIcon /> : <StoreBagIcon size={16} /> }
+    return { appId: page.appId, path: buildAppSettingsPath(page.appId), label: page.title, icon: PanelIcon ? <PanelIcon /> : <StoreBagIcon size={16} /> }
   })
   const navGroups = appItems.length > 0 ? [...NAV_GROUPS, { label: 'Apps', items: appItems }] : NAV_GROUPS
 
@@ -97,34 +104,115 @@ export function SettingsPanel() {
             </div>
             {group.items.map((item) => {
               const isActive = activeTabPath === item.path
-              return (
-                <button
-                  key={item.path}
-                  type="button"
-                  onClick={() => {
-                    useEditorStore.getState().openTab({ path: item.path, content: '', dirty: false })
-                  }}
-                  className={[
-                    'w-full flex items-center gap-2 text-left pl-7 pr-3 py-1 text-sm transition-colors',
-                    isActive ? 'bg-accent/10 text-fg' : 'text-fg hover:bg-white/5',
-                  ].join(' ')}
-                >
-                  <span
-                    className={[
-                      'shrink-0 [&>svg]:w-4 [&>svg]:h-4',
-                      isActive ? 'opacity-100' : 'opacity-60',
-                    ].join(' ')}
-                  >
-                    {item.icon}
-                  </span>
-                  <span className="truncate">{item.label}</span>
-                </button>
-              )
+              return item.appId
+                ? <AppNavRow key={item.path} item={item} appId={item.appId} isActive={isActive} />
+                : <NavRow key={item.path} item={item} isActive={isActive} />
             })}
           </div>
         ))}
       </div>
     </div>
+  )
+}
+
+function NavRow({ item, isActive }: { item: NavItem; isActive: boolean }) {
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        useEditorStore.getState().openTab({ path: item.path, content: '', dirty: false })
+      }}
+      className={[
+        'w-full flex items-center gap-2 text-left pl-7 py-1 text-sm transition-colors',
+        // Room for the ⋯ button, so a long app name never runs under it.
+        item.appId ? 'pr-9' : 'pr-3',
+        isActive ? 'bg-accent/10 text-fg' : 'text-fg hover:bg-white/5',
+      ].join(' ')}
+    >
+      <span
+        className={[
+          'shrink-0 [&>svg]:w-4 [&>svg]:h-4',
+          isActive ? 'opacity-100' : 'opacity-60',
+        ].join(' ')}
+      >
+        {item.icon}
+      </span>
+      <span className="truncate">{item.label}</span>
+    </button>
+  )
+}
+
+function peekError(error: string) {
+  usePeekEventStore.getState().show(error, 'info')
+}
+
+// A store app's row: the same nav button plus a menu (⋯ or right-click) to open
+// its Store page, update it and uninstall it. Each item is left out when it
+// can't apply: not in the catalog, no update, a dev app, or a request running.
+function AppNavRow({ item, appId, isActive }: { item: NavItem; appId: string; isActive: boolean }) {
+  const installed = useAppContribStore((s) => s.apps.find((a) => a.id === appId))
+  const listing = useStoreStore((s) => findStoreApp(s.registry, appId))
+  const busy = useStoreStore((s) => !!s.busy[appId])
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
+  const [confirming, setConfirming] = useState(false)
+
+  const canUpdate = !busy && hasUpdate(listing ?? undefined, installed)
+  const canUninstall = !busy && !!installed && installed.source !== 'dev'
+  const hasMenu = !!listing || canUpdate || canUninstall
+
+  const update = async () => {
+    await useStoreStore.getState().install(appId)
+    const error = useStoreStore.getState().errors[appId]
+    if (error) peekError(error)
+  }
+
+  return (
+    <div
+      className="relative"
+      onContextMenu={hasMenu ? (e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY }) } : undefined}
+    >
+      <NavRow item={item} isActive={isActive} />
+      {hasMenu && (
+        <button
+          type="button"
+          aria-label={`${item.label} options`}
+          aria-haspopup="menu"
+          aria-expanded={!!menu}
+          onClick={(e) => {
+            // The menu closes on any window click, including this one.
+            e.stopPropagation()
+            const rect = e.currentTarget.getBoundingClientRect()
+            setMenu(menu ? null : { x: rect.left, y: rect.bottom + 2 })
+          }}
+          className="absolute right-2 top-1/2 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded-sm text-fg-muted transition-colors hover:bg-white/10 hover:text-fg"
+        >
+          <MoreIcon />
+        </button>
+      )}
+      {menu && hasMenu && (
+        <AllAppsContextMenu
+          x={menu.x}
+          y={menu.y}
+          onOpenInStore={listing ? () => useEditorStore.getState().openTab({ path: buildStoreAppPath(appId), content: '', dirty: false }) : undefined}
+          onUpdate={canUpdate ? () => void update() : undefined}
+          onUninstall={canUninstall ? () => setConfirming(true) : undefined}
+          onClose={() => setMenu(null)}
+        />
+      )}
+      {confirming && (
+        <UninstallAppConfirm appId={appId} name={installed?.name ?? item.label} onError={peekError} onClose={() => setConfirming(false)} />
+      )}
+    </div>
+  )
+}
+
+function MoreIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <circle cx="5" cy="12" r="1.75" />
+      <circle cx="12" cy="12" r="1.75" />
+      <circle cx="19" cy="12" r="1.75" />
+    </svg>
   )
 }
 
