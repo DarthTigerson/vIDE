@@ -104,7 +104,7 @@ export class AppHost {
       if (e.manifest.agentTools) {
         info.agentTools = e.manifest.agentTools.tools.map(({ name, description }) => ({ name, description }))
       }
-      if (e.manifest.icon) info.icon = e.manifest.icon
+      if (e.manifest.icon) info.icon = assetUrl(e, e.manifest.icon)
       if (e.error) info.error = e.error
       return info
     })

@@ -8,6 +8,9 @@ import {
 } from './paths'
 import { useAppContribStore } from '@/apps/appContribStore'
 import { StoreBagIcon } from '@/components/Store/storeUi'
+import { useStoreAppMenu } from '@/components/Store/useStoreAppMenu'
+import { AllAppsContextMenu } from '@/components/AllApps/AllAppsContextMenu'
+import { MoreButton, useRowMenu } from '@/components/ui/RowMenu'
 import {
   SettingsIcon, EditorIcon, DisplaySettingsIcon, FilesIcon, ClaudeIcon, BridgeIcon, GitIcon,
   BrowserIcon, GraphIcon, PhoneIcon, NotesIcon, ScriptsIcon, TodoIcon, LlamaIcon, McpIcon,
@@ -17,6 +20,8 @@ interface NavItem {
   path: string
   label: string
   icon: ReactNode
+  // Store apps only: gives the row its ⋯ button and right-click menu.
+  appId?: string
 }
 
 interface NavGroup {
@@ -76,7 +81,7 @@ export function SettingsPanel() {
   // One row per store app that registered a settings page, under the built-ins.
   const appItems = Object.values(appSettingsPages).map((page) => {
     const PanelIcon = appPanels[page.appId]?.icon
-    return { path: buildAppSettingsPath(page.appId), label: page.title, icon: PanelIcon ? <PanelIcon /> : <StoreBagIcon size={16} /> }
+    return { appId: page.appId, path: buildAppSettingsPath(page.appId), label: page.title, icon: PanelIcon ? <PanelIcon /> : <StoreBagIcon size={16} /> }
   })
   const navGroups = appItems.length > 0 ? [...NAV_GROUPS, { label: 'Apps', items: appItems }] : NAV_GROUPS
 
@@ -97,33 +102,62 @@ export function SettingsPanel() {
             </div>
             {group.items.map((item) => {
               const isActive = activeTabPath === item.path
-              return (
-                <button
-                  key={item.path}
-                  type="button"
-                  onClick={() => {
-                    useEditorStore.getState().openTab({ path: item.path, content: '', dirty: false })
-                  }}
-                  className={[
-                    'w-full flex items-center gap-2 text-left pl-7 pr-3 py-1 text-sm transition-colors',
-                    isActive ? 'bg-accent/10 text-fg' : 'text-fg hover:bg-white/5',
-                  ].join(' ')}
-                >
-                  <span
-                    className={[
-                      'shrink-0 [&>svg]:w-4 [&>svg]:h-4',
-                      isActive ? 'opacity-100' : 'opacity-60',
-                    ].join(' ')}
-                  >
-                    {item.icon}
-                  </span>
-                  <span className="truncate">{item.label}</span>
-                </button>
-              )
+              return item.appId
+                ? <AppNavRow key={item.path} item={item} appId={item.appId} isActive={isActive} />
+                : <NavRow key={item.path} item={item} isActive={isActive} />
             })}
           </div>
         ))}
       </div>
+    </div>
+  )
+}
+
+function NavRow({ item, isActive }: { item: NavItem; isActive: boolean }) {
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        useEditorStore.getState().openTab({ path: item.path, content: '', dirty: false })
+      }}
+      className={[
+        'w-full flex items-center gap-2 text-left pl-7 py-1 text-sm transition-colors',
+        // Room for the ⋯ button, so a long app name never runs under it.
+        item.appId ? 'pr-9' : 'pr-3',
+        isActive ? 'bg-accent/10 text-fg' : 'text-fg hover:bg-white/5',
+      ].join(' ')}
+    >
+      <span
+        className={[
+          'shrink-0 [&>svg]:w-4 [&>svg]:h-4',
+          isActive ? 'opacity-100' : 'opacity-60',
+        ].join(' ')}
+      >
+        {item.icon}
+      </span>
+      <span className="truncate">{item.label}</span>
+    </button>
+  )
+}
+
+// A store app's row: the same nav button plus a menu (⋯ or right-click) to open
+// its Store page, update it and uninstall it.
+function AppNavRow({ item, appId, isActive }: { item: NavItem; appId: string; isActive: boolean }) {
+  const { actions, confirm } = useStoreAppMenu(appId, item.label)
+  const menu = useRowMenu(Object.values(actions).some(Boolean))
+  return (
+    <div className="relative" onContextMenu={menu.onContextMenu}>
+      <NavRow item={item} isActive={isActive} />
+      {menu.available && (
+        <MoreButton
+          label={`${item.label} options`}
+          expanded={!!menu.position}
+          onClick={menu.onButtonClick}
+          className="absolute right-2 top-1/2 -translate-y-1/2"
+        />
+      )}
+      {menu.position && <AllAppsContextMenu {...menu.position} {...actions} onClose={menu.close} />}
+      {confirm}
     </div>
   )
 }
