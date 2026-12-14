@@ -1,4 +1,13 @@
 # vIDE
+## v0.3.11 (2026-12-14)
+- **Agent Tooling page**: Settings > Agent Tooling now shows each source of agent tools as a card, with a search box and a count of how many tools are on. Click a card to see its tools. Right-click it or use its ⋯ button to turn it on or off, and for Store apps to open the Store page, update or uninstall. These menus replace the on/off switches: a card that is off shows a grey icon and a Disabled label
+- **App menu in Settings**: apps listed under Apps in the Settings panel now have a ⋯ button, also on right-click, with Open in Store, Update when there is one, and Uninstall
+
+**Bug fixes**
+- Fixed right-click > Copy in the Claude panel copying a single word instead of the highlighted text when Claude Code runs in fullscreen mode. Claude Code already copies what you highlight, so Copy now leaves the clipboard alone and tells you so
+- Fixed Store apps showing their initials instead of their own icon in Settings > Agent Tooling
+
+
 ## v0.3.10 (2026-12-13)
 **Bug fixes**
 - Fixed the v0.3.9 release failing to build. Release builds now run on Node.js 24, which the updated build tools need
