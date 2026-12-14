@@ -31,6 +31,18 @@ describe('TerminalContextMenu', () => {
     expect(onClose).toHaveBeenCalled()
   })
 
+  it('onCopy keeps Copy enabled with no selection and runs instead of writing the clipboard', () => {
+    const onCopy = vi.fn()
+    const onClose = vi.fn()
+    render(<TerminalContextMenu x={10} y={10} selection="" onCopy={onCopy} copyPasteOnly onClose={onClose} />)
+    const copy = screen.getByRole('button', { name: 'Copy' })
+    expect(copy).toBeEnabled()
+    fireEvent.click(copy)
+    expect(onCopy).toHaveBeenCalled()
+    expect(writeText).not.toHaveBeenCalled()
+    expect(onClose).toHaveBeenCalled()
+  })
+
   it('disables both actions when nothing is selected', () => {
     render(<TerminalContextMenu x={10} y={10} selection="" onClose={() => {}} />)
     expect(screen.getByRole('button', { name: 'Copy' })).toBeDisabled()

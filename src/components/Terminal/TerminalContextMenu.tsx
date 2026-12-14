@@ -40,12 +40,16 @@ function MenuButton({ children, hint, disabled, onClick }: {
 // `terminalId` is set only for real shells — it adds the Scripts submenu,
 // which types the picked script into this terminal (not the Docker log view).
 // `copyPasteOnly` drops Send to Claude and Scripts (the Claude panel itself).
-export function TerminalContextMenu({ x, y, selection, terminalId, onPaste, copyPasteOnly, onClose }: {
+// `onCopy` replaces the default Copy action and keeps the row enabled with no
+// xterm selection: the Claude panel uses it when Claude Code owns the mouse
+// (fullscreen TUI), where Claude Code has already copied the highlight itself.
+export function TerminalContextMenu({ x, y, selection, terminalId, onPaste, onCopy, copyPasteOnly, onClose }: {
   x: number
   y: number
   selection: string
   terminalId?: string
   onPaste?: (text: string) => void
+  onCopy?: () => void
   copyPasteOnly?: boolean
   onClose: () => void
 }) {
@@ -80,9 +84,10 @@ export function TerminalContextMenu({ x, y, selection, terminalId, onPaste, copy
       onClick={(e) => e.stopPropagation()}
     >
       <MenuButton
-        disabled={!hasSelection}
+        disabled={!hasSelection && !onCopy}
         onClick={() => {
-          copyText(selection)
+          if (onCopy) onCopy()
+          else copyText(selection)
           onClose()
         }}
       >
