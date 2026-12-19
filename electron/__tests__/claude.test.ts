@@ -802,3 +802,27 @@ describe('ClaudeManager codex sessions', () => {
     ])
   })
 })
+
+describe('ClaudeManager agentParent', () => {
+  it('lets Claude and Rocky start sub-agents, and tells them apart', () => {
+    const manager = new ClaudeManager()
+    for (const kind of ['claude', 'rocky', 'rocky-codex']) {
+      spawnMock.mockReturnValueOnce(fakePty())
+      manager.spawn(fakeWin(1) as any, '/p', kind, 'attach', kind, false, true)
+    }
+    expect(manager.agentParent(1, 'claude')).toEqual({ codex: true, rocky: false })
+    expect(manager.agentParent(1, 'rocky')).toEqual({ codex: true, rocky: true })
+    expect(manager.agentParent(1, 'rocky-codex')).toBeNull()
+  })
+
+  it('starts Rocky Codex with both its voice and its task', () => {
+    const manager = new ClaudeManager()
+    manager.setAgents({ takeTask: () => 'Draw it', handleBusy: () => {} } as any)
+    spawnMock.mockReset()
+    spawnMock.mockReturnValueOnce(fakePty())
+    manager.spawn(fakeWin(1) as any, '/p', 'rc', 'attach', 'rocky-codex')
+    const [, args, options] = spawnMock.mock.calls[0] as any
+    expect(args[1]).toMatch(/-c "\$VIDE_ROCKY_CODEX_CONFIG" -- "\$VIDE_CODEX_TASK"$/)
+    expect(options.env.VIDE_CODEX_TASK).toBe('Draw it')
+  })
+})

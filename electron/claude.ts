@@ -346,9 +346,9 @@ export class ClaudeManager {
   }
 
   // Whether this session may start vIDE sub-agents: a running Claude.
-  agentParent(windowId: number, instanceId: string): { codex: boolean } | null {
+  agentParent(windowId: number, instanceId: string): { codex: boolean; rocky: boolean } | null {
     const inst = this.byWindow.get(windowId)?.instances.get(instanceId)
-    return inst?.proc && (inst.kind === undefined || inst.kind === 'claude' || inst.kind === 'rocky') ? { codex: inst.codexAgents ?? false } : null
+    return inst?.proc && (inst.kind === undefined || inst.kind === 'claude' || inst.kind === 'rocky') ? { codex: inst.codexAgents ?? false, rocky: inst.kind === 'rocky' } : null
   }
 
   isBusy(windowId: number, instanceId: string): boolean {

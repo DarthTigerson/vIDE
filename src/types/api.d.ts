@@ -36,7 +36,7 @@ export type AssistantKind = 'claude' | 'bridge' | (string & {})
 export interface VideAgentRequest {
   id: string
   parentId: string
-  kind: 'codex' | 'terminal'
+  kind: 'codex' | 'rocky-codex' | 'terminal'
   name: string
   command?: string
 }

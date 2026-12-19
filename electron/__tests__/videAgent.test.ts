@@ -13,14 +13,14 @@ import { MAX_CODEX_AGENTS, OPEN_TIMEOUT_MS, VIDE_AGENT_SCRIPT, VideAgents, videA
 
 const turn = (over = {}) => ({ message: '', error: '', interrupted: false, files: [], startedAt: 0, ...over })
 
-function setup(over: Partial<{ codex: boolean; windowOpen: boolean; busy: boolean }> = {}) {
+function setup(over: Partial<{ codex: boolean; rocky: boolean; windowOpen: boolean; busy: boolean }> = {}) {
   const opened: OpenAgentRequest[] = []
   const closed: string[] = []
   const written: string[] = []
   const asked: string[] = []
   const watchers: { onData: (d: string) => void; onExit: () => void }[] = []
   const agents = new VideAgents({
-    parent: (_w, id) => (id === 'claude-1' || id === 'claude-2' ? { codex: over.codex ?? true } : null),
+    parent: (_w, id) => (id === 'claude-1' || id === 'claude-2' ? { codex: over.codex ?? true, rocky: over.rocky ?? false } : null),
     open: (_w, request) => { opened.push(request); return over.windowOpen ?? true },
     close: (_w, id) => { closed.push(id) },
     writeCodex: (_w, _id, data) => { written.push(data) },
@@ -68,6 +68,14 @@ describe('Codex sub-agents', () => {
     expect(report).toContain('/p/logo.svg')
     expect(report).toContain('/img/1.png')
     expect(agents.isAwaited(id)).toBe(false)
+  })
+
+  it('is Rocky Codex when a Rocky session starts it; terminals stay terminals', async () => {
+    const { agents, call, opened } = setup({ rocky: true })
+    const id = idOf(await call(['codex', 'Logo', 'x']))
+    await call(['terminal', 'Tests', 'npm test'])
+    expect(opened.map((request) => request.kind)).toEqual(['rocky-codex', 'terminal'])
+    expect(agents.takeTask(id)).toContain('x')
   })
 
   it('keeps a report that is ready before anyone waits', async () => {

@@ -105,6 +105,8 @@ interface Agent {
   windowId: number
   parentId: string
   type: 'codex' | 'terminal'
+  // Started by a Rocky session.
+  rocky: boolean
   name: string
   status: Status
   // Handed to the session when it starts (codex).
@@ -123,14 +125,16 @@ interface Agent {
 export interface OpenAgentRequest {
   id: string
   parentId: string
-  kind: 'codex' | 'terminal'
+  // A Rocky session gets Rocky Codex.
+  kind: 'codex' | 'rocky-codex' | 'terminal'
   name: string
   command?: string
 }
 
 export interface VideAgentDeps {
-  // null when the session may not start agents, else whether Codex is on.
-  parent: (windowId: number, instanceId: string) => { codex: boolean } | null
+  // null when the session may not start agents, else whether Codex is on and
+  // whether the session is Rocky.
+  parent: (windowId: number, instanceId: string) => { codex: boolean; rocky: boolean } | null
   // false when the window is gone.
   open: (windowId: number, request: OpenAgentRequest) => boolean
   close: (windowId: number, id: string) => void
@@ -170,7 +174,7 @@ export class VideAgents {
       switch (verb) {
         case 'codex':
           if (!parent.codex) throw new Error('Codex is turned off in vIDE (Settings → Codex)')
-          return this.startCodex(windowId, parentId, args)
+          return this.startCodex(windowId, parentId, args, parent.rocky)
         case 'terminal': return await this.startTerminal(windowId, parentId, args)
         case 'send': return this.send(this.find(parentId, args[0]), args[1])
         case 'wait': return `-\n${await this.wait(this.find(parentId, args[0]), signal)}`
@@ -276,10 +280,11 @@ export class VideAgents {
 
   // ---- Commands ----
 
-  private startCodex(windowId: number, parentId: string, [name, task]: string[]): string {
+  private startCodex(windowId: number, parentId: string, [name, task]: string[], rocky: boolean): string {
     if (!name?.trim() || !task?.trim()) throw new Error('usage: vide-agent codex "<name>" "<task>"')
     this.checkRoom(windowId, 'codex', MAX_CODEX_AGENTS)
     const agent = this.add(windowId, parentId, 'codex', name)
+    agent.rocky = rocky
     agent.task = CODEX_PREAMBLE + task
     this.open(agent)
     return `${agent.id}\nStarted Codex sub-agent "${agent.name}" (${agent.id}). Its report follows when it is done.`
@@ -395,20 +400,21 @@ export class VideAgents {
       id: `${type}-${randomUUID().slice(0, 8)}`,
       windowId, parentId, type,
       name: name.trim().replace(/\s+/g, ' ').slice(0, 60),
-      status: 'starting', seen: 0, settling: false, tail: '', token: '', report: '', waiters: new Set(),
+      rocky: false, status: 'starting', seen: 0, settling: false, tail: '', token: '', report: '', waiters: new Set(),
     }
     this.agents.set(agent.id, agent)
     return agent
   }
 
   private open(agent: Agent, command?: string): void {
-    const { id, parentId, name, type, windowId } = agent
+    const { id, parentId, name, windowId } = agent
+    const kind = agent.type === 'codex' && agent.rocky ? 'rocky-codex' : agent.type
     // Before opening: the session may start, and clear this, right away.
     agent.openTimer = setTimeout(() => {
       this.deps.close(windowId, id)
       this.remove(agent, `vIDE could not open "${name}"; nothing was started.`)
     }, OPEN_TIMEOUT_MS)
-    if (!this.deps.open(windowId, { id, parentId, kind: type, name, ...(command ? { command } : {}) })) {
+    if (!this.deps.open(windowId, { id, parentId, kind, name, ...(command ? { command } : {}) })) {
       this.remove(agent, '')
       throw new Error('the vIDE window this session belongs to is no longer open')
     }
