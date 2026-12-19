@@ -20,8 +20,9 @@ function fakeTarget() {
 describe('UPDATE_SCRIPT', () => {
   it('fails the pipe when the download fails (pipefail) and stops install.sh relaunching the app', () => {
     expect(UPDATE_SCRIPT).toMatch(/^set -o pipefail;/)
-    expect(UPDATE_SCRIPT).toContain('VIDE_NO_LAUNCH=1')
-    expect(UPDATE_SCRIPT).toMatch(/curl -fsSL https:\/\/raw\.githubusercontent\.com\/DarthTigerson\/vIDE\/main\/install\.sh \| bash$/)
+    expect(UPDATE_SCRIPT).toMatch(/curl -fsSL https:\/\/raw\.githubusercontent\.com\/DarthTigerson\/vIDE\/main\/install\.sh \| /)
+    // On bash, not curl: variables set before curl never reach the script.
+    expect(UPDATE_SCRIPT).toMatch(/\| VIDE_NO_LAUNCH=1 VIDE_PROGRESS=1 bash$/)
   })
 })
 

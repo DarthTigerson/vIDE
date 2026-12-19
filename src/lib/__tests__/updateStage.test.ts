@@ -1,9 +1,10 @@
 import { describe, it, expect } from 'vitest'
-import { stageFromLine, failureFromLog, changelogBody, changelogHighlights } from '../updateStage'
+import { stageFromLine, progressFromLine, failureFromLog, changelogBody, changelogHighlights } from '../updateStage'
 
 describe('stageFromLine', () => {
   it('maps install.sh messages to stages (macOS and Linux wording)', () => {
     expect(stageFromLine('Downloading vIDE...')).toBe('download')
+    expect(stageFromLine('Unpacking vIDE...')).toBe('unpack')
     expect(stageFromLine('Installing to /Applications...')).toBe('install')
     expect(stageFromLine('Installing to /home/me/.local/share/vIDE...')).toBe('install')
     expect(stageFromLine('Administrator rights are required to update vIDE in /Applications.')).toBe('password')
@@ -12,6 +13,16 @@ describe('stageFromLine', () => {
   it('ignores anything else', () => {
     expect(stageFromLine('vIDE installed.')).toBeNull()
     expect(stageFromLine('random output')).toBeNull()
+  })
+})
+
+describe('progressFromLine', () => {
+  it('reads install.sh percentages and nothing else', () => {
+    expect(progressFromLine('Progress: 0%')).toBe(0)
+    expect(progressFromLine('Progress: 62%')).toBe(62)
+    expect(progressFromLine('Progress: 100%')).toBe(100)
+    expect(progressFromLine('Downloading vIDE...')).toBeNull()
+    expect(progressFromLine('Progress: soon')).toBeNull()
   })
 })
 

@@ -4,11 +4,8 @@ import { useUpdateStore } from '@/stores/updateStore'
 import { useEditorStore } from '@/stores/editorStore'
 import { UPDATE_TAB_PATH } from '@/components/Settings/paths'
 import { COMPACT_PROSE_CLASSES } from '@/components/Viewer/proseClasses'
+import { UpdatePlates } from './UpdatePlates'
 import { changelogHighlights, type UpdateFailure } from '@/lib/updateStage'
-
-// Mockup "U1 — Track": Download → Install → Ready stops on a line.
-const STOPS = ['Download', 'Install', 'Ready'] as const
-type StopState = 'todo' | 'now' | 'done' | 'fail'
 
 const FAILURE_TEXT: Record<UpdateFailure, string> = {
   'admin-declined': 'Administrator rights were declined, so nothing was changed.',
@@ -17,11 +14,12 @@ const FAILURE_TEXT: Record<UpdateFailure, string> = {
 }
 
 // The Update tab (VIDE-142): runs the update in place of the old terminal
-// tab, shows its stage on a track, and offers Restart on the same page.
+// tab, shows its stages as stacked plates, and offers Restart on the same page.
 export function UpdatePage() {
   const available = useUpdateStore((s) => s.available)
   const status = useUpdateStore((s) => s.status)
   const stage = useUpdateStore((s) => s.stage)
+  const progress = useUpdateStore((s) => s.progress)
   const failure = useUpdateStore((s) => s.failure)
   const log = useUpdateStore((s) => s.log)
   const changelog = useUpdateStore((s) => s.changelog)
@@ -34,16 +32,6 @@ export function UpdatePage() {
   const current = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : null
   const next = available?.version
 
-  const stops: StopState[] = (() => {
-    if (status === 'ready') return ['done', 'done', 'done']
-    if (status === 'failed') return stage === 'download' ? ['fail', 'todo', 'todo'] : ['done', 'fail', 'todo']
-    if (status === 'updating') return stage === 'download' ? ['now', 'todo', 'todo'] : ['done', 'now', 'todo']
-    return ['todo', 'todo', 'todo']
-  })()
-  const fill = status === 'ready' ? 1 : status === 'idle' ? 0 : stage === 'download' ? 0.18 : 0.6
-  // Comets run along whichever stretch of the track is in progress.
-  const lane = status === 'updating' ? (stage === 'download' ? 0 : 1) : null
-
   const [title, subtitle] = (() => {
     if (!next) return ['vIDE is up to date', current ? `You're on v${current}.` : '']
     switch (status) {
@@ -52,7 +40,7 @@ export function UpdatePage() {
       case 'updating':
         return [
           `Updating to v${next}`,
-          stage === 'password' ? 'Waiting for your password' : stage === 'install' ? 'Installing…' : 'Downloading…',
+          stage === 'password' ? 'Waiting for your password' : stage === 'install' ? 'Almost done.' : 'You can keep working.',
         ]
       case 'ready':
         return [`v${next} is installed`, 'Restart vIDE to start using it.']
@@ -74,39 +62,7 @@ export function UpdatePage() {
     <div className="flex h-full overflow-auto bg-panel">
       <div className={['m-auto grid w-full max-w-[66rem] gap-14 px-10 py-12', news ? 'grid-cols-[minmax(0,1fr)_24rem]' : ''].join(' ')}>
         <div className="flex flex-col items-center gap-7 pt-2 text-center">
-          <div data-testid="update-track" className="relative h-[11rem] w-full max-w-[30rem]">
-            <div className="absolute inset-x-7 top-[5.5rem] h-1 rounded-sm bg-border">
-              <div className="update-track-fill absolute inset-y-0 left-0 rounded-sm bg-accent" style={{ width: `${fill * 100}%` }} />
-            </div>
-            {lane !== null && (
-              <div className="update-track-lane absolute top-[5.375rem] h-2 overflow-hidden" style={{ left: `calc(1.75rem + (100% - 3.5rem) * ${lane * 0.5})`, width: 'calc((100% - 3.5rem) * 0.5)' }}>
-                <span /><span /><span />
-              </div>
-            )}
-            {STOPS.map((label, i) => {
-              const state = stops[i]
-              const left = `calc(1.75rem + (100% - 3.5rem) * ${i * 0.5})`
-              return (
-                <div key={label}>
-                  <div
-                    data-testid={`update-stop-${label.toLowerCase()}`}
-                    data-state={state}
-                    className={[
-                      'absolute top-[5.625rem] -ml-[1.375rem] -mt-[1.375rem] flex h-11 w-11 items-center justify-center rounded-full border-2 transition-colors [&_svg]:h-5 [&_svg]:w-5',
-                      state === 'done' ? 'border-accent bg-accent text-on-accent'
-                        : state === 'now' ? 'update-track-now border-accent bg-panel text-accent'
-                          : state === 'fail' ? 'border-red-400 bg-red-400 text-panel'
-                            : 'border-border bg-panel text-fg-subtle',
-                    ].join(' ')}
-                    style={{ left }}
-                  >
-                    {state === 'done' ? <CheckIcon /> : state === 'fail' ? <CrossIcon /> : i === 0 ? <DownloadIcon /> : i === 1 ? <BoxIcon /> : <CheckIcon />}
-                  </div>
-                  <div className="absolute top-[8.25rem] -translate-x-1/2 whitespace-nowrap text-sm text-fg-subtle" style={{ left }}>{label}</div>
-                </div>
-              )
-            })}
-          </div>
+          <UpdatePlates status={status} stage={stage} progress={progress} />
 
           <div>
             <h1 className="text-3xl font-semibold text-fg">{title}</h1>
@@ -204,15 +160,6 @@ function PillButton({ solid, onClick, children }: { solid?: boolean; onClick: ()
   )
 }
 
-const svg = (d: string, width = 2) => (
-  <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <path d={d} stroke="currentColor" strokeWidth={width} strokeLinecap="round" strokeLinejoin="round" />
-  </svg>
-)
-const DownloadIcon = () => svg('M12 4v11m0 0-4-4m4 4 4-4M5 20h14')
-const BoxIcon = () => svg('M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8')
-const CheckIcon = () => svg('M5 12.5l4.5 4.5L19 7.5', 2.4)
-const CrossIcon = () => svg('M7 7l10 10M17 7 7 17', 2.4)
 const LockIcon = () => (
   <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
     <rect x="5" y="10.5" width="14" height="9.5" rx="2" stroke="currentColor" strokeWidth="2" />

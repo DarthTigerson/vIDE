@@ -10,7 +10,9 @@ const CHANGELOG_URL = `https://raw.githubusercontent.com/${REPO}/main/CHANGELOG.
 // bash exits 0 on empty input — so a failed download used to look like a
 // successful update. VIDE_NO_LAUNCH stops install.sh from opening a second
 // copy of the app; the Update page offers Restart instead (VIDE-142).
-export const UPDATE_SCRIPT = `set -o pipefail; VIDE_NO_LAUNCH=1 curl -fsSL ${INSTALL_URL} | bash`
+// VIDE_PROGRESS makes it print the download percentage. Both belong to bash,
+// which runs the script — set before curl, they never reach it.
+export const UPDATE_SCRIPT = `set -o pipefail; curl -fsSL ${INSTALL_URL} | VIDE_NO_LAUNCH=1 VIDE_PROGRESS=1 bash`
 
 export interface UpdateOutputLine {
   line: string
