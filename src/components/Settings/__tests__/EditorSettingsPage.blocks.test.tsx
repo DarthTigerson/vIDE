@@ -27,10 +27,10 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('EditorSettingsPage — feature blocks', () => {
-  it('lays the page out as six blocks', () => {
+  it('lays the page out as seven blocks', () => {
     render(<EditorSettingsPage />)
     expect(screen.getAllByRole('region').map((r) => r.getAttribute('aria-label'))).toEqual([
-      'Auto save', 'Word wrap', 'Markdown files', 'SVG files', 'Autocomplete', 'Go to definition',
+      'Auto save', 'Word wrap', 'Selection bar', 'Markdown files', 'SVG files', 'Autocomplete', 'Go to definition',
     ])
   })
 

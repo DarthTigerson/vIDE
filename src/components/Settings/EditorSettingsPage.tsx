@@ -7,7 +7,7 @@ import { LspServerRow } from './LspServerRow'
 import { FeatureBlock, SettingRow } from './FeatureBlock'
 import { AutocompleteSection } from './AutocompleteSection'
 import {
-  AutoSavePreview, WordWrapPreview, MarkdownPreview, GoToDefinitionPreview,
+  AutoSavePreview, WordWrapPreview, SelectionBarPreview, MarkdownPreview, GoToDefinitionPreview,
 } from './previews/editorPreviews'
 
 export function EditorSettingsPage() {
@@ -15,6 +15,8 @@ export function EditorSettingsPage() {
   const setAutoSaveEnabled = useEditorSettingsStore((s) => s.setAutoSaveEnabled)
   const wordWrapEnabled = useEditorSettingsStore((s) => s.wordWrapEnabled)
   const setWordWrapEnabled = useEditorSettingsStore((s) => s.setWordWrapEnabled)
+  const selectionBarEnabled = useEditorSettingsStore((s) => s.selectionBarEnabled)
+  const setSelectionBarEnabled = useEditorSettingsStore((s) => s.setSelectionBarEnabled)
   const markdownOpenMode = useEditorSettingsStore((s) => s.markdownOpenMode)
   const setMarkdownOpenMode = useEditorSettingsStore((s) => s.setMarkdownOpenMode)
   const svgOpenMode = useEditorSettingsStore((s) => s.svgOpenMode)
@@ -47,6 +49,13 @@ export function EditorSettingsPage() {
           description="Wrap long lines instead of scrolling sideways. Also ⌥Z, and shared with Git Log."
           toggle={{ checked: wordWrapEnabled, onChange: setWordWrapEnabled }}
           preview={<WordWrapPreview />}
+        />
+
+        <FeatureBlock
+          title="Selection bar"
+          description="Highlight code with the mouse to send it to the active model, or have it explained. Explain is off while the model is working."
+          toggle={{ checked: selectionBarEnabled, onChange: setSelectionBarEnabled }}
+          preview={<SelectionBarPreview />}
         />
 
         <FeatureBlock

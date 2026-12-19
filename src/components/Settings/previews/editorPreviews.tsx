@@ -1,4 +1,6 @@
 import { useEditorSettingsStore } from '@/stores/editorSettingsStore'
+import { ClaudeIcon } from '@/components/ActivityBar/ActivityBar'
+import { ExplainIcon } from '@/components/Editor/SelectionBar'
 import { PreviewFrame, MiniCode } from './primitives'
 
 // Live pictures for Settings › Editor (VIDE-145).
@@ -36,6 +38,25 @@ export function WordWrapPreview() {
             <span className={['min-w-0 pr-2', wrap ? 'whitespace-pre-wrap break-all' : 'overflow-hidden whitespace-pre'].join(' ')}>{text}</span>
           </div>
         ))}
+      </div>
+    </PreviewFrame>
+  )
+}
+
+export function SelectionBarPreview() {
+  const enabled = useEditorSettingsStore((s) => s.selectionBarEnabled)
+  return (
+    <PreviewFrame testId="selection-bar-preview">
+      <div className="px-2.5 pb-2 pt-1.5 font-mono text-[11px] leading-[1.75]">
+        <div className="flex h-7 w-fit min-w-[13rem] items-center justify-end">
+          {enabled && (
+            <span data-testid="selection-bar-sample" className="flex items-center gap-1.5 rounded-sm border border-border bg-popover px-1.5 py-0.5 text-fg-muted">
+              <ClaudeIcon />
+              <ExplainIcon />
+            </span>
+          )}
+        </div>
+        <span className="bg-accent/25 text-fg">return Math.round(total * 100)</span>
       </div>
     </PreviewFrame>
   )

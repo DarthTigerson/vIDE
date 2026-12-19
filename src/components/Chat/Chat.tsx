@@ -31,6 +31,8 @@ import { legacyAltArrowSequence } from '@/components/Terminal/altArrowSequence'
 import { isMac } from '@/lib/platform'
 import { fitTerminal } from '@/lib/fitTerminal'
 import { wrapBracketedPaste } from '@/lib/sendSelectionToAssistant'
+import { pasteIntoCli } from '@/lib/pasteIntoCli'
+import { clearCliDraft, markCliDraft, noteCliInput } from '@/lib/cliDrafts'
 import { createFilePathLinkProvider, createFilePathActivateHandler, createUrlLinkProvider, createUrlActivateHandler, joinedSelectionText, openUrlInBrowserTab } from './terminalLinks'
 
 function hasValidSize(cols: number, rows: number): boolean {
@@ -211,6 +213,7 @@ export function Chat() {
           // our escape sequence, submitting the message anyway.
           event.preventDefault()
           window.api.claudeWrite(id, SHIFT_ENTER_SEQUENCE)
+          markCliDraft(id)
           return false
         }
 
@@ -269,6 +272,8 @@ export function Chat() {
       })
       const onDataDisposable = xterm.onData((data) => {
         window.api.claudeWrite(id, data)
+        const { busyByInstance, waitingByInstance } = useClaudeStore.getState()
+        noteCliInput(id, data, { busy: !!busyByInstance[id], waiting: !!waitingByInstance[id] })
         // Answering, so no longer waiting. Escape codes also come from the
         // terminal itself, when it is merely clicked.
         if (!data.startsWith('\x1b')) useClaudeStore.getState().setWaiting(id, false)
@@ -322,6 +327,7 @@ export function Chat() {
       terminal.xterm.dispose()
       terminal.host.remove()
       delete terminalsRef.current[id]
+      clearCliDraft(id)
       window.api.claudeKill(id)
     })
 
@@ -353,7 +359,7 @@ export function Chat() {
 
     const injection = useClaudeStore.getState().pendingInjection
     if (injection) {
-      window.api.claudeWrite(activeInstanceId, wrapBracketedPaste(injection))
+      pasteIntoCli(activeInstanceId, terminal.xterm, injection, useClaudeStore.getState().injectionFollowUp)
       useClaudeStore.getState().consumeInjection()
       seenFocusTokenRef.current = focusToken
       terminal.xterm.focus()

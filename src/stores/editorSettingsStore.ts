@@ -11,6 +11,7 @@ import {
 const KEYS = {
   autoSaveEnabled: 'vide:editor:autoSaveEnabled',
   wordWrapEnabled: 'vide:editor:wordWrapEnabled',
+  selectionBarEnabled: 'vide:editor:selectionBarEnabled',
   markdownOpenMode: 'vide:editor:markdownOpenMode',
   svgOpenMode: 'vide:editor:svgOpenMode',
   // Git blame settings live on Settings > Git, so they use the vide:git: prefix
@@ -61,6 +62,9 @@ interface EditorSettingsStore {
   wordWrapEnabled: boolean
   setWordWrapEnabled: (value: boolean) => void
   toggleWordWrap: () => void
+  // The Send / Explain icons over code highlighted with the mouse.
+  selectionBarEnabled: boolean
+  setSelectionBarEnabled: (value: boolean) => void
   // What clicking a .md file in the file tree does by default — the
   // context-menu's explicit "Open / Edit" / "View in Markdown Viewer"
   // actions always ignore this and do exactly what they say.
@@ -111,6 +115,13 @@ export const useEditorSettingsStore = create<EditorSettingsStore>((set, get) => 
   },
 
   toggleWordWrap: () => get().setWordWrapEnabled(!get().wordWrapEnabled),
+
+  selectionBarEnabled: getBool(KEYS.selectionBarEnabled, true),
+
+  setSelectionBarEnabled: (value) => {
+    localStorage.setItem(KEYS.selectionBarEnabled, String(value))
+    set({ selectionBarEnabled: value })
+  },
 
   markdownOpenMode: getMarkdownOpenMode(KEYS.markdownOpenMode, 'editor'),
 

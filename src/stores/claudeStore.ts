@@ -1,3 +1,6 @@
+import { noteCliBusy } from '@/lib/cliDrafts'
+import type { InjectionFollowUp } from '@/lib/pasteIntoCli'
+import { explainRequest } from '@/lib/sendSelectionToAssistant'
 import { create } from 'zustand'
 import type { AssistantKind, SubagentInfo, VideAgentRequest } from '@/types/api'
 import { hueForInstanceIndex, nextHueForInstances } from '@/lib/claudeInstanceHues'
@@ -86,6 +89,8 @@ interface ClaudeState {
   costOpen: boolean
   chatVisible: boolean
   pendingInjection: string | null
+  // What follows the pending injection: a second paste, or sending it.
+  injectionFollowUp: InjectionFollowUp | null
   focusToken: number
   // Whether that instance's CLI is actively generating (electron/claude.ts
   // infers this from PTY output timing, filtering out echoes of the user's
@@ -125,7 +130,10 @@ interface ClaudeState {
   cost: () => void
   toggleChatVisible: () => void
   setChatVisible: (visible: boolean) => void
-  sendSelection: (text: string) => void
+  // `then` is pasted separately, right after the text.
+  sendSelection: (text: string, then?: string) => void
+  // Asks the active model about the code straight away, without waiting for Enter.
+  explainSelection: (text: string) => void
   focusChat: () => void
   consumeInjection: () => void
   setBusy: (instanceId: string, busy: boolean) => void
@@ -182,6 +190,7 @@ export const useClaudeStore = create<ClaudeState>((set, get) => ({
   // to attach to.
   chatVisible: false,
   pendingInjection: null,
+  injectionFollowUp: null,
   focusToken: 0,
   busyByInstance: {},
   waitingByInstance: {},
@@ -195,11 +204,13 @@ export const useClaudeStore = create<ClaudeState>((set, get) => ({
     set({ agentBarCollapsed })
   },
 
-  setBusy: (instanceId, busy) =>
+  setBusy: (instanceId, busy) => {
+    if (busy) noteCliBusy(instanceId)
     set((s) => ({
       busyByInstance: { ...s.busyByInstance, [instanceId]: busy },
       ...(busy && s.waitingByInstance[instanceId] ? { waitingByInstance: { ...s.waitingByInstance, [instanceId]: false } } : {}),
-    })),
+    }))
+  },
 
   setWaiting: (instanceId, waiting) =>
     set((s) => (!!s.waitingByInstance[instanceId] === waiting ? s : { waitingByInstance: { ...s.waitingByInstance, [instanceId]: waiting } })),
@@ -241,15 +252,19 @@ export const useClaudeStore = create<ClaudeState>((set, get) => ({
 
   setChatVisible: (visible) => set({ chatVisible: visible }),
 
-  sendSelection: (text) => {
-    set((s) => ({ chatVisible: true, pendingInjection: text, focusToken: s.focusToken + 1 }))
+  sendSelection: (text, then) => {
+    set((s) => ({ chatVisible: true, pendingInjection: text, injectionFollowUp: then ? { paste: then } : null, focusToken: s.focusToken + 1 }))
+  },
+
+  explainSelection: (text) => {
+    set((s) => ({ chatVisible: true, pendingInjection: explainRequest(text), injectionFollowUp: { submit: true }, focusToken: s.focusToken + 1 }))
   },
 
   focusChat: () => {
     set((s) => ({ chatVisible: true, focusToken: s.focusToken + 1 }))
   },
 
-  consumeInjection: () => set({ pendingInjection: null }),
+  consumeInjection: () => set({ pendingInjection: null, injectionFollowUp: null }),
 
   newSession: (cwd, kind, rocky = false) => {
     const instances = get().instances
