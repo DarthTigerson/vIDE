@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react'
-import { EMBLEM_SEGMENTS, EMBLEM_INNER, EMBLEM_CORE } from '@/lib/emblem'
+import { EMBLEM_ARMS, EMBLEM_INNER, EMBLEM_CORE } from '@/lib/emblem'
 import type { UpdateStage } from '@/lib/updateStage'
 import type { UpdateStatus } from '@/stores/updateStore'
 import './UpdatePlates.css'
@@ -49,11 +49,11 @@ const ICONS: Record<PlateName | 'done' | 'fail', string> = {
   fail: 'M-7 -11L7 11M-7 11L7 -11',
 }
 
-// Where each emblem arm slides in from, and its turn: one arm per stage.
+// Where each emblem arm slides in from. They close in turn, one per stage.
 const ARMS = [
-  { dx: 9, dy: 5, turn: 1 },
-  { dx: -9, dy: 5, turn: 0 },
-  { dx: 0, dy: -10, turn: 2 },
+  { dx: -9, dy: -5 },
+  { dx: 9, dy: -5 },
+  { dx: 0, dy: 10 },
 ]
 
 const vars = (v: Record<string, string | number>) => v as CSSProperties
@@ -153,12 +153,12 @@ function Label({ className, word }: { className: string; word: string }) {
 
 function Emblem() {
   return (
-    <g className="emblem" transform={`${PLANE} translate(0 -1) scale(1.06 -1.06) translate(-50 -50)`}>
-      {EMBLEM_SEGMENTS.map((d, i) => (
-        <path key={d} className="arm" d={d} style={vars({ '--dx': `${ARMS[i].dx}px`, '--dy': `${ARMS[i].dy}px`, '--turn': ARMS[i].turn })} />
+    <g className="emblem" transform={`${PLANE} translate(0 -1) scale(1.06) translate(-50 -50)`}>
+      {EMBLEM_ARMS.map((d, i) => (
+        <path key={d} className="arm" d={d} style={vars({ '--dx': `${ARMS[i].dx}px`, '--dy': `${ARMS[i].dy}px`, '--turn': i })} />
       ))}
       <polygon className="inner" points={EMBLEM_INNER} />
-      <polygon className="core" points={EMBLEM_CORE} transform="translate(50 50) scale(1.167) translate(-50 -50)" />
+      <polygon className="core" points={EMBLEM_CORE} />
     </g>
   )
 }

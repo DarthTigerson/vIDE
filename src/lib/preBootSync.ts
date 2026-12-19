@@ -29,6 +29,15 @@ function gate(): void {
   preMountSyncResult.done = true
 }
 
+export async function isSyncOn(): Promise<boolean> {
+  try {
+    const { enabled, repoUrl } = await window.api.configRepoGetSettings()
+    return Boolean(enabled && repoUrl)
+  } catch {
+    return false
+  }
+}
+
 export async function runPreMountSync(): Promise<void> {
   try {
     const settings = await window.api.configRepoGetSettings()
