@@ -206,6 +206,7 @@ export function createMobileApi(wsUrl: string): Window['api'] {
     claudeKill: doSend('claude:kill'),
     onClaudeData: on('claude:data'),
     onClaudeBusy: on('claude:busy'),
+    onClaudeSubagents: on('claude:subagents'),
 
     // system — mirrors electron/mobileRelay/channels/systemChannels.ts
     getSystemMemoryUsage: invoke('system:getMemoryUsage'),

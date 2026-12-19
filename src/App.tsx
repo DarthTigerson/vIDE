@@ -60,6 +60,7 @@ import { useAppFavoritesStore } from './stores/appFavoritesStore'
 import { APPEND_TARGET, MOVABLE_APP_IDS, isMovableAppId, pickTemporaryApp, splitApps, type MovableAppId } from './lib/appFavorites'
 import { APP_SETTINGS_PATHS, appEnabledSetter } from './lib/appSettings'
 import { SessionIcon } from './components/ActivityBar/SessionIcon'
+import { SubagentIcon } from './components/ActivityBar/SubagentIcon'
 import { NewSessionMenu } from './components/ActivityBar/NewSessionMenu'
 import { ClaudeSessionContextMenu } from './components/ActivityBar/ClaudeSessionContextMenu'
 import { sessionDisplayName, terminalSessionTitle } from './lib/claudeSessionName'
@@ -254,6 +255,7 @@ export default function App() {
   const [sessionMenu, setSessionMenu] = useState<{ x: number; y: number; instanceId: string; kind: AssistantKind } | null>(null)
   const [renamingInstanceId, setRenamingInstanceId] = useState<string | null>(null)
   const titleByInstance = useClaudeStore((s) => s.titleByInstance)
+  const subagentsByInstance = useClaudeStore((s) => s.subagentsByInstance)
   const terminalIds = instances.filter((inst) => isTerminalKind(inst.kind)).map((inst) => inst.id)
   const autoTitleFor = (inst: { id: string; kind: AssistantKind }) =>
     isTerminalKind(inst.kind) ? terminalSessionTitle(terminalIds.indexOf(inst.id)) : titleByInstance[inst.id]
@@ -657,6 +659,10 @@ export default function App() {
       }
     })
   }, [])
+
+  useEffect(() => window.api.onClaudeSubagents((instanceId, agents) => {
+    useClaudeStore.getState().setSubagents(instanceId, agents)
+  }), [])
 
   useEffect(() => {
     return window.api.onClaudeBusy((instanceId, busy, chunkCount) => {
@@ -1335,6 +1341,20 @@ export default function App() {
                 dragId: inst.id,
                 icon: <SessionIcon session={inst} />,
                 title: agentLabel(inst.kind, llamaModels),
+                nested: subagentsByInstance[inst.id] ? {
+                  color: inst.hue,
+                  rows: subagentsByInstance[inst.id].map((agent) => ({
+                    id: agent.id,
+                    icon: <SubagentIcon agent={agent} kind={inst.kind} color={inst.hue} />,
+                    label: agent.description || agent.type || 'Subagent',
+                    dimmed: agent.status === 'done',
+                    onClick: () => {
+                      const store = useClaudeStore.getState()
+                      store.setActiveInstance(inst.id)
+                      store.setChatVisible(true)
+                    },
+                  })),
+                } : undefined,
                 label: sessionDisplayName(inst, autoTitleFor(inst), index),
                 rename: renamingInstanceId === inst.id ? {
                   initial: sessionDisplayName(inst, autoTitleFor(inst), index),

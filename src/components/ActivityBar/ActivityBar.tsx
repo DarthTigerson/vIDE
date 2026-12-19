@@ -28,7 +28,21 @@ export interface ActivityBarItem {
   dropOnly?: boolean
   // Stays a centred icon (with its hover tooltip) even in a `wide` bar.
   iconOnly?: boolean
+  // Small rows nested under this one, joined by a line in `color` (a Claude
+  // session's running subagents).
+  nested?: { color: string; rows: NestedRow[] }
 }
+
+export interface NestedRow {
+  id: string
+  icon: React.ReactNode
+  label: string
+  dimmed?: boolean
+  onClick: () => void
+}
+
+// More than this and the rest collapse into a "+N" row.
+export const MAX_NESTED_ROWS = 5
 
 export function hasBadge(badge: ActivityBarItem['badge']): boolean {
   return badge !== undefined && badge !== null && badge !== ''
@@ -209,6 +223,48 @@ function ActivityBarButton({ item, showAccent, side, dense, wide, dropMarker, dr
   )
 }
 
+function NestedRows({ nested, side, wide }: { nested: NonNullable<ActivityBarItem['nested']>; side: 'left' | 'right'; wide: boolean }) {
+  const shown = nested.rows.slice(0, MAX_NESTED_ROWS)
+  const hidden = nested.rows.length - shown.length
+  return (
+    <div className={['relative shrink-0', wide ? 'w-full' : 'w-12'].join(' ')}>
+      <span
+        aria-hidden="true"
+        className={['absolute inset-y-0 w-px opacity-45', wide ? 'left-[23px]' : 'left-1.5'].join(' ')}
+        style={{ background: nested.color }}
+      />
+      {shown.map((row) => (
+        <button
+          key={row.id}
+          type="button"
+          aria-label={row.label}
+          onClick={row.onClick}
+          className={[
+            'group relative flex h-[26px] w-full items-center text-[0.6875rem] hover:text-fg',
+            wide ? 'gap-1.5 pl-[34px] pr-2' : 'justify-center',
+            row.dimmed ? 'text-fg-subtle' : 'text-fg-muted',
+          ].join(' ')}
+        >
+          <span className="flex w-[18px] shrink-0 justify-center">{row.icon}</span>
+          {wide && <span className="min-w-0 truncate text-left in-data-resizing:text-clip">{row.label}</span>}
+          {/* Also in the wide bar: a nested name rarely fits. */}
+          <span
+            className={[
+              'pointer-events-none absolute z-50 top-1/2 -translate-y-1/2 whitespace-nowrap rounded-sm bg-black/90 px-2 py-1 text-xs text-gray-200 opacity-0 transition-opacity duration-100 delay-150 group-hover:opacity-100',
+              side === 'left' ? 'left-full ml-2' : 'right-full mr-2',
+            ].join(' ')}
+          >
+            {row.label}
+          </span>
+        </button>
+      ))}
+      {hidden > 0 && (
+        <div className={['flex h-5 items-center text-[0.6875rem] text-fg-subtle', wide ? 'pl-[38px]' : 'justify-center'].join(' ')}>+{hidden}</div>
+      )}
+    </div>
+  )
+}
+
 function Divider({ dense }: { dense: boolean }) {
   return <div className={['w-full h-px bg-border shrink-0', dense ? 'my-0.5' : 'my-1'].join(' ')} />
 }
@@ -255,8 +311,8 @@ function ItemGroups({ groups, side, showAccent, dense, wide, onReorder, dragMime
         <React.Fragment key={i}>
           {i > 0 && <Divider dense={dense} />}
           {group.map((item) => (
+            <React.Fragment key={item.id}>
             <ActivityBarButton
-              key={item.id}
               item={item}
               showAccent={showAccent}
               side={side}
@@ -265,6 +321,8 @@ function ItemGroups({ groups, side, showAccent, dense, wide, onReorder, dragMime
               dragProps={dragPropsFor(item)}
               dropMarker={drop && item.dragId && drop.id === item.dragId ? drop.placement : undefined}
             />
+            {item.nested && item.nested.rows.length > 0 && <NestedRows nested={item.nested} side={side} wide={wide} />}
+            </React.Fragment>
           ))}
         </React.Fragment>
       ))}

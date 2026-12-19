@@ -31,6 +31,14 @@ export type ScriptPatch = Partial<Pick<Script, 'title' | 'description' | 'body' 
 
 export type AssistantKind = 'claude' | 'bridge' | (string & {})
 
+// A subagent inside a Claude session. Mirrors electron/subagents.ts.
+export interface SubagentInfo {
+  id: string
+  type: string
+  description: string
+  status: 'running' | 'done'
+}
+
 // The RAM panel's hover breakdown of everything vIDE runs (system:getMemoryBreakdown).
 export interface MemoryBreakdown {
   appBytes: number
@@ -318,6 +326,7 @@ declare global {
       claudeResize: (instanceId: string, cols: number, rows: number) => void
       claudeKill: (instanceId: string) => void
       onClaudeData: (cb: (instanceId: string, data: string) => void) => () => void
+      onClaudeSubagents: (cb: (instanceId: string, agents: SubagentInfo[]) => void) => () => void
       onClaudeBusy: (cb: (instanceId: string, busy: boolean, chunkCount: number) => void) => () => void
       onBrowserOpenExternalUrl: (cb: (url: string) => void) => () => void
       onOpenClaudeBrowserTab: (cb: (url: string) => void) => () => void

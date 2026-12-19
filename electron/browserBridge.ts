@@ -94,9 +94,9 @@ export class BrowserBridge {
   // Window-scoped routes other features hang off this same socket (the
   // vide-scripts MCP server's /run-script), so a vIDE-spawned CLI has one
   // way back into its window rather than one socket per feature.
-  private readonly extraRoutes = new Map<string, (windowId: number, body: string) => Promise<unknown>>()
+  private readonly extraRoutes = new Map<string, (windowId: number, body: string, instanceId?: string) => Promise<unknown>>()
 
-  registerRoute(url: string, handler: (windowId: number, body: string) => Promise<unknown>): void {
+  registerRoute(url: string, handler: (windowId: number, body: string, instanceId?: string) => Promise<unknown>): void {
     this.extraRoutes.set(url, handler)
   }
 
@@ -197,7 +197,10 @@ export class BrowserBridge {
 
     const extraRoute = req.url ? this.extraRoutes.get(req.url) : undefined
     if (extraRoute) {
-      this.endJson(res, await extraRoute(windowId, body))
+      // Sent only by callers that act on one agent session (claude.ts's hooks).
+      const instanceHeader = req.headers['x-vide-instance-id']
+      const instanceId = Array.isArray(instanceHeader) ? instanceHeader[0] : instanceHeader
+      this.endJson(res, await extraRoute(windowId, body, instanceId))
       return
     }
 

@@ -344,7 +344,9 @@ describe('BrowserBridge.registerRoute', () => {
     const ok = await post(bridge.socketPath, '/run-script', { 'X-Vide-Window-Id': '4' }, 'id=abc')
     expect(ok.status).toBe(200)
     expect(JSON.parse(ok.body)).toEqual({ text: 'ran in 4' })
-    expect(handler).toHaveBeenCalledWith(4, 'id=abc')
+    expect(handler).toHaveBeenCalledWith(4, 'id=abc', undefined)
+    await post(bridge.socketPath, '/run-script', { 'X-Vide-Window-Id': '4', 'X-Vide-Instance-Id': 'inst-1' }, 'id=abc')
+    expect(handler).toHaveBeenLastCalledWith(4, 'id=abc', 'inst-1')
 
     const bad = await post(bridge.socketPath, '/run-script', { 'X-Vide-Window-Id': '4' }, 'id=bad')
     expect(bad.status).toBe(400)

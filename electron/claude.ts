@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync } from 'fs'
 import { join } from 'path'
 import { getMobileBroadcaster } from './mobile'
 import { ROCKY_FLAGS, ROCKY_SETTINGS, rockySpawnEnv } from './rocky'
+import { SubagentTracker, type SubagentInfo } from './subagents'
 import { isMultiRepoProject, MULTI_REPO_PATHS_PROMPT } from './multiRepoPaths'
 
 type SessionMode = 'attach' | 'new' | 'continue' | 'resume'
@@ -43,6 +44,19 @@ const BROWSER_GUARD_HOOK = {
     }],
   }],
 }
+
+// Reports subagents starting and finishing, for their rows in the agent bar
+// (subagents.ts). Stop is there to clear agents that were interrupted. The
+// response is discarded: a hook's stdout would be read as an instruction.
+const SUBAGENT_HOOK = [{
+  hooks: [{
+    type: 'command',
+    command:
+      'curl -sf -o /dev/null --max-time 2 --unix-socket "$VIDE_BROWSER_SHIM_SOCK" -H "X-Vide-Window-Id: $VIDE_WINDOW_ID" ' +
+      '-H "X-Vide-Instance-Id: $VIDE_INSTANCE_ID" --data-binary @- http://vide-browser-shim/subagent-event || true',
+  }],
+}]
+const SUBAGENT_HOOKS = { SubagentStart: SUBAGENT_HOOK, SubagentStop: SUBAGENT_HOOK, Stop: SUBAGENT_HOOK }
 
 // Instance ids become filenames and session ids go into the shell command,
 // so both must be plain ids (UUIDs in practice).
@@ -101,6 +115,7 @@ interface InstanceState {
   // during that wait with no process to apply it to; the PTY is spawned at
   // this size instead of 80x24 so the CLI never draws for the wrong width.
   size?: { cols: number; rows: number }
+  subagents?: SubagentTracker
 }
 
 interface WindowState {
@@ -109,6 +124,7 @@ interface WindowState {
 
 interface BrowserBridgeLike {
   getSpawnEnv(windowId: number): Record<string, string>
+  registerRoute?(url: string, handler: (windowId: number, body: string, instanceId?: string) => Promise<unknown>): void
 }
 
 function newInstanceState(): InstanceState {
@@ -125,6 +141,11 @@ export class ClaudeManager {
   }
 
   registerHandlers(): void {
+    this.browserBridge?.registerRoute?.('/subagent-event', async (windowId, body, instanceId) => {
+      if (instanceId) this.byWindow.get(windowId)?.instances.get(instanceId)?.subagents?.handleEvent(body)
+      return {}
+    })
+
     ipcMain.handle('claude:spawn', async (event, cwd: string, instanceId: string, mode: SessionMode = 'attach', kind?: string) => {
       const win = BrowserWindow.fromWebContents(event.sender)
       if (!win) return
@@ -160,11 +181,17 @@ export class ClaudeManager {
     const selectedMode = mode === 'continue' || mode === 'new' || mode === 'resume' ? mode : 'attach'
 
     const attachingToSameCwd = inst.proc && inst.cwd === cwd
-    if (selectedMode === 'attach' && attachingToSameCwd) return
+    if (selectedMode === 'attach' && attachingToSameCwd) {
+      // The renderer may have reloaded and lost its copy.
+      if (inst.subagents?.list().length) this.sendSubagents(win, instanceId, inst.subagents.list())
+      return
+    }
 
     inst.proc?.kill()
     inst.proc = undefined
     inst.cwd = undefined
+    inst.subagents?.clear()
+    inst.subagents = new SubagentTracker((agents) => this.sendSubagents(win, instanceId, agents))
 
     try {
       const shell = process.env.SHELL ?? '/bin/zsh'
@@ -186,7 +213,7 @@ export class ClaudeManager {
         selectedMode === 'attach' && sessionFile ? restoreCommand(sessionFile) : COMMANDS[selectedMode === 'attach' ? 'new' : selectedMode]
       // One --settings for everything; it is single-quoted in the shell
       // command, so nothing in it may contain an apostrophe.
-      const hooks = { ...(sessionFile ? SESSION_HOOK_SETTINGS.hooks : {}), ...(shimEnv ? BROWSER_GUARD_HOOK : {}) }
+      const hooks = { ...(sessionFile ? SESSION_HOOK_SETTINGS.hooks : {}), ...(shimEnv ? { ...BROWSER_GUARD_HOOK, ...SUBAGENT_HOOKS } : {}) }
       const settings = { ...(Object.keys(hooks).length > 0 ? { hooks } : {}), ...(rocky ? ROCKY_SETTINGS : {}) }
       if (Object.keys(settings).length > 0) baseCommand += ` --settings '${JSON.stringify(settings)}'`
       if (rocky) baseCommand += ` ${ROCKY_FLAGS}`
@@ -200,6 +227,7 @@ export class ClaudeManager {
         env: {
           ...(process.env as Record<string, string>),
           ...shimEnv,
+          ...(shimEnv ? { VIDE_INSTANCE_ID: instanceId } : {}),
           ...(sessionFile ? { VIDE_CLAUDE_SESSION_FILE: sessionFile } : {}),
           ...(rocky ? rockySpawnEnv(multiRepo ? MULTI_REPO_PATHS_PROMPT : undefined) : {}),
           ...(!rocky && multiRepo ? { VIDE_PATHS_PROMPT: MULTI_REPO_PATHS_PROMPT } : {}),
@@ -228,6 +256,7 @@ export class ClaudeManager {
         if (inst.proc === proc) {
           inst.proc = undefined
           inst.cwd = undefined
+          inst.subagents?.clear()
         }
         clearTimeout(inst.busyTimer)
         inst.busyTimer = undefined
@@ -262,6 +291,7 @@ export class ClaudeManager {
     if (!inst) return
     clearTimeout(inst.busyTimer)
     inst.proc?.kill()
+    inst.subagents?.clear()
     state.instances.delete(instanceId)
   }
 
@@ -270,6 +300,11 @@ export class ClaudeManager {
     inst.busy = busy
     if (!win.isDestroyed()) win.webContents.send('claude:busy', instanceId, busy, inst.busyChunkCount)
     getMobileBroadcaster().emit('claude:busy', instanceId, busy, inst.busyChunkCount)
+  }
+
+  private sendSubagents(win: BrowserWindow, instanceId: string, agents: SubagentInfo[]): void {
+    if (!win.isDestroyed()) win.webContents.send('claude:subagents', instanceId, agents)
+    getMobileBroadcaster().emit('claude:subagents', instanceId, agents)
   }
 
   // Every live Claude PTY, for the RAM panel's per-session rows
@@ -295,6 +330,7 @@ export class ClaudeManager {
     if (!state) return
     for (const inst of state.instances.values()) {
       clearTimeout(inst.busyTimer)
+      inst.subagents?.clear(true)
       inst.proc?.kill()
     }
     this.byWindow.delete(winId)

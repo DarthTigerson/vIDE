@@ -669,3 +669,33 @@ describe('ClaudeManager Rocky Code launch', () => {
     })
   })
 })
+
+describe('ClaudeManager subagents', () => {
+  it('reports a hook event to the window for the instance it came from, and clears on exit', () => {
+    spawnMock.mockReset()
+    const proc = fakePty()
+    spawnMock.mockReturnValue(proc)
+    const routes: Record<string, (windowId: number, body: string, instanceId?: string) => Promise<unknown>> = {}
+    const manager = new ClaudeManager({
+      getSpawnEnv: () => ({ VIDE_BROWSER_SHIM_BIN: '/bin-dir' }),
+      registerRoute: (url, handler) => { routes[url] = handler },
+    })
+    manager.registerHandlers()
+    const win = fakeWin(1)
+    manager.spawn(win as any, '/proj', 'inst-1')
+
+    const settings = JSON.parse(spawnMock.mock.calls[0][1][1].match(/--settings '([^']*)'/)[1])
+    expect(Object.keys(settings.hooks)).toEqual(expect.arrayContaining(['PreToolUse', 'SubagentStart', 'SubagentStop', 'Stop']))
+    expect(spawnMock.mock.calls[0][2].env.VIDE_INSTANCE_ID).toBe('inst-1')
+
+    const body = JSON.stringify({ hook_event_name: 'SubagentStart', agent_id: 'a1', agent_type: 'Explore' })
+    void routes['/subagent-event'](1, body, 'other')
+    expect(win.webContents.send).not.toHaveBeenCalled()
+    void routes['/subagent-event'](1, body, 'inst-1')
+    expect(win.webContents.send).toHaveBeenLastCalledWith('claude:subagents', 'inst-1', [
+      { id: 'a1', type: 'Explore', description: '', status: 'running' },
+    ])
+    proc.emitExit()
+    expect(win.webContents.send).toHaveBeenCalledWith('claude:subagents', 'inst-1', [])
+  })
+})

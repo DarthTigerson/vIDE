@@ -132,6 +132,11 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.on('claude:data', handler)
     return () => ipcRenderer.removeListener('claude:data', handler)
   },
+  onClaudeSubagents: (cb: (instanceId: string, agents: unknown[]) => void) => {
+    const handler = (_: unknown, instanceId: string, agents: unknown[]) => cb(instanceId, agents)
+    ipcRenderer.on('claude:subagents', handler)
+    return () => ipcRenderer.removeListener('claude:subagents', handler)
+  },
   onClaudeBusy: (cb: (instanceId: string, busy: boolean, chunkCount: number) => void) => {
     const handler = (_: Electron.IpcRendererEvent, instanceId: string, busy: boolean, chunkCount: number) => cb(instanceId, busy, chunkCount)
     ipcRenderer.on('claude:busy', handler)

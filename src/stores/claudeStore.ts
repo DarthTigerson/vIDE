@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { AssistantKind } from '@/types/api'
+import type { AssistantKind, SubagentInfo } from '@/types/api'
 import { hueForInstanceIndex, nextHueForInstances } from '@/lib/claudeInstanceHues'
 import { cleanSessionTitle } from '@/lib/claudeSessionName'
 import { agentModeOnLaunchFor, isBridgeLike, isClaudeLike, isTerminalKind, llamaConnectionFor } from '@/lib/agentKinds'
@@ -81,6 +81,8 @@ interface ClaudeState {
   // instance id. Bridge/llama sessions never appear here — their busy state
   // is `bridgeStore.conversations[id].streaming`.
   busyByInstance: Record<string, boolean>
+  // Subagents running inside each Claude session (electron/subagents.ts).
+  subagentsByInstance: Record<string, SubagentInfo[]>
   // Claude Code's live terminal title per instance (see cleanSessionTitle).
   // Not persisted — the CLI re-emits it once the session is active again.
   titleByInstance: Record<string, string>
@@ -111,6 +113,7 @@ interface ClaudeState {
   focusChat: () => void
   consumeInjection: () => void
   setBusy: (instanceId: string, busy: boolean) => void
+  setSubagents: (instanceId: string, agents: SubagentInfo[]) => void
   setTitle: (instanceId: string, rawTitle: string) => void
   renameInstance: (cwd: string, id: string, name: string) => void
 }
@@ -154,6 +157,7 @@ export const useClaudeStore = create<ClaudeState>((set, get) => ({
   pendingInjection: null,
   focusToken: 0,
   busyByInstance: {},
+  subagentsByInstance: {},
   titleByInstance: {},
   agentBarCollapsed: readStoredAgentBarCollapsed(),
 
@@ -165,6 +169,12 @@ export const useClaudeStore = create<ClaudeState>((set, get) => ({
 
   setBusy: (instanceId, busy) =>
     set((s) => ({ busyByInstance: { ...s.busyByInstance, [instanceId]: busy } })),
+
+  setSubagents: (instanceId, agents) =>
+    set((s) => {
+      const { [instanceId]: _old, ...rest } = s.subagentsByInstance
+      return { subagentsByInstance: agents.length > 0 ? { ...rest, [instanceId]: agents } : rest }
+    }),
 
   setTitle: (instanceId, rawTitle) => {
     const title = cleanSessionTitle(rawTitle)
