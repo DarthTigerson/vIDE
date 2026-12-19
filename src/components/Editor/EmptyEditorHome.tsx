@@ -88,7 +88,7 @@ async function loadRows(root: string | null, closed: ClosedItem[]): Promise<Row[
 
 const NONE: ClosedItem[] = []
 
-// Fills the editor area while no tab is open: start something, or pick up what
+// Fills the editor area while no tab is open, growing with it (cqw/cqh, @5xl): start something, or pick up what
 // was closed last. With no project open it lists recent projects instead.
 export function EmptyEditorHome({ onNewBrowser }: { onNewBrowser: () => void }) {
   const projectRoot = useFileStore((s) => s.projectRoot)
@@ -118,10 +118,10 @@ export function EmptyEditorHome({ onNewBrowser }: { onNewBrowser: () => void }) 
 
   const key = (mac: string, other: string) => (isMac ? mac : other)
   return (
-    <div className="absolute inset-0 overflow-y-auto flex p-4">
-      <div className={['m-auto w-full max-w-[30rem]', overPicture ? 'rounded-md border border-border bg-popover p-3.5' : ''].join(' ')}>
-        <div className={['flex items-center gap-2 pl-2', rows.length > 0 ? 'mb-2 border-b border-border pb-2' : ''].join(' ')}>
-          <h2 className="min-w-0 flex-1 truncate text-sm font-semibold text-fg">
+    <div className="absolute inset-0 overflow-y-auto flex p-4 [container-type:size]">
+      <div className={['m-auto w-full max-w-[clamp(30rem,38cqw,46rem)]', overPicture ? 'rounded-md border border-border bg-popover p-3.5 @5xl:p-5' : ''].join(' ')}>
+        <div className="mb-2 flex flex-wrap items-center justify-end gap-x-2 border-b border-border pb-2 pl-2">
+          <h2 className="min-w-0 grow basis-full truncate @sm:basis-0 text-sm @5xl:text-base font-semibold text-fg">
             {projectRoot ? basename(projectRoot) : 'No project open'}
           </h2>
           {projectRoot
@@ -129,29 +129,36 @@ export function EmptyEditorHome({ onNewBrowser }: { onNewBrowser: () => void }) 
             : <HeadingButton label="Open project" title={`Open project (${key('⌘O', 'Ctrl+O')})`} onClick={() => { void useFileStore.getState().openFolder() }} />}
           <HeadingButton label="Browser" title={`New browser tab (${key('⇧⌘B', 'Ctrl+Shift+B')})`} onClick={onNewBrowser} />
         </div>
-        {rows.length > 0 && (
-          <ul aria-label={projectRoot ? 'Closed recently' : 'Recent projects'}>
-            {rows.map((row) => (
-              <li key={row.id}>
-                <button
-                  type="button"
-                  onClick={row.open}
-                  className="group flex h-9 w-full items-center gap-3 rounded-sm px-2 text-left outline-none transition-colors hover:bg-white/5 focus-visible:bg-white/5"
-                >
-                  <time dateTime={new Date(row.at).toISOString()} className="w-14 shrink-0 whitespace-nowrap text-right text-xs tabular-nums text-fg-subtle">
-                    <span className="group-hover:hidden group-focus-visible:hidden">{shortAge(row.at)}</span>
-                    <span className="hidden text-accent group-hover:inline group-focus-visible:inline">{exactTime(row.at)}</span>
-                  </time>
-                  <span className="flex w-[1.125rem] shrink-0 justify-center text-fg-muted">{row.icon}</span>
-                  <span className="min-w-0 truncate text-sm font-medium text-fg">
-                    {row.name}
-                    {row.detail && <span className="ml-2 text-xs font-normal text-fg-subtle">{row.detail}</span>}
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
+        {/* Always as tall as a full list, so a new project doesn't get a sliver. */}
+        <div className="flex min-h-[calc(5*var(--row))] flex-col [--row:clamp(2.25rem,3.4cqh,3rem)]">
+          {rows.length === 0 ? (
+            <p className="m-auto px-4 text-center text-sm text-fg-subtle @5xl:text-base">
+              {projectRoot ? 'Files and pages you close show up here' : 'Projects you open show up here'}
+            </p>
+          ) : (
+            <ul aria-label={projectRoot ? 'Closed recently' : 'Recent projects'}>
+              {rows.map((row) => (
+                <li key={row.id}>
+                  <button
+                    type="button"
+                    onClick={row.open}
+                    className="group flex h-(--row) w-full items-center gap-3 rounded-sm px-2 text-left outline-none transition-colors hover:bg-white/5 focus-visible:bg-white/5"
+                  >
+                    <time dateTime={new Date(row.at).toISOString()} className="w-14 @5xl:w-16 shrink-0 whitespace-nowrap text-right text-xs @5xl:text-sm tabular-nums text-fg-subtle">
+                      <span className="group-hover:hidden group-focus-visible:hidden">{shortAge(row.at)}</span>
+                      <span className="hidden text-accent group-hover:inline group-focus-visible:inline">{exactTime(row.at)}</span>
+                    </time>
+                    <span className="flex w-[1.125rem] shrink-0 justify-center text-fg-muted">{row.icon}</span>
+                    <span className="min-w-0 truncate text-sm @5xl:text-base font-medium text-fg">
+                      {row.name}
+                      {row.detail && <span className="ml-2 text-xs @5xl:text-sm font-normal text-fg-subtle">{row.detail}</span>}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       </div>
     </div>
   )
@@ -163,7 +170,7 @@ function HeadingButton({ label, title, onClick }: { label: string; title: string
       type="button"
       title={title}
       onClick={onClick}
-      className="flex h-7 shrink-0 items-center gap-1.5 rounded-sm px-2 text-sm text-fg-muted outline-none transition-colors hover:bg-white/5 hover:text-fg focus-visible:bg-white/5 focus-visible:text-fg"
+      className="flex h-7 shrink-0 items-center gap-1.5 rounded-sm px-2 text-sm @5xl:text-base text-fg-muted outline-none transition-colors hover:bg-white/5 hover:text-fg focus-visible:bg-white/5 focus-visible:text-fg"
     >
       <svg width="12" height="12" viewBox="0 0 12 12" stroke="currentColor" strokeWidth="1.3" className="text-accent" aria-hidden="true"><path d="M6 1v10M1 6h10" /></svg>
       {label}

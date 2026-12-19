@@ -70,10 +70,11 @@ describe('EmptyEditorHome with a project', () => {
     expect(Object.values(useBrowserStore.getState().tabs).map((t) => t.url)).toContain('https://example.com/x')
   })
 
-  it('offers a new file and a new browser tab, alone when nothing was closed yet', async () => {
+  it('offers a new file and a new browser tab, and says what the list is for while it is empty', async () => {
     withProject([])
     const onNewBrowser = vi.fn()
     render(<EmptyEditorHome onNewBrowser={onNewBrowser} />)
+    expect(await screen.findByText('Files and pages you close show up here')).toBeInTheDocument()
     fireEvent.click(await screen.findByRole('button', { name: 'Browser' }))
     expect(onNewBrowser).toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: 'File' }))

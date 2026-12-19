@@ -247,7 +247,8 @@ function ItemGroups({ groups, side, showAccent, dense, wide, onReorder, dragMime
 
   return (
     <>
-      {groups.map((group, i) => (
+      {/* An empty group takes no divider either: the next one moves up to the top. */}
+      {groups.filter((group) => group.length > 0).map((group, i) => (
         <React.Fragment key={i}>
           {i > 0 && <Divider dense={dense} />}
           {group.map((item) => (
