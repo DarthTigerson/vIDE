@@ -4,6 +4,7 @@ import * as monaco from 'monaco-editor'
 import { Group, Panel, Separator, type Layout, type LayoutChangedMeta, type PanelImperativeHandle } from 'react-resizable-panels'
 import { SIDEBAR_PANEL, CHAT_PANEL, clampRem, remToPercent, percentToRem, percentLimits, loadRem } from '@/lib/remPanelSize'
 import { openNewBrowserTab } from '@/lib/openBrowserTab'
+import { startClosedHistory } from '@/stores/closedHistoryStore'
 import { syncOpenTabsFromDisk } from '@/lib/syncOpenTabsFromDisk'
 import { refreshRepoStatuses } from '@/lib/refreshRepoStatuses'
 import { restoreEditorSession, startEditorSessionPersistence } from '@/lib/editorSession'
@@ -224,7 +225,11 @@ export default function App() {
     running: isLlamaKind(o.kind) ? Boolean(llamaRuns[llamaModelId(o.kind)]?.running) : undefined,
   }))
   const repoName = projectRoot ? projectRoot.split('/').pop() : null
-  const [leftPanel, setLeftPanel] = useState<'files' | 'search' | 'git' | 'mobile' | 'graphify' | 'todos' | 'notes' | 'scripts' | 'llama' | 'settings' | 'apps' | `app:${string}` | null>('files')
+  const [requestedPanel, setLeftPanel] = useState<'files' | 'search' | 'git' | 'mobile' | 'graphify' | 'todos' | 'notes' | 'scripts' | 'llama' | 'settings' | 'apps' | `app:${string}` | null>('files')
+  // No project, no file tree: the empty editor offers to open one instead
+  // (EmptyEditorHome). Derived, so the tree is back as soon as a project is.
+  const noProject = useFileStore((s) => s.rootResolved && s.projectRoot === null)
+  const leftPanel = noProject && requestedPanel === 'files' ? null : requestedPanel
   const appFavorites = useAppFavoritesStore((s) => s.favorites)
   const placeFavorite = useAppFavoritesStore((s) => s.place)
   const unfavoriteApp = useAppFavoritesStore((s) => s.unfavorite)
@@ -379,7 +384,8 @@ export default function App() {
   function onMainLayoutChanged(layout: Layout, meta: LayoutChangedMeta) {
     if (layout.sidebar !== undefined) {
       const collapsed = layout.sidebar <= 0
-      if (collapsed && !sidebarCollapsedRef.current) setLeftPanel(null)
+      // Not when it collapsed only because there is no project to show a tree of.
+      if (collapsed && !sidebarCollapsedRef.current) setLeftPanel((p) => (p === 'files' && !useFileStore.getState().projectRoot ? p : null))
       sidebarCollapsedRef.current = collapsed
     }
     if (!meta.isUserInteraction) return
@@ -469,13 +475,15 @@ export default function App() {
   }, [projectRoot])
 
   useEffect(() => startEditorSessionPersistence(), [])
+  useEffect(() => startClosedHistory(), [])
   useEffect(() => startBottomTerminalPersistence(), [])
 
   // Search/Git/Mobile Display/Graphify only make sense with a project open
   // (their ActivityBar icons disappear entirely when projectRoot is null,
-  // see primaryActivityBar below) — fall back to Explorer so a project
-  // closing mid-session doesn't strand the sidebar (or a later Cmd+B
-  // reopen, which restores lastLeftPanelRef) on a now-icon-less panel.
+  // see primaryActivityBar below) — fall back to the file tree (hidden until
+  // a project opens), so a project closing mid-session doesn't strand the
+  // sidebar (or a later Cmd+B reopen, which restores lastLeftPanelRef) on a
+  // now-icon-less panel.
   useEffect(() => {
     if (projectRoot) return
     const isProjectOnly = (p: typeof leftPanel) =>
@@ -538,11 +546,13 @@ export default function App() {
     if (initialProjectRequested) return
     initialProjectRequested = true
     ;(async () => {
-      const initialProject = await window.api.getInitialProject()
-      if (initialProject) {
-        useFileStore.getState().openProjectAt(initialProject)
-      } else {
-        useFileStore.getState().restoreRoot()
+      try {
+        const initialProject = await window.api.getInitialProject()
+        if (initialProject) await useFileStore.getState().openProjectAt(initialProject)
+        // '' is a blank window (File > New Window): nothing to restore.
+        else if (initialProject === null) await useFileStore.getState().restoreRoot()
+      } finally {
+        useFileStore.getState().setRootResolved()
       }
     })()
   }, [])
@@ -862,8 +872,15 @@ export default function App() {
 
   useEffect(() => {
     return window.api.onMenuNewFolder(() => {
+      if (!useFileStore.getState().projectRoot) return
       setLeftPanel('files')
       useSidebarUiStore.getState().requestCreate('directory')
+    })
+  }, [])
+
+  useEffect(() => {
+    return window.api.onMenuNewBrowserTab(() => {
+      openNewBrowser()
     })
   }, [])
 
@@ -903,9 +920,17 @@ export default function App() {
     })
   }, [])
 
+  // Hiding or showing nothing would only lose the file tree for the next project.
+  function toggleSidebar() {
+    setLeftPanel((p) => {
+      const treeHidden = useFileStore.getState().projectRoot === null && (p ?? lastLeftPanelRef.current) === 'files'
+      return treeHidden ? 'files' : p !== null ? null : lastLeftPanelRef.current
+    })
+  }
+
   useEffect(() => {
     return window.api.onMenuToggleSidebar(() => {
-      setLeftPanel((p) => (p !== null ? null : lastLeftPanelRef.current))
+      toggleSidebar()
     })
   }, [])
 
@@ -926,7 +951,7 @@ export default function App() {
       if (!isToggleSidebar) return
       e.preventDefault()
       e.stopPropagation()
-      setLeftPanel((p) => (p !== null ? null : lastLeftPanelRef.current))
+      toggleSidebar()
     }
     window.addEventListener('keydown', onKeyDown, true)
     return () => window.removeEventListener('keydown', onKeyDown, true)
@@ -996,13 +1021,13 @@ export default function App() {
           // appears nowhere (null here).
           const togglePanel = (id: NonNullable<typeof leftPanel>) => () => setLeftPanel((p) => (p === id ? null : id))
           const lockedItems: ActivityBarItem[] = [
-            {
+            ...(noProject ? [] : [{
               id: 'files',
               icon: <FilesIcon />,
               title: 'Site Tree',
               active: leftPanel === 'files',
               onClick: togglePanel('files'),
-            },
+            }]),
             ...(projectRoot ? [{
               id: 'search',
               icon: <SearchIcon />,
@@ -1226,7 +1251,7 @@ export default function App() {
           <Panel key="center" id="center">
             <Group id="center-column" orientation="vertical">
               <Panel id="editor" minSize="15%">
-                <Editor />
+                <Editor onNewBrowser={openNewBrowser} />
               </Panel>
               {bottomTerminalEnabled && (
                 <>

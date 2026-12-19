@@ -18,6 +18,7 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
       { keys: ['⌘', 'F'], label: 'Find' },
       { keys: ['⌘', '⇧', 'F'], label: 'Find in Files' },
       { keys: ['⌘', 'T'], label: 'New Terminal' },
+      { keys: ['⌘', '⇧', 'B'], label: 'New Browser Tab' },
       { keys: ['⌘', 'L'], label: 'Send Selection to Chat / Show Chat' },
       { keys: ['⇧', '⇥'], label: 'Toggle Bridge Agent Mode' },
     ],

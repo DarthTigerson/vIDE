@@ -329,6 +329,7 @@ declare global {
       onMenuOpenSettings: (cb: () => void) => () => void
       onMenuNewFile: (cb: () => void) => () => void
       onMenuNewFolder: (cb: () => void) => () => void
+      onMenuNewBrowserTab: (cb: () => void) => () => void
       onMenuNewTerminal: (cb: () => void) => () => void
       onMenuReloadActive: (cb: () => void) => () => void
       onMenuReopenClosedTab: (cb: () => void) => () => void

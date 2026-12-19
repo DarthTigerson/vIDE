@@ -1,0 +1,172 @@
+import { useEffect, useState, type ReactNode } from 'react'
+import { useFileStore } from '@/stores/fileStore'
+import { useEditorStore } from '@/stores/editorStore'
+import { useDisplayStore } from '@/stores/displayStore'
+import { useEditorSettingsStore } from '@/stores/editorSettingsStore'
+import { useClosedHistoryStore, type ClosedItem } from '@/stores/closedHistoryStore'
+import { useEditorSessionStore } from '@/lib/editorSession'
+import { openFile } from '@/lib/openFile'
+import { isMac } from '@/lib/platform'
+import { openUrlInBrowserTab } from '@/components/Chat/terminalLinks'
+import { BrowserTabIcon, FileIcon, FolderIcon } from '@/components/Sidebar/FileIcon'
+import { formatRelativeTime } from '@/components/Browser/formatRelativeTime'
+
+const MAX_ROWS = 5
+
+interface Row {
+  id: string
+  icon: ReactNode
+  name: string
+  detail: string
+  at: number
+  open: () => void
+}
+
+const basename = (path: string) => path.split('/').pop() || path
+const dirname = (path: string) => path.slice(0, path.lastIndexOf('/'))
+const tildify = (path: string) => path.replace(/^\/(?:Users|home)\/[^/]+/, '~')
+
+function shortAge(at: number): string {
+  const age = formatRelativeTime(at)
+  return age === 'Yesterday' ? '1d' : age
+}
+
+// The time of day, or the date once it's from another day.
+function exactTime(at: number): string {
+  const date = new Date(at)
+  return date.toDateString() === new Date().toDateString()
+    ? date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+    : date.toLocaleDateString([], { day: 'numeric', month: 'short' })
+}
+
+function hostOf(url: string): string {
+  try { return new URL(url).host || url } catch { return url }
+}
+
+function closedRow(item: ClosedItem, root: string): Row {
+  if (item.kind === 'page') {
+    const host = hostOf(item.url)
+    const name = item.title || host
+    return { id: item.url, icon: <BrowserTabIcon />, name, detail: name === host ? '' : host, at: item.closedAt, open: () => openUrlInBrowserTab(item.url) }
+  }
+  const name = basename(item.path)
+  const dir = dirname(item.path)
+  return {
+    id: item.path,
+    icon: <FileIcon name={name} />,
+    name,
+    detail: dir === root ? '' : dir.startsWith(`${root}/`) ? dir.slice(root.length + 1) : tildify(dir),
+    at: item.closedAt,
+    open: () => {
+      const { markdownOpenMode, svgOpenMode } = useEditorSettingsStore.getState()
+      openFile(item.path, { markdownMode: markdownOpenMode, svgMode: svgOpenMode })
+        .catch((error) => console.error('Open file failed', error))
+    },
+  }
+}
+
+async function openProject(path: string): Promise<void> {
+  if (await window.api.focusProjectIfOpen(path)) return
+  await useFileStore.getState().openRecentProject(path)
+}
+
+// The newest rows whose file or folder still exists. Null until that's known,
+// so the list never appears first and then loses rows.
+async function loadRows(root: string | null, closed: ClosedItem[]): Promise<Row[]> {
+  const exists = (path: string) => window.api.pathExists(path).catch(() => false)
+  if (root) {
+    const kept = await Promise.all(closed.map((item) => item.kind === 'page' || exists(item.path)))
+    return closed.filter((_, i) => kept[i]).slice(0, MAX_ROWS).map((item) => closedRow(item, root))
+  }
+  const recents = await window.api.recentProjectsList()
+  const kept = await Promise.all(recents.map((recent) => exists(recent.path)))
+  return recents.filter((_, i) => kept[i]).slice(0, MAX_ROWS).map(({ path, lastOpened }) => ({
+    id: path, icon: <FolderIcon open={false} />, name: basename(path), detail: tildify(dirname(path)), at: lastOpened,
+    open: () => { openProject(path).catch((error) => console.error('Open project failed', error)) },
+  }))
+}
+
+const NONE: ClosedItem[] = []
+
+// Fills the editor area while no tab is open: start something, or pick up what
+// was closed last. With no project open it lists recent projects instead.
+export function EmptyEditorHome({ onNewBrowser }: { onNewBrowser: () => void }) {
+  const projectRoot = useFileStore((s) => s.projectRoot)
+  const rootResolved = useFileStore((s) => s.rootResolved)
+  const restoredRoot = useEditorSessionStore((s) => s.restoredRoot)
+  const closed = useClosedHistoryStore((s) => (projectRoot ? s.byProject[projectRoot] : undefined)) ?? NONE
+  const overPicture = useDisplayStore((s) => s.backgroundImage !== 'none')
+  const [rows, setRows] = useState<Row[] | null>(null)
+
+  useEffect(() => {
+    let current = true
+    setRows(null)
+    loadRows(projectRoot, closed).catch(() => []).then((next) => { if (current) setRows(next) })
+    return () => { current = false }
+  }, [projectRoot, closed])
+
+  // Keeps the ages right while the page just sits there.
+  const [, tick] = useState(0)
+  useEffect(() => {
+    const timer = setInterval(() => tick((n) => n + 1), 30_000)
+    return () => clearInterval(timer)
+  }, [])
+
+  // A project about to open, or its tabs about to come back, would only flash this.
+  const settled = projectRoot ? restoredRoot === projectRoot : rootResolved
+  if (!settled || !rows) return null
+
+  const key = (mac: string, other: string) => (isMac ? mac : other)
+  return (
+    <div className="absolute inset-0 overflow-y-auto flex p-4">
+      <div className={['m-auto w-full max-w-[30rem]', overPicture ? 'rounded-md border border-border bg-popover p-3.5' : ''].join(' ')}>
+        <div className={['flex items-center gap-2 pl-2', rows.length > 0 ? 'mb-2 border-b border-border pb-2' : ''].join(' ')}>
+          <h2 className="min-w-0 flex-1 truncate text-sm font-semibold text-fg">
+            {projectRoot ? basename(projectRoot) : 'No project open'}
+          </h2>
+          {projectRoot
+            ? <HeadingButton label="File" title={`New file (${key('⌘N', 'Ctrl+N')})`} onClick={() => useEditorStore.getState().openScratchTab()} />
+            : <HeadingButton label="Open project" title={`Open project (${key('⌘O', 'Ctrl+O')})`} onClick={() => { void useFileStore.getState().openFolder() }} />}
+          <HeadingButton label="Browser" title={`New browser tab (${key('⇧⌘B', 'Ctrl+Shift+B')})`} onClick={onNewBrowser} />
+        </div>
+        {rows.length > 0 && (
+          <ul aria-label={projectRoot ? 'Closed recently' : 'Recent projects'}>
+            {rows.map((row) => (
+              <li key={row.id}>
+                <button
+                  type="button"
+                  onClick={row.open}
+                  className="group flex h-9 w-full items-center gap-3 rounded-sm px-2 text-left outline-none transition-colors hover:bg-white/5 focus-visible:bg-white/5"
+                >
+                  <time dateTime={new Date(row.at).toISOString()} className="w-14 shrink-0 whitespace-nowrap text-right text-xs tabular-nums text-fg-subtle">
+                    <span className="group-hover:hidden group-focus-visible:hidden">{shortAge(row.at)}</span>
+                    <span className="hidden text-accent group-hover:inline group-focus-visible:inline">{exactTime(row.at)}</span>
+                  </time>
+                  <span className="flex w-[1.125rem] shrink-0 justify-center text-fg-muted">{row.icon}</span>
+                  <span className="min-w-0 truncate text-sm font-medium text-fg">
+                    {row.name}
+                    {row.detail && <span className="ml-2 text-xs font-normal text-fg-subtle">{row.detail}</span>}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function HeadingButton({ label, title, onClick }: { label: string; title: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      title={title}
+      onClick={onClick}
+      className="flex h-7 shrink-0 items-center gap-1.5 rounded-sm px-2 text-sm text-fg-muted outline-none transition-colors hover:bg-white/5 hover:text-fg focus-visible:bg-white/5 focus-visible:text-fg"
+    >
+      <svg width="12" height="12" viewBox="0 0 12 12" stroke="currentColor" strokeWidth="1.3" className="text-accent" aria-hidden="true"><path d="M6 1v10M1 6h10" /></svg>
+      {label}
+    </button>
+  )
+}

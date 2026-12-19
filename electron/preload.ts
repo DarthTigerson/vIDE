@@ -302,6 +302,11 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.on('menu:newFolder', handler)
     return () => ipcRenderer.removeListener('menu:newFolder', handler)
   },
+  onMenuNewBrowserTab: (cb: () => void) => {
+    const handler = () => cb()
+    ipcRenderer.on('menu:newBrowserTab', handler)
+    return () => ipcRenderer.removeListener('menu:newBrowserTab', handler)
+  },
   onMenuNewTerminal: (cb: () => void) => {
     const handler = () => cb()
     ipcRenderer.on('menu:newTerminal', handler)

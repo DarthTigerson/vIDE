@@ -24,6 +24,10 @@ const LAST_ROOT_KEY = 'vide:lastProjectRoot'
 
 interface FileState {
   projectRoot: string | null
+  // False until launch has settled which project this window opens, if any:
+  // until then a null projectRoot means "not known yet", not "none".
+  rootResolved: boolean
+  setRootResolved: () => void
   tree: FileNode[]
   selectedPath: string | null
   expandedPaths: Set<string>
@@ -86,6 +90,8 @@ export const useFileStore = create<FileState>((set, get) => {
 
   return {
   projectRoot: null,
+  rootResolved: false,
+  setRootResolved: () => set({ rootResolved: true }),
   tree: [],
   selectedPath: null,
   expandedPaths: new Set(),
