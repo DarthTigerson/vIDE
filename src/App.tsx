@@ -111,7 +111,7 @@ import { useNotesSettingsStore } from './stores/notesSettingsStore'
 import { useLlamaSettingsStore } from './stores/llamaSettingsStore'
 import { useLlamaModelsStore } from './stores/llamaModelsStore'
 import { useLlamaStore } from './stores/llamaStore'
-import { availableAgents, agentLabel, isCliKind, isCodexKind, isLlamaKind, isTerminalKind, llamaModelId } from './lib/agentKinds'
+import { isClaudeLike, availableAgents, agentLabel, isCliKind, isCodexKind, isLlamaKind, isTerminalKind, llamaModelId } from './lib/agentKinds'
 import { useRunningLlamaCount } from './hooks/useRunningLlamaCount'
 import { useLlamaAvailability } from './hooks/useLlamaAvailability'
 import { AutocompleteLifecycle } from './hooks/useAutocompleteLifecycle'
@@ -1612,6 +1612,10 @@ export default function App() {
           onCloseAllSessions={() => {
             if (projectRoot) useClaudeStore.getState().closeAllInstances(projectRoot)
           }}
+          color={instances.find((inst) => inst.id === sessionMenu.instanceId)?.hue}
+          onCloseSubAgents={!isClaudeLike(sessionMenu.kind) ? undefined : nestedSessions.has(sessionMenu.instanceId) ? () => {
+            if (projectRoot) useClaudeStore.getState().closeSubSessions(projectRoot, sessionMenu.instanceId)
+          } : null}
           onCloseOtherSessions={instances.length > 1 ? () => {
             if (projectRoot) useClaudeStore.getState().closeOtherInstances(projectRoot, sessionMenu.instanceId)
           } : undefined}

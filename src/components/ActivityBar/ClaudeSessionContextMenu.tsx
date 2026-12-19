@@ -22,6 +22,11 @@ interface Props {
   // Omitted when this is the only session — the row is hidden, since there
   // would be nothing to close.
   onCloseOtherSessions?: () => void
+  // Closes the sessions Claude started from this one. Only Claude sessions have
+  // the row; null greys it out, as there are none open.
+  onCloseSubAgents?: (() => void) | null
+  // The session's color, for the line that also joins its nested rows.
+  color?: string
   onClose: () => void
 }
 
@@ -38,6 +43,8 @@ export function ClaudeSessionContextMenu({
   onCloseSession,
   onCloseAllSessions,
   onCloseOtherSessions,
+  onCloseSubAgents,
+  color,
   onClose,
 }: Props) {
   useCoverNativeViews()
@@ -138,6 +145,17 @@ export function ClaudeSessionContextMenu({
       >
         Close Session
       </button>
+      {onCloseSubAgents !== undefined && (
+        <button
+          type="button"
+          disabled={!onCloseSubAgents}
+          onClick={() => { onCloseSubAgents?.(); onClose() }}
+          className="relative w-full rounded-sm py-1.5 pl-5 pr-2 text-left text-xs text-red-300 transition-colors hover:bg-red-500/15 hover:text-red-200 disabled:cursor-not-allowed disabled:text-fg-muted disabled:opacity-40 disabled:hover:bg-transparent"
+        >
+          <span aria-hidden="true" className="absolute inset-y-0 left-2.5 w-px opacity-45" style={{ background: color ?? 'currentColor' }} />
+          Close Sub-agents
+        </button>
+      )}
       {onCloseOtherSessions && (
         <button
           type="button"

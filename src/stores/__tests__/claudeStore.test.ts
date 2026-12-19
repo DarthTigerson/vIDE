@@ -674,6 +674,18 @@ describe('sub-agents Claude starts as sessions', () => {
     expect(groupSessions(useClaudeStore.getState().instances).top.map((s) => s.id)).toEqual(['claude-2', 'codex-1'])
   })
 
+  it('closes only the sub-agents of the given session', () => {
+    open()
+    open({ id: 'terminal-1', kind: 'terminal', command: 'ls\n' })
+    open({ id: 'codex-2', parentId: 'claude-2' })
+    useClaudeStore.getState().setActiveInstance('codex-1')
+    useClaudeStore.getState().closeSubSessions('/p', 'claude-1')
+    expect(useClaudeStore.getState().instances.map((s) => s.id)).toEqual(['claude-1', 'claude-2', 'codex-2'])
+    expect(useClaudeStore.getState().activeInstanceId).toBe('claude-1')
+    expect(window.api.claudeKill).toHaveBeenCalledWith('codex-1')
+    expect(window.api.termKill).toHaveBeenCalledWith('terminal-1')
+  })
+
   it('waits for the user until it gets going again', () => {
     useClaudeStore.getState().setWaiting('codex-1', true)
     useClaudeStore.getState().setBusy('codex-1', false)

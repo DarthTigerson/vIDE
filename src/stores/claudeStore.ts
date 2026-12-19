@@ -117,6 +117,7 @@ interface ClaudeState {
   closeInstance: (cwd: string, id: string) => void
   closeAllInstances: (cwd: string) => void
   closeOtherInstances: (cwd: string, keepId: string) => void
+  closeSubSessions: (cwd: string, parentId: string) => void
   setActiveInstance: (id: string) => void
   compact: () => void
   clearContext: () => void
@@ -334,6 +335,10 @@ export const useClaudeStore = create<ClaudeState>((set, get) => ({
     get().instances.forEach(endSession)
     set({ instances: [], activeInstanceId: '', chatVisible: false })
     persist(cwd, [])
+  },
+
+  closeSubSessions: (cwd, parentId) => {
+    get().instances.filter((inst) => inst.parentId === parentId).forEach((inst) => get().closeInstance(cwd, inst.id))
   },
 
   closeOtherInstances: (cwd, keepId) => {
