@@ -19,7 +19,8 @@ interface Row {
   name: string
   detail: string
   at: number
-  open: () => void
+  // A project can take a moment: its row shows that until the promise settles.
+  open: () => void | Promise<void>
 }
 
 const basename = (path: string) => path.split('/').pop() || path
@@ -82,7 +83,7 @@ async function loadRows(root: string | null, closed: ClosedItem[]): Promise<Row[
   const kept = await Promise.all(recents.map((recent) => exists(recent.path)))
   return recents.filter((_, i) => kept[i]).slice(0, MAX_ROWS).map(({ path, lastOpened }) => ({
     id: path, icon: <FolderIcon open={false} />, name: basename(path), detail: tildify(dirname(path)), at: lastOpened,
-    open: () => { openProject(path).catch((error) => console.error('Open project failed', error)) },
+    open: () => openProject(path).catch((error) => console.error('Open project failed', error)),
   }))
 }
 
@@ -97,6 +98,7 @@ export function EmptyEditorHome({ onNewBrowser }: { onNewBrowser: () => void }) 
   const closed = useClosedHistoryStore((s) => (projectRoot ? s.byProject[projectRoot] : undefined)) ?? NONE
   const overPicture = useDisplayStore((s) => s.backgroundImage !== 'none')
   const [rows, setRows] = useState<Row[] | null>(null)
+  const [opening, setOpening] = useState<string | null>(null)
 
   useEffect(() => {
     let current = true
@@ -116,10 +118,18 @@ export function EmptyEditorHome({ onNewBrowser }: { onNewBrowser: () => void }) 
   const settled = projectRoot ? restoredRoot === projectRoot : rootResolved
   if (!settled || !rows) return null
 
+  const openRow = async (row: Row) => {
+    const opened = row.open()
+    if (!opened) return
+    setOpening(row.id)
+    await opened
+    setOpening(null)
+  }
+
   const key = (mac: string, other: string) => (isMac ? mac : other)
   return (
     <div className="absolute inset-0 overflow-y-auto flex p-4 [container-type:size]">
-      <div className={['m-auto w-full max-w-[clamp(30rem,38cqw,46rem)]', overPicture ? 'rounded-md border border-border bg-popover p-3.5 @5xl:p-5' : ''].join(' ')}>
+      <div data-editor-home className={['m-auto w-full max-w-[clamp(30rem,38cqw,46rem)]', overPicture ? 'rounded-md border border-border bg-popover p-3.5 @5xl:p-5' : ''].join(' ')}>
         <div className="mb-2 flex flex-wrap items-center justify-end gap-x-2 border-b border-border pb-2 pl-2">
           <h2 className="min-w-0 grow basis-full truncate @sm:basis-0 text-sm @5xl:text-base font-semibold text-fg">
             {projectRoot ? basename(projectRoot) : 'No project open'}
@@ -141,8 +151,8 @@ export function EmptyEditorHome({ onNewBrowser }: { onNewBrowser: () => void }) 
                 <li key={row.id}>
                   <button
                     type="button"
-                    onClick={row.open}
-                    className="group flex h-(--row) w-full items-center gap-3 rounded-sm px-2 text-left outline-none transition-colors hover:bg-white/5 focus-visible:bg-white/5"
+                    onClick={() => { void openRow(row) }}
+                    className="group relative flex h-(--row) w-full items-center gap-3 rounded-sm px-2 text-left outline-none transition-colors hover:bg-white/5 focus-visible:bg-white/5"
                   >
                     <time dateTime={new Date(row.at).toISOString()} className="w-14 @5xl:w-16 shrink-0 whitespace-nowrap text-right text-xs @5xl:text-sm tabular-nums text-fg-subtle">
                       <span className="group-hover:hidden group-focus-visible:hidden">{shortAge(row.at)}</span>
@@ -153,6 +163,7 @@ export function EmptyEditorHome({ onNewBrowser }: { onNewBrowser: () => void }) 
                       {row.name}
                       {row.detail && <span className="ml-2 text-xs @5xl:text-sm font-normal text-fg-subtle">{row.detail}</span>}
                     </span>
+                    {opening === row.id && <span className="project-opening-line" aria-hidden="true" />}
                   </button>
                 </li>
               ))}

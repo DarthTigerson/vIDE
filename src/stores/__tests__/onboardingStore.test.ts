@@ -16,6 +16,7 @@ const { api } = vi.hoisted(() => {
     onboardingReset: vi.fn().mockResolvedValue(undefined),
     fsWatchRoot: vi.fn(),
     gitWatchRoot: vi.fn(),
+    setWindowTitle: vi.fn(),
   }
   ;(globalThis as any).window = { api }
   return { api }

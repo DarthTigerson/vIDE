@@ -170,6 +170,13 @@ function registerWindowHandlers(): void {
   ipcMain.on('window:setTitle', (event, root: string) => {
     const win = BrowserWindow.fromWebContents(event.sender)
     if (!win || win.isDestroyed()) return
+    // '': the project was closed. Still listed, the window would count as
+    // having it open, and picking it again would only focus that window.
+    if (!root) {
+      win.setTitle('vIDE')
+      windowProjectRoots.delete(win.id)
+      return
+    }
     win.setTitle(basename(root))
     windowProjectRoots.set(win.id, root)
     blankWindows.delete(win.id)

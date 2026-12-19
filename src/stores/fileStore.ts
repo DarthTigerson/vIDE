@@ -231,6 +231,7 @@ export const useFileStore = create<FileState>((set, get) => {
   // relaunch still restores whatever project was open; this is just for
   // things like re-running the setup wizard against a clean slate.
   closeProject: () => {
+    window.api.setWindowTitle('')
     window.api.fsWatchRoot(null)
     window.api.gitWatchRoot(null)
     useGitReposStore.getState().setRepos([])

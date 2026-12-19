@@ -5,6 +5,8 @@ import { Group, Panel, Separator, type Layout, type LayoutChangedMeta, type Pane
 import { SIDEBAR_PANEL, CHAT_PANEL, clampRem, remToPercent, percentToRem, percentLimits, loadRem } from '@/lib/remPanelSize'
 import { openNewBrowserTab } from '@/lib/openBrowserTab'
 import { startClosedHistory } from '@/stores/closedHistoryStore'
+import { MAIN_PANEL_GROUP_ID } from '@/lib/projectOpenTransition'
+import { ProjectOpenTransition } from '@/components/Editor/ProjectOpenTransition'
 import { syncOpenTabsFromDisk } from '@/lib/syncOpenTabsFromDisk'
 import { refreshRepoStatuses } from '@/lib/refreshRepoStatuses'
 import { restoreEditorSession, startEditorSessionPersistence } from '@/lib/editorSession'
@@ -134,7 +136,7 @@ import { useNotificationSoundSettingsStore, playNotificationSound } from './stor
 import { useConfigRepoStore } from './stores/configRepoStore'
 import { startThemeShuffle } from './stores/themeShuffleStore'
 import { useStoreStore } from './stores/storeStore'
-import type { AssistantKind, MemoryBreakdown } from './types/api'
+import type { AssistantKind, MemoryBreakdown, SessionData } from './types/api'
 
 // Rendered once at the app root rather than per-TabBar: Cmd+W is handled here,
 // and the prompt has to appear whichever route asked to close the tab.
@@ -168,7 +170,6 @@ const MEMORY_POLL_INTERVAL_MS = 3000
 // everyone starts once from the new rem defaults instead of a converted guess.
 const SIDEBAR_WIDTH_KEY = 'vide:layout:sidebarWidthRem'
 const CHAT_WIDTH_KEY = 'vide:layout:chatWidthRem'
-const MAIN_PANEL_GROUP_ID = 'main-layout'
 // The initial-project pull below must run once per page load: main hands the
 // project out exactly once, so StrictMode's dev-only second effect run got
 // null and restoreRoot() loaded the last project over the requested one.
@@ -439,19 +440,25 @@ export default function App() {
 
   // No project open means no assistant terminal to show, so the chat panel
   // is forced closed (and its toggle disabled, see the ActivityBar item
-  // below) rather than sitting open on an empty state. Auto-reopens the
-  // moment a project first resolves — on launch restore or a fresh Open
-  // Folder — but a later project SWITCH (already had one, picked another)
-  // doesn't re-force it open, respecting whatever the user set it to.
+  // below) rather than sitting open on an empty state. Each project gets
+  // its panels back the way it left them (see the session load below). One
+  // with nothing saved opens the agent panel if it's the first project this
+  // window opens, and otherwise leaves both panels as they are.
   const hadProjectRef = useRef(false)
+  // The project whose panels are on screen: until its session has loaded they
+  // are still the previous project's, and must not be saved as its own.
+  const panelsRootRef = useRef<string | null>(null)
   useEffect(() => {
-    if (!projectRoot) {
-      useClaudeStore.getState().setChatVisible(false)
-    } else if (!hadProjectRef.current) {
-      useClaudeStore.getState().setChatVisible(true)
-    }
-    hadProjectRef.current = !!projectRoot
+    if (!projectRoot) useClaudeStore.getState().setChatVisible(false)
   }, [projectRoot])
+
+  function restorePanels(root: string, saved: SessionData['panels']) {
+    if (typeof saved?.agent === 'boolean') useClaudeStore.getState().setChatVisible(saved.agent)
+    else if (!hadProjectRef.current) useClaudeStore.getState().setChatVisible(true)
+    if (typeof saved?.side === 'boolean') setLeftPanel((p) => (saved.side ? p ?? lastLeftPanelRef.current : null))
+    hadProjectRef.current = true
+    panelsRootRef.current = root
+  }
 
   // Restores the stacked Claude sessions (count + hue, never conversation
   // content — that's the CLI's own --continue/--resume, not vIDE's job) for
@@ -463,16 +470,27 @@ export default function App() {
   // so it can sweep in their terminals when it comes back switched on.
   useEffect(() => {
     resetBottomTerminal()
-    if (!projectRoot) return
+    panelsRootRef.current = null
+    if (!projectRoot) {
+      hadProjectRef.current = false
+      return
+    }
     let cancelled = false
     window.api.sessionLoad(projectRoot).then(async (data) => {
       if (cancelled) return
+      restorePanels(projectRoot, data?.panels)
       useClaudeStore.getState().loadInstancesFromSession(data)
       await restoreEditorSession(projectRoot, data)
       if (!cancelled) restoreBottomTerminal(projectRoot, data)
     })
     return () => { cancelled = true }
   }, [projectRoot])
+
+  const sideOpen = leftPanel !== null
+  useEffect(() => {
+    if (!projectRoot || panelsRootRef.current !== projectRoot) return
+    void window.api.sessionSave(projectRoot, { panels: { side: sideOpen, agent: chatVisible } })
+  }, [projectRoot, sideOpen, chatVisible])
 
   useEffect(() => startEditorSessionPersistence(), [])
   useEffect(() => startClosedHistory(), [])
@@ -1288,6 +1306,7 @@ export default function App() {
           )
 
           const claudeActivityBar = projectRoot && (
+        <div data-agent-bar className="flex shrink-0">
         <ActivityBar
           side={mirrored ? 'left' : 'right'}
           showAccent={false}
@@ -1424,6 +1443,7 @@ export default function App() {
             ],
           ]}
         />
+        </div>
           )
 
           return mirrored ? (
@@ -1469,6 +1489,7 @@ export default function App() {
       )}
       <GitPromptHost />
       <StoreHost />
+      <ProjectOpenTransition />
       <AutocompleteLifecycle />
       <DiscardScratchPromptHost />
       {newSessionMenu && (

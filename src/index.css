@@ -1439,3 +1439,30 @@ body {
   .autosave-demo-typing { opacity: 0; }
   .autosave-demo-saved { animation: none; opacity: 1; }
 }
+
+/* Opening a project from the "No project open" page (lib/projectOpenTransition.ts).
+   The app root behind the layout has the same background and picture as the
+   empty editor, so hiding the layout until it unfolds changes nothing on screen. */
+[data-project-opening] #main-layout > *,
+[data-project-opening] [data-agent-bar] { opacity: 0; }
+/* On the clicked project's row, only if it takes long enough to notice. */
+.project-opening-line {
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  overflow: hidden;
+  opacity: 0;
+  animation: project-opening-show 0s 0.2s forwards;
+}
+.project-opening-line::after {
+  content: '';
+  position: absolute;
+  inset: 0 70% 0 0;
+  background: rgb(var(--color-accent));
+  animation: project-opening-run 1s ease-in-out infinite alternate;
+}
+@keyframes project-opening-show { to { opacity: 1; } }
+@keyframes project-opening-run { to { transform: translateX(233%); } }
+@media (prefers-reduced-motion: reduce) {
+  .project-opening-line::after { animation: none; right: 0; }
+}
