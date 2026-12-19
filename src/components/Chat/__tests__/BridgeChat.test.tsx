@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
-import { render, screen, cleanup, fireEvent, act } from '@testing-library/react'
+import { render, screen, cleanup, fireEvent, act, waitFor } from '@testing-library/react'
 import { BridgeChat } from '../BridgeChat'
 import { useBridgeStore, type BridgeConversation } from '@/stores/bridgeStore'
 import { useClaudeStore } from '@/stores/claudeStore'
@@ -235,6 +235,20 @@ describe('BridgeChat', () => {
     render(<BridgeChat sessionId="s1" label="Bridge" cwd="/project" />)
 
     expect(screen.queryByRole('status', { name: /thinking/i })).toBeNull()
+  })
+
+  it('sends an Explain request at once, but only adds it to a half-written message', async () => {
+    setConv({ streaming: false, messages: [], draftInput: '' })
+    useClaudeStore.setState({ pendingInjection: 'Explain this', injectionFollowUp: { submit: true }, focusToken: 1 })
+    render(<BridgeChat sessionId="s1" label="Bridge" cwd="/project" />)
+    await waitFor(() => expect(useBridgeStore.getState().conversations.s1.messages[0]).toMatchObject({ role: 'user', content: 'Explain this' }))
+    expect(useClaudeStore.getState().pendingInjection).toBeNull()
+    cleanup()
+
+    setConv({ streaming: false, messages: [], draftInput: 'my draft' })
+    useClaudeStore.setState({ pendingInjection: 'Explain this', injectionFollowUp: { submit: true }, focusToken: 2 })
+    render(<BridgeChat sessionId="s1" label="Bridge" cwd="/project" />)
+    expect(useBridgeStore.getState().conversations.s1).toMatchObject({ messages: [], draftInput: 'my draft\nExplain this' })
   })
 
   it('does not steal focus on remount when focusToken was already bumped by an earlier mount', () => {

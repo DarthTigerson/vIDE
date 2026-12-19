@@ -350,6 +350,7 @@ export function createMobileApi(wsUrl: string): Window['api'] {
     browserViewSetVisible: stubInvoke(undefined as void),
     browserViewCapture: stubInvoke(null as string | null),
     browserViewSaveScreenshot: stubInvoke(null as string | null),
+    browserViewPageInfo: stubInvoke(null),
     browserViewNavigate: stubInvoke(undefined as void),
     browserViewGoBack: stubInvoke(undefined as void),
     browserViewGoForward: stubInvoke(undefined as void),

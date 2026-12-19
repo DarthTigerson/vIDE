@@ -1,3 +1,5 @@
+import type * as Monaco from 'monaco-editor'
+
 export interface SelectionForAssistant {
   relPath: string
   startLine: number
@@ -15,6 +17,31 @@ export function toRelativePath(absPath: string, projectRoot: string | null): str
 export function formatSelectionForAssistant({ relPath, startLine, endLine, language, code }: SelectionForAssistant): string {
   const lineLabel = startLine === endLine ? `line ${startLine}` : `lines ${startLine}-${endLine}`
   return `In ${relPath} (${lineLabel}):\n\`\`\`${language}\n${code}\n\`\`\``
+}
+
+// The editor's highlighted code with where it came from; null with nothing highlighted.
+export function editorSelectionForAssistant(
+  editor: Pick<Monaco.editor.ICodeEditor, 'getSelection' | 'getModel'>,
+  path: string,
+  projectRoot: string | null,
+): string | null {
+  const selection = editor.getSelection()
+  const model = editor.getModel()
+  if (!selection || selection.isEmpty() || !model) return null
+  const { startLineNumber, endLineNumber, endColumn } = selection
+  return formatSelectionForAssistant({
+    relPath: toRelativePath(path, projectRoot),
+    startLine: startLineNumber,
+    // Whole-line selections end at the start of the next line, which isn't part of them.
+    endLine: endColumn === 1 && endLineNumber > startLineNumber ? endLineNumber - 1 : endLineNumber,
+    language: model.getLanguageId(),
+    code: model.getValueInRange(selection),
+  })
+}
+
+// "In src/a.ts (line 3): …" as a request rather than a quote to write under.
+export function explainRequest(selection: string): string {
+  return `Explain this code. ${selection}`
 }
 
 // A terminal selection has no file or line range to cite, so it's labelled as

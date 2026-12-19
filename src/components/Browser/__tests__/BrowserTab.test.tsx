@@ -25,6 +25,7 @@ function mockWindowApi() {
     browserViewSetVisible: vi.fn(),
     browserViewCapture: vi.fn().mockResolvedValue('data:image/png;base64,AAA'),
     browserViewSaveScreenshot: vi.fn().mockResolvedValue('/tmp/shot.png'),
+    browserViewPageInfo: vi.fn().mockResolvedValue({ title: 'Example', url: 'https://example.com', width: 800, height: 600, scrollY: 0, pageHeight: 600, selection: '' }),
     browserViewSetBounds: vi.fn(),
     browserViewNavigate: vi.fn(),
     browserViewGoBack: vi.fn(),
@@ -336,7 +337,15 @@ describe('BrowserTab — send screenshot to model', () => {
     fireEvent.click(button)
     await waitFor(() => expect(useClaudeStore.getState().pendingInjection).toBe('/tmp/shot.png'))
     expect(window.api.browserViewSaveScreenshot).toHaveBeenCalledWith('tab-shot')
+    expect(useClaudeStore.getState().injectionFollowUp?.paste).toContain('URL: https://example.com\nView: Desktop, 800 × 600, zoom 100%')
     expect(useClaudeStore.getState().chatVisible).toBe(true)
+  })
+
+  it('still sends the picture when the page details cannot be read', async () => {
+    ;(window.api.browserViewPageInfo as any).mockRejectedValueOnce(new Error('gone'))
+    fireEvent.click(setup('claude'))
+    await waitFor(() => expect(useClaudeStore.getState().pendingInjection).toBe('/tmp/shot.png'))
+    expect(useClaudeStore.getState().injectionFollowUp).toBeNull()
   })
 
   it.each([null, 'bridge', 'terminal'])('is disabled when the active session is %s', (kind) => {

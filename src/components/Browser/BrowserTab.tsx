@@ -1,3 +1,4 @@
+import { formatScreenshotDetails } from '@/lib/screenshotDetails'
 import { BROWSER_PAGE_ATTR, useNativeViewCoverStore } from '@/lib/nativeViewCover'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useBrowserStore } from '@/stores/browserStore'
@@ -494,7 +495,10 @@ export function BrowserTab({ browserId }: Props) {
   const modelPanelSide = useDisplayStore((s) => (s.navbarPosition === 'right' ? 'left' : 'right'))
 
   async function sendScreenshot() {
-    const path = await window.api.browserViewSaveScreenshot(browserId).catch(() => null)
+    const [path, page] = await Promise.all([
+      window.api.browserViewSaveScreenshot(browserId).catch(() => null),
+      window.api.browserViewPageInfo(browserId).catch(() => null),
+    ])
     if (!path) {
       usePeekEventStore.getState().show("Couldn't capture this page", 'browser')
       return
@@ -502,7 +506,8 @@ export function BrowserTab({ browserId }: Props) {
     // The session may have been closed or switched during the capture.
     if (!isCliKind(selectActiveSession(useClaudeStore.getState())?.kind)) return
     // Both CLIs turn a pasted image path into an attached image.
-    useClaudeStore.getState().sendSelection(path)
+    const details = page && formatScreenshotDetails(page, { device: mobileMode ? mobileDevice.label : 'Desktop', zoomPercent })
+    useClaudeStore.getState().sendSelection(path, details ? `\n${details}\n` : undefined)
   }
 
   async function clearOne(kind: 'cache' | 'cookies' | 'history') {

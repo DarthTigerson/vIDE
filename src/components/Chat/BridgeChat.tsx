@@ -709,12 +709,14 @@ export function BridgeChat({ sessionId, cwd, label, connectionOverride, beforeSe
   useEffect(() => {
     const tokenChangedSinceMount = focusToken !== seenFocusTokenRef.current
     seenFocusTokenRef.current = focusToken
-    const injection = useClaudeStore.getState().pendingInjection
+    const { pendingInjection: injection, injectionFollowUp } = useClaudeStore.getState()
     // A real pendingInjection is always fresh: consumeInjection() nulls it out immediately
     // after use, so a stale remount (old focusToken, already-consumed injection) never has
     // one — only a genuine not-yet-consumed Cmd+L send does, even at first mount.
     if (injection) {
-      appendDraftInput(sessionId, injection)
+      // Explain is sent at once, unless that would leave behind or interrupt something.
+      if (injectionFollowUp?.submit && !input.trim() && !streaming && !starting) void explain(injection)
+      else appendDraftInput(sessionId, injection)
       useClaudeStore.getState().consumeInjection()
       textareaRef.current?.focus()
       return
@@ -727,13 +729,21 @@ export function BridgeChat({ sessionId, cwd, label, connectionOverride, beforeSe
     }
   }, [focusToken, sessionId])
 
+  // Starts a llama model's server first, if it isn't up.
+  async function getReady() {
+    setStarting(true)
+    try { await beforeSend?.() } finally { setStarting(false) }
+  }
+
+  async function explain(text: string) {
+    if (beforeSend) await getReady()
+    sendMessage(sessionId, cwd, text, connectionOverride)
+  }
+
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!input.trim() || streaming || starting) return
-    if (beforeSend) {
-      setStarting(true)
-      try { await beforeSend() } finally { setStarting(false) }
-    }
+    if (beforeSend) await getReady()
     sendMessage(sessionId, cwd, input, connectionOverride)
     setInput('')
   }

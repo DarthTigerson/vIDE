@@ -942,10 +942,13 @@ body {
   border-radius: 2px;
 }
 
-.inline-edit-removed {
-  text-decoration: line-through;
-  background-color: rgba(248, 81, 73, 0.15);
-}
+/* Inline Edit's proposed change (inlineEditMonaco.ts): the file's own lines
+   that would go, and the new ones drawn between them. */
+.inline-edit-removed { background-color: color-mix(in srgb, #f85149 24%, transparent); }
+.inline-edit-added { background-color: color-mix(in srgb, #2ea043 24%, transparent); }
+.inline-edit-minus::before { content: '\2212'; color: #f85149; }
+.inline-edit-plus { color: #2ea043; }
+.inline-edit-working { border-left: 3px solid rgb(var(--color-accent)); }
 
 /* Rendered via a Monaco content widget (see currentLineBlame.ts) rather than a
    decoration's inline element, so it needs its own white-space/pointer-events

@@ -451,6 +451,7 @@ declare global {
       browserViewSetVisible: (id: string, visible: boolean) => Promise<void>
       browserViewCapture: (id: string) => Promise<string | null>
       browserViewSaveScreenshot: (id: string) => Promise<string | null>
+      browserViewPageInfo: (id: string) => Promise<import('@/lib/screenshotDetails').BrowserPageInfo | null>
       browserViewNavigate: (id: string, url: string) => Promise<void>
       browserViewGoBack: (id: string) => Promise<void>
       browserViewGoForward: (id: string) => Promise<void>

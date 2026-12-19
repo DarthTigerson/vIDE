@@ -15,14 +15,15 @@ const CYCLE_INTERVAL_MS = 60_000
 // toward this instance's own color via a CSS hue-rotate filter rather than
 // picked from a set of pre-colored variants. Rocky Code and Codex pass their
 // own gif picker and idle icon; their art shares the same orange base hue.
-export function ClaudeStatusIcon({ instanceId, color, pickGif = pickClaudeGif, idleIcon, alt = 'Claude is working' }: {
+export function ClaudeStatusIcon({ instanceId, color, pickGif = pickClaudeGif, idleIcon, alt = 'Claude is working', still = false }: {
   instanceId: string
   color: string
   pickGif?: () => string
   idleIcon?: ReactNode
   alt?: string
+  still?: boolean
 }) {
-  const busy = useClaudeStore((s) => s.busyByInstance[instanceId] ?? false)
+  const busy = useClaudeStore((s) => s.busyByInstance[instanceId] ?? false) && !still
   const [gif, setGif] = useState<string | null>(null)
 
   useEffect(() => {

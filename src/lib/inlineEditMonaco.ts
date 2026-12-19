@@ -5,6 +5,8 @@ import { getCompletionContext } from './autocompleteContext'
 import { startInlineEdit, cancelInlineEdit, subscribeToInlineEditEvents } from './inlineEditClient'
 import type * as Monaco from 'monaco-editor'
 import { addEditorCommand } from './editorCommand'
+import { afterAccepting, applyHunks, diffHunks, hunkEdit, proposeLines, type InlineEditReview } from './inlineEditReview'
+import { recordInlineEdit } from './inlineEditRecents'
 
 // Bounds the size of the <selection> block sent to `claude -p`. Unlike
 // prefix/suffix (capped at 4000/2000 chars via getCompletionContext), the
@@ -12,8 +14,8 @@ import { addEditorCommand } from './editorCommand'
 // large file could put the whole file into a single argv element, risking
 // an ARG_MAX spawn failure and, well below that threshold, silently burning
 // significant subscription quota on an oversized request. Selections over
-// this cap are rejected before any request is sent (see submit()).
-const MAX_SELECTION_CHARS = 4000
+// this cap are rejected before any request is sent (see openInlineEdit()).
+export const MAX_SELECTION_CHARS = 4000
 
 // Unlike autocomplete's postProcessCompletion, this must NOT unconditionally
 // trim(): the replacement text is inserted via executeEdits over a selection
@@ -35,436 +37,435 @@ export function postProcessEditText(raw: string): string {
   return fenced ? fenced[1] : text
 }
 
+const TOO_LONG_MESSAGE = `Too much code for Inline Edit. Select up to ${MAX_SELECTION_CHARS.toLocaleString('en-US')} characters.`
+
+type SelectionEditor = Pick<Monaco.editor.ICodeEditor, 'getSelection' | 'getModel'>
+
+// What a selection means: part of one line is exactly that, but over several
+// lines it is all of each, as a drag often starts or stops a few letters off.
+function selectionTarget(editor: SelectionEditor): InlineEditTarget | null {
+  const selection = editor.getSelection()
+  const model = editor.getModel()
+  if (!selection || !model) return null
+  const { startLineNumber, startColumn, endColumn } = selection
+  let { endLineNumber } = selection
+  if (startLineNumber === endLineNumber) return { startLineNumber, startColumn, endLineNumber, endColumn }
+  // Ending at the start of a line doesn't include that line.
+  if (endColumn === 1) endLineNumber -= 1
+  return { startLineNumber, startColumn: 1, endLineNumber, endColumn: model.getLineMaxColumn(endLineNumber) }
+}
+
+export function isSelectionTooLongForInlineEdit(editor: SelectionEditor): boolean {
+  const target = selectionTarget(editor)
+  return !!target && (editor.getModel()?.getValueLengthInRange(target) ?? 0) > MAX_SELECTION_CHARS
+}
+
+// Opens the prompt under the selection: Cmd+K and the selection bar's button.
+export function openInlineEdit(editor: SelectionEditor): void {
+  if (!useInlineEditSettingsStore.getState().enabled) return
+  const { status, owner, requestId, reset } = useInlineEditStore.getState()
+  if (status === 'reviewing' && owner === editor) {
+    // Asking again here means a further change, not throwing this one away.
+    document.querySelector<HTMLInputElement>('[data-inline-edit] input')?.focus()
+    return
+  }
+  if (requestId) cancelInlineEdit()
+  reset()
+
+  const target = selectionTarget(editor)
+  if (!target) return
+
+  if (isSelectionTooLongForInlineEdit(editor)) useInlineEditStore.getState().refuse(editor, target, TOO_LONG_MESSAGE)
+  else useInlineEditStore.getState().openPrompt(editor, target)
+}
+
+const FILE_CHANGED_MESSAGE = 'This code changed while Inline Edit was open. Please try again.'
+const NO_CHANGES_MESSAGE = 'No changes suggested.'
+
+export interface InlineEditActions {
+  submit: (instruction: string) => void
+  acceptAll: () => void
+  accept: (hunk: number) => void
+  reject: (hunk: number) => void
+  // Esc and the Cancel, Reject and Dismiss buttons.
+  close: () => void
+}
+
+// Where the floating parts go, in pixels from the editor's top left corner.
+export interface InlineEditView {
+  barTop: number
+  left: number
+  width: number
+  // The right edge of the code, and the top of each change still to be decided.
+  right: number
+  hunkTops: number[]
+  actions: InlineEditActions
+}
+
+export const INLINE_EDIT_BAR_HEIGHT = 46
+const GAP = 4
+
+// Under the code; while that is past the bottom edge, along that edge, or above
+// the code at the end of the file, where scrolling can't make room.
+export function placeInlineEditBar({ top, bottom, height, canScroll }: { top: number; bottom: number; height: number; canScroll: boolean }): number {
+  const under = bottom + GAP
+  if (under + INLINE_EDIT_BAR_HEIGHT <= height || top > height) return under
+  const above = top - INLINE_EDIT_BAR_HEIGHT - GAP
+  return !canScroll && above >= 0 ? above : height - INLINE_EDIT_BAR_HEIGHT - GAP
+}
+
+// The box and buttons are React (components/Editor/InlineEdit.tsx) floating
+// over the editor, so they never move the code. The proposed change is drawn
+// here: red lines are the file's own, green ones are view zones, and the file
+// isn't touched until a change is accepted.
 export function registerInlineEditCommands(
   editor: Monaco.editor.IStandaloneCodeEditor,
-  monaco: typeof Monaco
+  monaco: typeof Monaco,
+  onView: (view: InlineEditView | null) => void,
 ): void {
   subscribeToInlineEditEvents()
 
-  // The panel is split across two Monaco mechanisms, each used for what it's
-  // actually built for:
-  //   - A content widget renders the real, interactive content (input,
-  //     buttons). Monaco's own mouse-target resolution explicitly special-
-  //     cases content-widget DOM (see mouseTarget.js: isChildOfContentWidgets
-  //     short-circuits before any cursor/selection hit-testing runs), which
-  //     is exactly why VSCode itself uses this layer for the suggest widget,
-  //     parameter hints, hover, etc. — all fully interactive.
-  //   - A view zone, kept empty (no content, no listeners), exists purely to
-  //     reserve vertical space so the content widget's row doesn't overlap
-  //     the code that follows. View zones are NOT given the same treatment:
-  //     Monaco geometrically hit-tests them as regular editor content (see
-  //     _hitTestViewZone), so anything interactive placed directly inside
-  //     one competes with Monaco's own cursor/selection handling for the
-  //     same mousedown — which is why an earlier version of this file (panel
-  //     content rendered straight into the view zone) had buttons and inputs
-  //     that visually existed but silently never received clicks.
-  let zoneId: string | null = null
-  let widget: Monaco.editor.IContentWidget | null = null
-  let decorationIds: string[] = []
+  const decorations = editor.createDecorationsCollection([])
+  let zoneIds: string[] = []
+  let zoneHeights = new Map<number, number>() // by the line they come after
+  let drawn: InlineEditReview | null = null
+  let active = false
+  let applying = false
+  // The lines sent to the model, to notice the file changing meanwhile.
+  let sentBase: string[] = []
 
-  function targetRange(target: InlineEditTarget): Monaco.Range {
-    return new monaco.Range(target.startLineNumber, target.startColumn, target.endLineNumber, target.endColumn)
+  const store = () => useInlineEditStore.getState()
+  const isOurs = () => store().owner === editor && store().status !== 'idle'
+
+  function linesOf(target: InlineEditTarget): string[] {
+    const model = editor.getModel()
+    if (!model) return []
+    const last = Math.min(target.endLineNumber, model.getLineCount())
+    const lines: string[] = []
+    for (let line = target.startLineNumber; line <= last; line++) lines.push(model.getLineContent(line))
+    return lines
   }
 
-  function clearDecorations() {
-    decorationIds = editor.deltaDecorations(decorationIds, [])
+  const sameLines = (a: string[], b: string[]) => a.length === b.length && a.every((line, i) => line === b[i])
+
+  function wholeLines({ startLine, base }: InlineEditReview): InlineEditTarget {
+    const endLineNumber = startLine + Math.max(base.length, 1) - 1
+    return { startLineNumber: startLine, startColumn: 1, endLineNumber, endColumn: editor.getModel()?.getLineMaxColumn(endLineNumber) ?? 1 }
   }
 
-  function clearZone() {
-    if (zoneId === null) return
-    const id = zoneId
-    zoneId = null
-    editor.changeViewZones((accessor) => accessor.removeZone(id))
+  // --- The proposed change, drawn in the editor ---
+
+  const wraps = () => editor.getOption(monaco.editor.EditorOption.wordWrap) !== 'off'
+
+  function clearReview() {
+    drawn = null
+    decorations.clear()
+    if (zoneIds.length === 0) return
+    const ids = zoneIds
+    zoneIds = []
+    zoneHeights = new Map()
+    editor.changeViewZones((accessor) => ids.forEach((id) => accessor.removeZone(id)))
   }
 
-  function clearWidget() {
-    if (!widget) return
-    editor.removeContentWidget(widget)
-    widget = null
+  function addedLinesNode(lines: string[], tabSize: number): HTMLElement {
+    const node = document.createElement('div')
+    node.className = 'inline-edit-added'
+    editor.applyFontInfo(node)
+    node.style.whiteSpace = wraps() ? 'pre-wrap' : 'pre'
+    node.style.tabSize = String(tabSize)
+    for (const line of lines) {
+      const row = document.createElement('div')
+      row.textContent = line || '\u00a0'
+      node.appendChild(row)
+    }
+    return node
   }
 
-  function teardown() {
-    // Only an editor that actually had a panel/decorations up needs its
-    // focus restored. Every registered editor's store subscription fires on
-    // every transition to idle (including ones owned by a sibling split
-    // pane), so an unconditional editor.focus() here would steal focus into
-    // a pane that was never showing anything.
-    const hadActiveUi = zoneId !== null || widget !== null || decorationIds.length > 0
-    clearZone()
-    clearWidget()
-    clearDecorations()
-    editor.updateOptions({ readOnly: false })
-    if (hadActiveUi) editor.focus()
+  function heightOf(node: HTMLElement, lineCount: number): number {
+    const lineHeight = editor.getOption(monaco.editor.EditorOption.lineHeight)
+    if (!wraps()) return lineCount * lineHeight
+    const probe = node.cloneNode(true) as HTMLElement
+    probe.style.cssText += `;position:absolute;visibility:hidden;width:${editor.getLayoutInfo().contentWidth}px;line-height:${lineHeight}px`
+    editor.getDomNode()?.appendChild(probe)
+    const height = probe.offsetHeight
+    probe.remove()
+    return Math.max(height, lineCount * lineHeight)
   }
 
-  // p-2.5 = 10px padding on each side.
-  const PANEL_PADDING = 20
+  function drawReview(review: InlineEditReview) {
+    if (drawn === review) return
+    clearReview()
+    drawn = review
+    const model = editor.getModel()
+    if (!model) return
+    const { decorationsLeft } = editor.getLayoutInfo()
+    const { tabSize } = model.getOptions()
 
-  function panelShell(borderClass: string): { container: HTMLElement; innerWidth: number } {
-    const container = document.createElement('div')
-    // A full border + all-corners radius + vertical margin, not just a left
-    // accent strip flush against the code — bg-panel sits only a shade off
-    // the editor's own background, so a one-sided strip left the panel's
-    // top/right/bottom edges blending straight into the surrounding code
-    // with no visible boundary.
-    container.className = `bg-panel border ${borderClass} rounded-lg shadow-lg shadow-black/40 p-2.5`
-    container.style.boxSizing = 'border-box'
-    container.style.marginTop = '4px'
-    container.style.marginBottom = '4px'
-    // Percentage widths are unreliable inside Monaco's content-widget layer
-    // (its containing block isn't guaranteed to have the definite width a %
-    // needs to resolve against), so the panel's width is computed directly
-    // from the editor's own layout info instead of left to CSS to resolve.
-    const contentWidth = editor.getLayoutInfo().contentWidth
-    const panelWidth = Math.max(280, Math.min(contentWidth - 32, 640))
-    container.style.width = `${panelWidth}px`
-    return { container, innerWidth: panelWidth - PANEL_PADDING }
-  }
+    decorations.set(review.hunks.filter((h) => h.removed > 0).map((h) => ({
+      range: new monaco.Range(review.startLine + h.start, 1, review.startLine + h.start + h.removed - 1, 1),
+      options: { isWholeLine: true, className: 'inline-edit-removed', marginClassName: 'inline-edit-removed', linesDecorationsClassName: 'inline-edit-minus' },
+    })))
 
-  function buildPromptPanel(target: InlineEditTarget): HTMLElement {
-    const { container, innerWidth } = panelShell('border-accent')
-
-    const input = document.createElement('input')
-    input.type = 'text'
-    input.placeholder = 'Describe the change…'
-    input.className = 'bg-bg border border-border rounded-sm px-2 py-1 text-sm text-fg focus:outline-hidden focus:border-accent/60'
-    input.style.boxSizing = 'border-box'
-    // An explicit pixel width, not flex-grow: flex-basis/grow on the root
-    // node Monaco takes as a content widget's domNode was observed not
-    // resolving the way the identical rule does one level down (e.g. the
-    // reviewing panel's button row, a *nested* flex child) — whatever
-    // sizing pass Monaco runs against the widget's own root apparently
-    // doesn't leave flex-grow room to work with. Sizing directly against
-    // the same contentWidth-derived number used for the panel itself sidesteps
-    // that entirely.
-    input.style.width = `${innerWidth}px`
-    container.appendChild(input)
-
-    input.addEventListener('keydown', (e) => {
-      e.stopPropagation()
-      if (e.key === 'Enter') {
-        e.preventDefault()
-        const instruction = input.value.trim()
-        if (!instruction) return
-        submit(target, instruction)
-      } else if (e.key === 'Escape') {
-        e.preventDefault()
-        cancelPrompting()
-      }
-    })
-
-    // Double rAF: Monaco's view-zone DOM insertion is itself deferred to a
-    // layout pass that can land a frame after changeViewZones() returns
-    // (unlike content widgets, which attach immediately). A single rAF can
-    // fire before that pass completes, focusing a not-yet-attached node —
-    // silently a no-op. Waiting a second frame guarantees the node is live.
-    requestAnimationFrame(() => requestAnimationFrame(() => input.focus()))
-    return container
-  }
-
-  function buildGeneratingPanel(text: string): HTMLElement {
-    const { container } = panelShell('border-accent')
-
-    const pre = document.createElement('div')
-    pre.className = 'text-sm font-mono whitespace-pre-wrap text-fg'
-    pre.textContent = text.length > 0 ? text : '…'
-    container.appendChild(pre)
-
-    const hint = document.createElement('div')
-    hint.className = 'text-xs text-fg-muted mt-1.5'
-    hint.textContent = 'Generating… (Esc to cancel)'
-    container.appendChild(hint)
-
-    return container
-  }
-
-  function buildReviewingPanel(target: InlineEditTarget, text: string): HTMLElement {
-    const { container } = panelShell('border-accent')
-
-    const pre = document.createElement('div')
-    pre.className = 'text-sm font-mono whitespace-pre-wrap text-fg'
-    pre.textContent = text
-    container.appendChild(pre)
-
-    const actions = document.createElement('div')
-    actions.className = 'flex items-center gap-1.5 mt-2'
-    actions.style.display = 'flex'
-
-    const acceptBtn = document.createElement('button')
-    acceptBtn.type = 'button'
-    acceptBtn.textContent = 'Accept ⏎'
-    acceptBtn.className = 'px-2 py-1 text-xs rounded-sm bg-accent/20 text-accent border border-accent/40 hover:bg-accent/30'
-    acceptBtn.addEventListener('click', () => acceptEdit())
-    actions.appendChild(acceptBtn)
-
-    const rejectBtn = document.createElement('button')
-    rejectBtn.type = 'button'
-    rejectBtn.textContent = 'Reject Esc'
-    rejectBtn.className = 'px-2 py-1 text-xs rounded-sm bg-bg text-fg-muted border border-border hover:text-fg'
-    rejectBtn.addEventListener('click', () => rejectEdit())
-    actions.appendChild(rejectBtn)
-
-    const refineInput = document.createElement('input')
-    refineInput.type = 'text'
-    refineInput.placeholder = 'Ask for another change…'
-    refineInput.className = 'bg-bg border border-border rounded-sm px-2 py-1 text-xs text-fg focus:outline-hidden focus:border-accent/60'
-    refineInput.style.flex = '1 1 0%'
-    refineInput.style.minWidth = '0'
-    refineInput.addEventListener('keydown', (e) => {
-      e.stopPropagation()
-      if (e.key === 'Enter') {
-        e.preventDefault()
-        const instruction = refineInput.value.trim()
-        if (!instruction) return
-        submitRefine(target, instruction)
-      } else if (e.key === 'Escape') {
-        e.preventDefault()
-        rejectEdit()
-      }
-    })
-    actions.appendChild(refineInput)
-
-    container.appendChild(actions)
-    return container
-  }
-
-  function buildErrorPanel(message: string): HTMLElement {
-    const { container } = panelShell('border-red-500')
-
-    const msg = document.createElement('div')
-    msg.className = 'text-sm font-mono text-red-400'
-    msg.textContent = message
-    container.appendChild(msg)
-
-    const dismissBtn = document.createElement('button')
-    dismissBtn.type = 'button'
-    dismissBtn.textContent = 'Dismiss Esc'
-    dismissBtn.className = 'mt-2 px-2 py-1 text-xs rounded-sm bg-bg text-fg-muted border border-border hover:text-fg'
-    dismissBtn.addEventListener('click', () => useInlineEditStore.getState().reset())
-    container.appendChild(dismissBtn)
-
-    return container
-  }
-
-  function renderPanel(target: InlineEditTarget, domNode: HTMLElement, heightInLines: number) {
-    // Reserve the vertical space with a blank spacer zone first...
+    const rows: HTMLElement[][] = review.hunks.map(() => [])
     editor.changeViewZones((accessor) => {
-      if (zoneId !== null) accessor.removeZone(zoneId)
-      zoneId = accessor.addZone({
-        afterLineNumber: target.endLineNumber,
-        heightInLines,
-        domNode: document.createElement('div'),
+      review.hunks.forEach((hunk, i) => {
+        if (hunk.added.length === 0) return
+        const domNode = addedLinesNode(hunk.added, tabSize)
+        rows[i] = [...domNode.children] as HTMLElement[]
+        const marginDomNode = document.createElement('div')
+        marginDomNode.className = 'inline-edit-added inline-edit-plus'
+        marginDomNode.style.paddingLeft = `${decorationsLeft}px`
+        editor.applyFontInfo(marginDomNode)
+        marginDomNode.textContent = '+'
+        const afterLineNumber = review.startLine + hunk.start + hunk.removed - 1
+        const heightInPx = heightOf(domNode, hunk.added.length)
+        zoneHeights.set(afterLineNumber, heightInPx)
+        zoneIds.push(accessor.addZone({ afterLineNumber, heightInPx, domNode, marginDomNode }))
       })
     })
 
-    // ...then place the real, interactive content in a content widget
-    // anchored to the same line, positioned BELOW it — i.e. right at the top
-    // of the gap the spacer zone above just reserved.
-    clearWidget()
-    const contentWidget: Monaco.editor.IContentWidget = {
-      getId: () => 'vide.inlineEdit.panel',
-      getDomNode: () => domNode,
-      getPosition: () => ({
-        position: { lineNumber: target.endLineNumber, column: 1 },
-        preference: [monaco.editor.ContentWidgetPositionPreference.BELOW],
+    // Syntax colours come a moment later. The whole result is coloured, not
+    // each change alone, so a change inside a comment or string looks right.
+    monaco.editor.colorize(applyHunks(review).join('\n'), model.getLanguageId(), { tabSize }).then((html) => {
+      if (drawn !== review) return
+      const coloured = html.split(/<br\/?>/)
+      let shift = 0
+      review.hunks.forEach((hunk, i) => {
+        rows[i].forEach((row, n) => {
+          if (hunk.added[n]) row.innerHTML = coloured[hunk.start + shift + n] ?? row.innerHTML
+        })
+        shift += hunk.added.length - hunk.removed
+      })
+    }).catch(() => {})
+  }
+
+  // --- Where the floating parts go ---
+
+  function regionEdges(target: InlineEditTarget): { top: number; bottom: number } {
+    return {
+      top: editor.getTopForLineNumber(target.startLineNumber) - (zoneHeights.get(target.startLineNumber - 1) ?? 0),
+      bottom: editor.getBottomForLineNumber(target.endLineNumber) + (zoneHeights.get(target.endLineNumber) ?? 0),
+    }
+  }
+
+  function publish() {
+    const { target, status, review } = store()
+    if (!isOurs() || !target) return
+    const layout = editor.getLayoutInfo()
+    const scrollTop = editor.getScrollTop()
+    const { top, bottom } = regionEdges(target)
+    onView({
+      barTop: placeInlineEditBar({
+        top: top - scrollTop,
+        bottom: bottom - scrollTop,
+        height: layout.height,
+        canScroll: scrollTop + layout.height < editor.getScrollHeight() - 1,
       }),
-    }
-    widget = contentWidget
-    editor.addContentWidget(contentWidget)
+      left: layout.contentLeft + 8,
+      width: Math.max(220, Math.min(layout.contentWidth - 32, 700)),
+      right: layout.contentLeft + layout.contentWidth,
+      hunkTops: status !== 'reviewing' || !review ? [] : review.hunks.map((hunk) => {
+        const line = review.startLine + hunk.start
+        const lineTop = hunk.removed > 0
+          ? editor.getTopForLineNumber(line)
+          : line > 1 ? editor.getBottomForLineNumber(line - 1) : editor.getTopForLineNumber(1) - (zoneHeights.get(0) ?? 0)
+        return lineTop - scrollTop
+      }),
+      actions,
+    })
   }
 
-  function cancelPrompting() {
-    useInlineEditStore.getState().closePrompt()
+  // Scrolls just enough for the bar to fit under the code, but never so far
+  // that the top of the code leaves the screen.
+  function makeRoom(target: InlineEditTarget) {
+    const { top, bottom } = regionEdges(target)
+    const scrollTop = editor.getScrollTop()
+    const missing = bottom + GAP + INLINE_EDIT_BAR_HEIGHT + GAP - (scrollTop + editor.getLayoutInfo().height)
+    if (missing > 0 && top >= scrollTop) editor.setScrollTop(Math.min(scrollTop + missing, top))
   }
 
-  function submit(target: InlineEditTarget, instruction: string) {
+  // --- Asking ---
+
+  function submit(instruction: string) {
     const model = editor.getModel()
-    if (!model) return
+    const { target, review, status } = store()
+    if (!model || !target || (status !== 'prompting' && status !== 'reviewing')) return
 
-    const range = targetRange(target)
-    const selection = model.getValueInRange(range)
+    // A further change works on the proposal as it stands, not on the file.
+    const selection = review ? applyHunks(review).join('\n') : model.getValueInRange(target)
+    // Already checked on opening, but the file can change under an open prompt.
+    if (!review && selection.length > MAX_SELECTION_CHARS) return store().refuse(editor, target, TOO_LONG_MESSAGE)
 
-    // Reject oversized selections before spawning anything — see
-    // MAX_SELECTION_CHARS above. This is a pre-flight validation failure,
-    // not a mid-generation one, so it doesn't go through the fail()/
-    // error-display path built for the latter.
-    if (selection.length > MAX_SELECTION_CHARS) {
-      useInlineEditStore.getState().closePrompt()
-      return
-    }
-
-    const { prefix } = getCompletionContext(model, {
-      lineNumber: target.startLineNumber,
-      column: target.startColumn,
+    recordInlineEdit(instruction)
+    sentBase = linesOf(target)
+    const { prefix } = getCompletionContext(model, { lineNumber: target.startLineNumber, column: target.startColumn })
+    const { suffix } = getCompletionContext(model, { lineNumber: target.endLineNumber, column: target.endColumn })
+    startInlineEdit({
+      prefix, suffix, selection, instruction,
+      language: model.getLanguageId(),
+      model: useInlineEditSettingsStore.getState().model,
     })
-    const { suffix } = getCompletionContext(model, {
-      lineNumber: target.endLineNumber,
-      column: target.endColumn,
-    })
-    const language = model.getLanguageId()
-    const selectedModel = useInlineEditSettingsStore.getState().model
-
-    if (selection.length > 0) {
-      decorationIds = editor.deltaDecorations(decorationIds, [{
-        range,
-        options: { inlineClassName: 'inline-edit-removed' },
-      }])
-    }
-
-    editor.updateOptions({ readOnly: true })
-
-    startInlineEdit({ prefix, suffix, selection, instruction, language, model: selectedModel })
     editor.focus()
   }
 
-  function submitRefine(target: InlineEditTarget, instruction: string) {
+  function showResult() {
+    const { target, review, accumulatedText } = store()
     const model = editor.getModel()
-    if (!model) return
+    if (!target || !model) return
+    const base = linesOf(target)
+    if (!sameLines(base, sentBase)) return store().showError(FILE_CHANGED_MESSAGE)
 
-    // A refinement asks the model to further edit its own last draft, not
-    // the original selection — so the draft itself (not model.getValueInRange,
-    // which still reflects the untouched document) becomes the <selection>
-    // sent for this round. The target range doesn't move: nothing has been
-    // applied to the document yet, so prefix/suffix around it are still valid.
-    const draft = useInlineEditStore.getState().accumulatedText
+    let replacement = postProcessEditText(accumulatedText)
+    const sent = review ? applyHunks(review).join('\n') : model.getValueInRange(target)
+    // Models often end with a line break of their own, which would add a blank line.
+    if (sent && !sent.endsWith('\n')) replacement = replacement.replace(/\r?\n$/, '')
+    const hunks = diffHunks(base, proposeLines(base, target, replacement))
+    if (hunks.length === 0) return store().showError(NO_CHANGES_MESSAGE)
 
-    const { prefix } = getCompletionContext(model, {
-      lineNumber: target.startLineNumber,
-      column: target.startColumn,
-    })
-    const { suffix } = getCompletionContext(model, {
-      lineNumber: target.endLineNumber,
-      column: target.endColumn,
-    })
-    const language = model.getLanguageId()
-    const selectedModel = useInlineEditSettingsStore.getState().model
-
-    startInlineEdit({ prefix, suffix, selection: draft, instruction, language, model: selectedModel })
-    editor.focus()
+    const next = { startLine: target.startLineNumber, base, hunks }
+    // Drops the highlight, which would sit on top of the red lines.
+    editor.setPosition({ lineNumber: target.startLineNumber, column: 1 })
+    store().setReview(next, wholeLines(next))
   }
 
-  addEditorCommand(editor, monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyK, () => {
-    if (!useInlineEditSettingsStore.getState().enabled) return
-    if (useInlineEditStore.getState().status !== 'idle') {
-      cancelInlineEdit()
-    }
+  // --- Deciding ---
 
-    const selection = editor.getSelection()
-    if (!selection) return
-
-    const target: InlineEditTarget = {
-      startLineNumber: selection.startLineNumber,
-      startColumn: selection.startColumn,
-      endLineNumber: selection.endLineNumber,
-      endColumn: selection.endColumn,
-    }
-
-    useInlineEditStore.getState().openPrompt(editor, target)
-  })
-
-  function acceptEdit() {
-    const state = useInlineEditStore.getState()
-    if (!state.target) return
+  function apply(review: InlineEditReview) {
+    const model = editor.getModel()
+    if (!model) return
+    applying = true
     editor.updateOptions({ readOnly: false })
-    editor.executeEdits('inline-edit', [{ range: targetRange(state.target), text: postProcessEditText(state.accumulatedText) }])
-    state.reset()
+    editor.pushUndoStop()
+    editor.executeEdits('inline-edit', review.hunks.map((hunk) => hunkEdit(model, review.startLine, hunk)))
+    editor.pushUndoStop()
+    applying = false
   }
 
-  function rejectEdit() {
-    useInlineEditStore.getState().reset()
+  function decide(index: number, accepted: boolean) {
+    const { review, status } = store()
+    if (status !== 'reviewing' || !review?.hunks[index]) return
+    if (accepted) {
+      clearReview()
+      apply({ ...review, hunks: [review.hunks[index]] })
+    }
+    const next = accepted ? afterAccepting(review, index) : { ...review, hunks: review.hunks.filter((_, i) => i !== index) }
+    if (next.hunks.length === 0) store().reset()
+    else store().setReview(next, wholeLines(next))
   }
+
+  const actions: InlineEditActions = {
+    submit,
+    accept: (hunk) => decide(hunk, true),
+    reject: (hunk) => decide(hunk, false),
+    acceptAll: () => {
+      const { review, status } = store()
+      if (status !== 'reviewing' || !review) return
+      clearReview()
+      apply(review)
+      store().reset()
+    },
+    close: () => {
+      const { status } = store()
+      if (status === 'generating') cancelInlineEdit()
+      else if (status === 'error') store().backToReview()
+      else store().reset()
+    },
+  }
+
+  // --- Following the state ---
+
+  function teardown() {
+    // Every editor hears about every change, so only the one that was showing
+    // something may take the focus back.
+    if (!active) return
+    active = false
+    clearReview()
+    editor.updateOptions({ readOnly: false })
+    onView(null)
+    editor.focus()
+  }
+
+  function render() {
+    const { status, target, review, requestId } = store()
+    if (!isOurs() || !target) return teardown()
+    if (status === 'reviewing' && requestId) return showResult()
+    active = true
+    editor.updateOptions({ readOnly: status !== 'prompting' })
+    if (review) drawReview(review)
+    else {
+      clearReview()
+      if (status === 'generating') {
+        decorations.set([{
+          range: new monaco.Range(target.startLineNumber, 1, target.endLineNumber, 1),
+          options: { isWholeLine: true, marginClassName: 'inline-edit-working' },
+        }])
+      }
+    }
+    makeRoom(target)
+    publish()
+  }
+
+  addEditorCommand(editor, monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyK, () => openInlineEdit(editor))
 
   editor.onKeyDown((e) => {
-    const state = useInlineEditStore.getState()
-    if (state.owner !== editor) return
-
-    if (state.status === 'reviewing' && e.keyCode === monaco.KeyCode.Enter) {
+    const { status, owner } = store()
+    if (owner !== editor || status === 'idle') return
+    if (status === 'reviewing' && e.keyCode === monaco.KeyCode.Enter) {
       e.preventDefault()
-      // Also stop propagation: this IKeyboardEvent wraps the same browser
-      // event Monaco's own keybinding service dispatches from, and its own
-      // Enter-inserts-newline command could otherwise still fire alongside
-      // acceptEdit() below, inserting a stray newline into the document.
+      // Monaco's own Enter command would still run on the same event.
       e.stopPropagation()
-      acceptEdit()
-    } else if (state.status === 'generating' && e.keyCode === monaco.KeyCode.Escape) {
+      actions.acceptAll()
+    } else if (e.keyCode === monaco.KeyCode.Escape) {
       e.preventDefault()
-      cancelInlineEdit()
-    } else if (state.status === 'prompting' && e.keyCode === monaco.KeyCode.Escape) {
-      // Reachable when focus has moved off the prompt input back onto the
-      // editor itself (e.g. after a click that didn't land outside the
-      // panel) — the input's own keydown handler covers the focused case.
-      e.preventDefault()
-      cancelPrompting()
-    } else if ((state.status === 'reviewing' || state.status === 'error') && e.keyCode === monaco.KeyCode.Escape) {
-      e.preventDefault()
-      useInlineEditStore.getState().reset()
+      actions.close()
     }
   })
 
-  // Clicking anywhere outside the prompt panel dismisses it, same as most
-  // editors' inline-input affordances. Scoped to the 'prompting' phase only:
-  // a stray click during 'generating'/'reviewing' must not silently discard
-  // an in-flight or completed generation — those require an explicit
-  // action (Esc, or a button click, both of which land inside the panel or
-  // go through the keydown handler above).
-  //
-  // This is split across two signals rather than one raw hit-test against
-  // zoneDomNode. Monaco stacks several internal layers (selection/overlay,
-  // margin, etc.) above the view-zones layer for click-catching purposes,
-  // so a click that visually lands on our own input can resolve to one of
-  // those internal elements as e.target — a plain `zoneDomNode.contains`
-  // check saw that as "outside" and closed the panel out from under the
-  // click that was meant to focus it.
-  //   - A click that lands anywhere inside the editor's own DOM subtree
-  //     (including our zone) is left to the focus signal below.
-  //   - A click that lands completely outside the editor (a different pane,
-  //     the tab bar, etc.) is caught here directly.
+  // Clicking anywhere else closes the prompt, but only the prompt: a stray
+  // click must not throw away an edit that is running or waiting for review.
+  // The model menu is drawn outside the box, hence the listbox.
   function onDocumentMouseDown(e: MouseEvent) {
-    const state = useInlineEditStore.getState()
-    if (state.owner !== editor || state.status !== 'prompting') return
-    const editorNode = editor.getDomNode()
-    if (editorNode && editorNode.contains(e.target as Node)) return
-    cancelPrompting()
+    if (!isOurs() || store().status !== 'prompting') return
+    if (e.target instanceof Element && e.target.closest('[data-inline-edit], [role=listbox]')) return
+    store().closePrompt()
   }
   document.addEventListener('mousedown', onDocumentMouseDown, true)
 
-  // Fires only when Monaco's own text area regains focus — i.e. the user
-  // actually clicked into the code (not into our plain <input>, which is a
-  // sibling DOM element Monaco doesn't consider part of its text focus, and
-  // not as a side effect of our own rAF-deferred input.focus() on open).
-  const focusSubscription = editor.onDidFocusEditorText(() => {
-    const state = useInlineEditStore.getState()
-    if (state.owner === editor && state.status === 'prompting') cancelPrompting()
+  editor.onDidScrollChange(publish)
+  editor.onDidLayoutChange(() => {
+    if (!isOurs()) return
+    // Wrapped lines take a different number of rows at another width.
+    const { review } = store()
+    if (review && wraps()) {
+      clearReview()
+      drawReview(review)
+    }
+    publish()
+  })
+  // Typing is off meanwhile, but the file can still be reloaded from disk.
+  editor.onDidChangeModelContent(() => {
+    const { review, target, requestId, status } = store()
+    if (applying || !isOurs() || status === 'prompting' || !target) return
+    if (sameLines(linesOf(target), review ? review.base : sentBase)) return
+    if (requestId) cancelInlineEdit()
+    if (status !== 'error') {
+      useInlineEditStore.setState({ owner: editor, target })
+      store().showError(FILE_CHANGED_MESSAGE)
+    }
   })
 
-  const unsubscribe = useInlineEditStore.subscribe((state) => {
-    if (state.owner !== editor || state.status === 'idle') {
-      teardown()
-      return
-    }
-    if (!state.target) return
-
-    const textLines = (n: number) => Math.max(1, n)
-
-    if (state.status === 'prompting') {
-      renderPanel(state.target, buildPromptPanel(state.target), 2)
-    } else if (state.status === 'generating') {
-      const lines = textLines(state.accumulatedText.split('\n').length)
-      renderPanel(state.target, buildGeneratingPanel(state.accumulatedText), lines + 2)
-    } else if (state.status === 'reviewing') {
-      const lines = textLines(state.accumulatedText.split('\n').length)
-      renderPanel(state.target, buildReviewingPanel(state.target, state.accumulatedText), lines + 3)
-    } else if (state.status === 'error') {
-      renderPanel(state.target, buildErrorPanel(state.errorMessage ?? 'Something went wrong'), 3)
-    }
+  const unsubscribe = useInlineEditStore.subscribe((state, previous) => {
+    if (state.accumulatedText !== previous.accumulatedText && state.status === 'generating' && previous.status === 'generating') return
+    render()
   })
 
   editor.onDidDispose(() => {
     unsubscribe()
-    focusSubscription.dispose()
     document.removeEventListener('mousedown', onDocumentMouseDown, true)
-    if (useInlineEditStore.getState().owner === editor) {
-      cancelInlineEdit()
+    if (store().owner === editor) {
+      if (store().requestId) cancelInlineEdit()
+      store().reset()
     }
+    onView(null)
   })
 }

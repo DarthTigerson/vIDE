@@ -27,10 +27,10 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('EditorSettingsPage — feature blocks', () => {
-  it('lays the page out as six blocks', () => {
+  it('lays the page out as seven blocks', () => {
     render(<EditorSettingsPage />)
     expect(screen.getAllByRole('region').map((r) => r.getAttribute('aria-label'))).toEqual([
-      'Auto save', 'Word wrap', 'Markdown files', 'SVG files', 'Autocomplete', 'Go to definition',
+      'Auto save', 'Word wrap', 'Selection bar', 'Markdown files', 'SVG files', 'Autocomplete', 'Go to definition',
     ])
   })
 
@@ -40,6 +40,15 @@ describe('EditorSettingsPage — feature blocks', () => {
     useEditorSettingsStore.setState({ autoSaveEnabled: true })
     rerender(<EditorSettingsPage />)
     expect(screen.queryByTestId('autosave-dirty-dot')).toBeNull()
+  })
+
+  it('previews the selection bar while it is on', () => {
+    const { rerender } = render(<EditorSettingsPage />)
+    expect(screen.getByTestId('selection-bar-sample').querySelectorAll('svg')).toHaveLength(3)
+    useEditorSettingsStore.setState({ selectionBarEnabled: false })
+    rerender(<EditorSettingsPage />)
+    expect(screen.queryByTestId('selection-bar-sample')).toBeNull()
+    useEditorSettingsStore.setState({ selectionBarEnabled: true })
   })
 
   it('previews word wrap and the markdown mode', () => {
