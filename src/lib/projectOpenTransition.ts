@@ -3,10 +3,14 @@ import { useFileStore } from '@/stores/fileStore'
 import { useEditorSessionStore } from './editorSession'
 
 // Opening a project from the "No project open" page (EmptyEditorHome): its
-// panel grows to the edges of the editor, the side panels that were open fold
-// out from there, then it clears. The real layout is already in place at its
-// final size underneath, so nothing (a terminal above all) is resized on the
-// way and everything takes clicks and typing throughout.
+// panel grows to the edges of the editor as an outline, and the side panels
+// that were open fold out from there. The real layout is already in place at
+// its final size underneath, so nothing (a terminal above all) is resized on
+// the way and everything takes clicks and typing throughout.
+//
+// The background must not change while this runs. With a see-through panel
+// style each layer counts, so wherever the empty editor's own background is
+// hidden or not there yet, a copy of it (`backdrop`) stands in.
 
 export const MAIN_PANEL_GROUP_ID = 'main-layout'
 // On <html> while the project loads: hides the layout (index.css) until it unfolds.
@@ -27,18 +31,37 @@ export function playProjectOpen(home: HTMLElement, root: string, onDone: () => v
   const page = home.parentElement!
   const html = document.documentElement
 
-  const plate = document.createElement('div')
-  plate.className = 'fixed z-40 rounded-md border border-border bg-panel pointer-events-none'
-  Object.assign(plate.style, box(from), { opacity: '0' })
+  // Inside the app root, as the layout is: see-through styles blend with what
+  // is behind the element they are in, so outside it they'd come out lighter.
+  const parent = home.closest('.isolate') ?? document.body
+  const layer = (className: string, rect: DOMRect) => {
+    const el = document.createElement('div')
+    el.className = `fixed pointer-events-none ${className}`
+    Object.assign(el.style, box(rect))
+    parent.append(el)
+    layers.push(el)
+    return el
+  }
+  const layers: HTMLElement[] = []
+  // Same layers as Editor's empty state. The picture is pinned to the window,
+  // so a copy of any size and place lines up with it.
+  const picture = document.querySelector('.empty-editor-bg')
+  const backdrop = (rect: DOMRect) => {
+    const el = layer('z-30 bg-panel', rect)
+    if (picture) el.append(picture.cloneNode())
+    return el
+  }
+
+  const cover = backdrop(page.getBoundingClientRect())
+  const outline = layer('z-40 rounded-md border border-border', from)
+  outline.style.opacity = '0'
+  const fill = getComputedStyle(home).backgroundColor
   // Copied with the page around it, whose size its own sizes depend on.
-  const copy = document.createElement('div')
-  copy.className = 'fixed z-40 pointer-events-none'
+  const copy = layer('z-40', page.getBoundingClientRect())
   copy.inert = true
   copy.setAttribute('aria-hidden', 'true')
-  Object.assign(copy.style, box(page.getBoundingClientRect()))
   copy.append(page.cloneNode(true))
   copy.querySelector('[data-editor-home]')?.removeAttribute('data-editor-home')
-  document.body.append(plate, copy)
   html.setAttribute(LOADING_ATTR, '')
 
   let ended = false
@@ -52,8 +75,7 @@ export function playProjectOpen(home: HTMLElement, root: string, onDone: () => v
     stopWatching()
     html.removeAttribute(LOADING_ATTR)
     animations.forEach((animation) => animation.cancel())
-    plate.remove()
-    copy.remove()
+    layers.forEach((el) => el.remove())
     onDone()
   }
   // A timer as well as frames: those stop while the window is hidden.
@@ -69,29 +91,40 @@ export function playProjectOpen(home: HTMLElement, root: string, onDone: () => v
     html.removeAttribute(LOADING_ATTR)
     const to = center.getBoundingClientRect()
     play(copy, [{ opacity: 1 }, { opacity: 0 }], 130)
-    play(plate, [{ opacity: 0 }, { opacity: 1 }], 80)
-    play(plate, [box(from), { ...box(to), borderRadius: '0' }], 360, 40, IN_OUT)
+    play(outline, [{ opacity: 0 }, { opacity: 1 }], 80)
+    play(outline, [{ backgroundColor: fill }, { backgroundColor: 'transparent' }], 300, 60)
+    play(outline, [box(from), { ...box(to), borderRadius: '0' }], 360, 40, IN_OUT)
+    play(outline, [{ opacity: 1 }, { opacity: 0 }], 200, 430)
 
-    for (const id of ['sidebar', 'chat']) {
-      const panel = document.getElementById(id)
-      const rect = panel?.getBoundingClientRect()
-      if (!panel || !rect || rect.width < 1) continue // closed: nothing to unfold
+    const page = center.querySelector('[data-editor-home]')
+    if (page) {
+      // The same background as the cover's, so it can take over right away.
+      play(page, [{ opacity: 0 }, { opacity: 1 }], 200, 400)
+      page.querySelectorAll('li').forEach((row, i) =>
+        play(row, [{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], 280, 430 + i * 28))
+    } else {
+      play(center, [{ opacity: 0 }, { opacity: 1 }], 200, 380)
+      play(backdrop(to), [{ opacity: 1 }, { opacity: 0 }], 200, 380)
+    }
+
+    for (const el of document.querySelectorAll('#sidebar, #chat, [data-agent-bar]')) {
+      const rect = el.getBoundingClientRect()
+      if (rect.width < 1) continue // closed: nothing to unfold
       const onLeft = rect.left < to.left
       // The element with the see-through background itself: clipping one
       // around it would switch its blur off (glossy and glass panel styles).
-      const surface = panel.querySelector('.bg-bg, .bg-sidebar, .bg-panel') ?? panel
+      const surface = el.querySelector('.bg-bg, .bg-sidebar, .bg-panel') ?? el
       play(surface, [{ clipPath: onLeft ? 'inset(0 0 0 100%)' : 'inset(0 100% 0 0)' }, { clipPath: 'inset(0)' }], 300, 390)
+      // One pixel more, for the divider that isn't there yet.
+      const stillEmpty = new DOMRect(onLeft ? rect.left : rect.left - 1, rect.top, rect.width + 1, rect.height)
+      play(backdrop(stillEmpty), [box(stillEmpty), { ...box(stillEmpty), width: '0px', left: `${onLeft ? rect.left : rect.right}px` }], 300, 390)
       for (const child of surface.children) {
         play(child, [{ opacity: 0, transform: `translateX(${onLeft ? 16 : -16}px)` }, { opacity: 1, transform: 'none' }], 280, 430)
       }
     }
-    document.querySelectorAll(`#${MAIN_PANEL_GROUP_ID} > [data-separator], [data-agent-bar]`)
+    document.querySelectorAll(`#${MAIN_PANEL_GROUP_ID} > [data-separator]`)
       .forEach((el) => play(el, [{ opacity: 0 }, { opacity: 1 }], 220, 390))
-
-    play(center, [{ opacity: 0 }, { opacity: 1 }], 200, 430)
-    play(plate, [{ opacity: 1 }, { opacity: 0 }], 200, 430)
-    center.querySelectorAll('[data-editor-home] li').forEach((row, i) =>
-      play(row, [{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], 280, 460 + i * 28))
+    cover.remove()
 
     Promise.allSettled(animations.map((animation) => animation.finished)).then(end)
   }

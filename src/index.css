@@ -1441,8 +1441,8 @@ body {
 }
 
 /* Opening a project from the "No project open" page (lib/projectOpenTransition.ts).
-   The app root behind the layout has the same background and picture as the
-   empty editor, so hiding the layout until it unfolds changes nothing on screen. */
+   The layout stays hidden, behind a copy of the empty editor's background,
+   until the project has loaded and it unfolds. */
 [data-project-opening] #main-layout > *,
 [data-project-opening] [data-agent-bar] { opacity: 0; }
 /* On the clicked project's row, only if it takes long enough to notice. */

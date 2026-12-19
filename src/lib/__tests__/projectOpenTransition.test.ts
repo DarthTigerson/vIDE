@@ -8,6 +8,9 @@ import { useEditorStore } from '@/stores/editorStore'
 const ROOT = '/repo'
 let animated: { el: Element; frames: Keyframe[]; finish: () => void }[]
 let widths: Record<string, number>
+// jsdom has no DOMRect
+class Rect { constructor(public left: number, public top: number, public width: number, public height: number) {} }
+vi.stubGlobal('DOMRect', Rect)
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -51,6 +54,7 @@ describe('playProjectOpen', () => {
     expect(loading()).toBe(true)
     expect(animated).toHaveLength(0)
     expect(document.body.lastElementChild!.textContent).toContain('No project open')
+    expect(document.querySelectorAll('body > .fixed.bg-panel')).toHaveLength(1)
 
     useEditorSessionStore.setState({ restoredRoot: ROOT })
     vi.advanceTimersByTime(100)
