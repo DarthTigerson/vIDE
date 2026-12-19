@@ -33,9 +33,16 @@ describe('StatusBar autocomplete icon', () => {
 
   it.each([true, false])('keeps the same autocomplete button, with inline diff inside its panel (autocomplete on: %s)', (enabled) => {
     useAutocompleteSettingsStore.setState({ enabled })
+    useFileStore.setState({ projectRoot: '/proj' })
     render(<StatusBar />)
     expect(screen.getByRole('button', { name: /^Autocomplete/ })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /^Inline diff highlight/ })).toBeNull()
+  })
+
+  it('is hidden while no project is open', () => {
+    useFileStore.setState({ projectRoot: null })
+    render(<StatusBar />)
+    expect(screen.queryByRole('button', { name: /^Autocomplete/ })).toBeNull()
   })
 })
 
