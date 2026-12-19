@@ -1,4 +1,15 @@
 # vIDE
+## v0.3.12 (2026-12-19)
+- **Send screenshot to model**: a new camera button in the browser toolbar puts a picture of the page you're looking at into the active Claude session's prompt, ready for you to add a message and send. If the Claude panel is collapsed it opens on the last session you used. The button's arrow points at the side your Claude panel is on. It is off when there is no page to capture or the active session isn't a Claude one; Bridge and local models can't take images yet
+
+**Bug fixes**
+- Fixed Claude's replies being squeezed into a narrow column at the side of the panel. It happened to sessions running in the background, or while the panel was collapsed. Text that was already squeezed may stay that way, but new replies use the full width
+- Fixed web pages that don't set their own background looking blank or unreadable in the browser, because their black text was drawn on a dark background. They now show on white, as in other browsers
+- Fixed the browser staying blank when a page crashed, or failed to load while its tab was in the background. It now shows what went wrong, with a Retry button
+- Fixed the browser pane going blank when a menu or dialog opened over a page that was still loading, and flickering when one opened or closed over any page
+- Fixed the usage bars' hover label hiding behind a browser tab next to it
+
+
 ## v0.3.11 (2026-12-14)
 - **Agent Tooling page**: Settings > Agent Tooling now shows each source of agent tools as a card, with a search box and a count of how many tools are on. Click a card to see its tools. Right-click it or use its ⋯ button to turn it on or off, and for Store apps to open the Store page, update or uninstall. These menus replace the on/off switches: a card that is off shows a grey icon and a Disabled label
 - **App menu in Settings**: apps listed under Apps in the Settings panel now have a ⋯ button, also on right-click, with Open in Store, Update when there is one, and Uninstall
