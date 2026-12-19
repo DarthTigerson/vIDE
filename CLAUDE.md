@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 vIDE is an Electron desktop app ("a Claude-native IDE"): a Monaco editor,
 a real terminal (`node-pty`), and git tooling built around one or more AI
-coding agent panels (Claude Code CLI and "Bridge" for any
+coding agent panels (Claude Code CLI, OpenAI's Codex CLI and "Bridge" for any
 OpenAI-compatible local LLM endpoint) running side-by-side. vIDE launches
 these CLIs as terminal processes — it does not reimplement agent logic.
 
@@ -68,7 +68,20 @@ plain `node`, per the `environmentMatchGlobs` split in `vitest.config.ts`.
 tabs are addressed by path-like IDs built via helpers such as
 `buildTerminalPath`/`buildBrowserPath` (`src/components/Settings/paths.ts`),
 allowing multiple concurrent instances per assistant kind
-(`AssistantKind` in `src/types/api.ts`: `'claude' | 'bridge'`).
+(`AssistantKind` in `src/types/api.ts`: `'claude' | 'codex' | 'bridge'`). Claude
+and Codex are both PTYs owned by `electron/claude.ts`; subagent rows
+are Claude only. The done sound comes from Claude's hooks, and for Codex from
+the OSC 9 terminal notifications it is launched with.
+
+**Claude's Codex and terminal sub-agents**: Claude starts them with the
+`vide-agent` shell command (`electron/videAgent.ts`), a shim next to `open` on
+the PATH of the CLIs vIDE spawns; it talks to `BrowserBridge`'s `/vide-agent`
+route. Each is an ordinary session with a `parentId`, nested under its Claude
+row. Claude runs the command in the background and it ends with the agent's
+report, which is what wakes Claude; nothing polls. Codex's report is read from
+its session file (`codexTurns.ts`). A sub-agent's `open` shim refuses web pages
+and has it pass the address to Claude instead. `vide-agent` is deliberately not
+pre-allowed in Claude's permissions: it would let Claude run anything unasked.
 
 **Mobile Display**: `electron/mobile.ts` runs a local HTTP server
 (`MobileServer`) that a phone pairs to over the LAN via QR code + PIN; the

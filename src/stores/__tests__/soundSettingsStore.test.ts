@@ -23,10 +23,22 @@ beforeEach(() => {
 const load = () => import('../soundSettingsStore')
 
 describe('soundSettingsStore', () => {
-  it('starts with only the notification sound on, Wood, unmuted', async () => {
+  it('takes the approval sound over from the done sound until it is set', async () => {
+    localStorage.setItem('vide:claudeDoneSound:enabled', 'true')
+    localStorage.setItem('vide:claudeDoneSound:soundId', 'hex')
+    const { useSoundSettingsStore } = await load()
+    expect(useSoundSettingsStore.getState()).toMatchObject({ enabled: { approval: true }, soundId: { approval: 'hex' } })
+    useSoundSettingsStore.getState().setEnabled('approval', false)
+    useSoundSettingsStore.getState().setSoundId('approval', 'drop')
+    vi.resetModules()
+    const again = (await load()).useSoundSettingsStore.getState()
+    expect(again).toMatchObject({ enabled: { done: true, approval: false }, soundId: { done: 'hex', approval: 'drop' } })
+  })
+
+  it('starts with only the notification sound on, Eridian, unmuted', async () => {
     const { useSoundSettingsStore } = await load()
     expect(useSoundSettingsStore.getState()).toMatchObject({
-      enabled: { done: false, notification: true }, soundId: { done: 'wood', notification: 'wood' }, muted: false, volume: 60,
+      enabled: { done: false, approval: false, notification: true }, soundId: { done: 'eridian', approval: 'eridian', notification: 'eridian' }, muted: false, volume: 60,
     })
   })
 
@@ -44,17 +56,17 @@ describe('soundSettingsStore', () => {
     })
   })
 
-  it('keeps the old done sound switched on, with Wood in place of Ding and Beep', async () => {
+  it('keeps the old done sound switched on, with Eridian in place of Ding and Beep', async () => {
     localStorage.setItem('vide:claudeDoneSound:enabled', 'true')
     localStorage.setItem('vide:claudeDoneSound:soundId', 'beep')
-    expect((await load()).useSoundSettingsStore.getState()).toMatchObject({ enabled: { done: true, notification: true }, soundId: { done: 'wood' } })
+    expect((await load()).useSoundSettingsStore.getState()).toMatchObject({ enabled: { done: true, notification: true }, soundId: { done: 'eridian' } })
   })
 })
 
 describe('soundFor', () => {
   const setup = async () => {
     const store = await load()
-    store.useSoundSettingsStore.setState({ enabled: { done: true, notification: true } })
+    store.useSoundSettingsStore.setState({ enabled: { done: true, approval: true, notification: true } })
     return store
   }
   afterEach(() => { vi.useRealTimers() })
@@ -66,7 +78,7 @@ describe('soundFor', () => {
     soundFor('notification')
     expect(playSound).toHaveBeenCalledTimes(1)
     soundFor('done')
-    expect(playSound).toHaveBeenLastCalledWith('wood', 'done', 60)
+    expect(playSound).toHaveBeenLastCalledWith('eridian', 'done', 60)
     soundFor('notification')
     soundFor('done')
     expect(playSound).toHaveBeenCalledTimes(2)
@@ -75,9 +87,19 @@ describe('soundFor', () => {
     expect(playSound).toHaveBeenCalledTimes(3)
   })
 
+  it('lets an approval through right after a finished turn, not the other way round', async () => {
+    vi.useFakeTimers()
+    const { soundFor, useSoundSettingsStore } = await setup()
+    useSoundSettingsStore.setState({ enabled: { done: true, approval: true, notification: true } })
+    soundFor('done')
+    soundFor('approval')
+    soundFor('done')
+    expect(playSound.mock.calls.map((c) => c[1])).toEqual(['done', 'approval'])
+  })
+
   it('is silent when switched off or muted, while Settings can still test', async () => {
     const { soundFor, testSound, useSoundSettingsStore } = await setup()
-    useSoundSettingsStore.setState({ enabled: { done: true, notification: false } })
+    useSoundSettingsStore.setState({ enabled: { done: true, approval: true, notification: false } })
     soundFor('notification')
     useSoundSettingsStore.setState({ muted: true })
     soundFor('done')

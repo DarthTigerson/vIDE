@@ -14,7 +14,9 @@ import { BridgeChat } from './BridgeChat'
 import { toLaunchConfig, useLlamaModelsStore } from '@/stores/llamaModelsStore'
 import { useLlamaStore } from '@/stores/llamaStore'
 import { useLlamaSettingsStore } from '@/stores/llamaSettingsStore'
-import { agentLabel, isBridgeLike, isClaudeLike, isLlamaKind, isTerminalKind, llamaConnectionFor, llamaModelId } from '@/lib/agentKinds'
+import { newSubSessions } from '@/lib/subSessions'
+import { codexAgentsEnabled } from '@/stores/modelSettingsStore'
+import { agentLabel, isBridgeLike, isCliKind, isLlamaKind, isTerminalKind, llamaConnectionFor, llamaModelId } from '@/lib/agentKinds'
 import type { AssistantKind } from '@/types/api'
 import { TerminalTab } from '@/components/Terminal/TerminalTab'
 import { TerminalContextMenu } from '@/components/Terminal/TerminalContextMenu'
@@ -88,9 +90,9 @@ export function Chat() {
   const llamaToolCallLimit = useLlamaSettingsStore((s) => s.toolCallLimit)
   const llamaConnection = llamaConnectionFor(activeKind, llamaModels, llamaToolCallLimit)
   const llamaServerRunning = useLlamaStore((s) => (isLlama ? s.runs[llamaModelId(activeKind)]?.running ?? false : false))
-  // Claude sessions own an xterm/PTY here; Bridge/llama render BridgeChat;
+  // Claude and Codex sessions own an xterm/PTY here; Bridge/llama render BridgeChat;
   // terminal sessions render a plain TerminalTab each.
-  const claudeInstances = instances.filter((inst) => isClaudeLike(inst.kind))
+  const cliInstances = instances.filter((inst) => isCliKind(inst.kind))
   const terminalSessions = instances.filter((inst) => isTerminalKind(inst.kind))
   const isTerminalActive = isTerminalKind(activeKind)
 
@@ -249,8 +251,7 @@ export function Chat() {
       // file-path provider) — xterm de-dupes intersecting links across
       // providers, first-registered wins. Both use the wrap-aware provider
       // so links Claude Code hard-wrapped across rows open in full — see
-      // createWrappedLinkProvider. Every terminal in this loop is a Claude
-      // instance, so this applies unconditionally.
+      // createWrappedLinkProvider. Codex output gets the same links.
       xterm.registerLinkProvider(createUrlLinkProvider(xterm, createUrlActivateHandler()))
       xterm.registerLinkProvider(createFilePathLinkProvider(xterm, createFilePathActivateHandler()))
       // Capture phase, ahead of xterm's own copy handler on its textarea, so
@@ -262,11 +263,16 @@ export function Chat() {
         event.stopImmediatePropagation()
       }, true)
 
-      window.api.claudeSpawn(projectRoot, id, undefined, kind)
+      window.api.claudeSpawn(projectRoot, id, undefined, kind, codexAgentsEnabled())
       const cleanupData = window.api.onClaudeData((source, data) => {
         if (source === id) xterm.write(data)
       })
-      const onDataDisposable = xterm.onData((data) => window.api.claudeWrite(id, data))
+      const onDataDisposable = xterm.onData((data) => {
+        window.api.claudeWrite(id, data)
+        // Answering, so no longer waiting. Escape codes also come from the
+        // terminal itself, when it is merely clicked.
+        if (!data.startsWith('\x1b')) useClaudeStore.getState().setWaiting(id, false)
+      })
       // Claude Code's OSC title is its task summary — shown as this
       // session's label in the activity bar. Disposed with xterm itself.
       xterm.onTitleChange((title) => useClaudeStore.getState().setTitle(id, title))
@@ -288,9 +294,12 @@ export function Chat() {
     // cold until it is first made active (this effect re-runs on
     // activeInstanceId and spawns it then), and one already spawned stays live.
     const lowRam = isLowRam()
-    claudeInstances.forEach(({ id, kind }) => {
+    // A sub-agent from an earlier run is treated the same on every machine;
+    // one Claude has just started runs at once on every machine.
+    cliInstances.forEach(({ id, kind, parentId }) => {
       const isActive = id === activeInstanceId
-      if (lowRam && !isActive && !terminalsRef.current[id]) return
+      const cold = parentId ? !newSubSessions.has(id) : lowRam
+      if (cold && !isActive && !terminalsRef.current[id]) return
       const terminal = ensureTerminal(id, kind)
       terminal.host.style.display = isActive ? 'block' : 'none'
     })
@@ -304,7 +313,7 @@ export function Chat() {
     // released. claudeKill is a no-op on the main-process side if the
     // instance was already killed via closeInstance(), so this is safe to
     // call unconditionally here.
-    const liveIds = new Set(claudeInstances.map((inst) => inst.id))
+    const liveIds = new Set(cliInstances.map((inst) => inst.id))
     Object.keys(terminalsRef.current).forEach((id) => {
       if (liveIds.has(id)) return
       const terminal = terminalsRef.current[id]
@@ -362,7 +371,7 @@ export function Chat() {
   }, [theme, panelStyle, customActiveId, customThemes])
 
   useEffect(() => {
-    claudeInstances.forEach(({ id }) => {
+    cliInstances.forEach(({ id }) => {
       const terminal = terminalsRef.current[id]
       if (!terminal) return
       terminal.xterm.options.fontSize = instanceFontOverrides[id] ?? fontSize
@@ -377,7 +386,7 @@ export function Chat() {
   }, [fontSize, instanceFontOverrides, instances])
 
   useEffect(() => {
-    claudeInstances.forEach(({ id }) => {
+    cliInstances.forEach(({ id }) => {
       const terminal = terminalsRef.current[id]
       if (!terminal) return
       terminal.xterm.options.fontFamily = font

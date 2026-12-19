@@ -226,7 +226,7 @@ describe('ClaudeManager busy detection', () => {
   it('output with no recent input write marks busy immediately', async () => {
     const { win, proc } = await spawnClaude()
     proc.emitData('generating a response...')
-    expect(busyCalls(win)).toEqual([['claude:busy', 'claude', true, 1]])
+    expect(busyCalls(win)).toEqual([['claude:busy', 'claude', true]])
   })
 
   it('output arriving within ECHO_WINDOW_MS of our own write is treated as an echo, not busy', async () => {
@@ -244,7 +244,7 @@ describe('ClaudeManager busy detection', () => {
     vi.advanceTimersByTime(ECHO_WINDOW_MS + 50)
     proc.emitData('some real output')
 
-    expect(busyCalls(win)).toEqual([['claude:busy', 'claude', true, 1]])
+    expect(busyCalls(win)).toEqual([['claude:busy', 'claude', true]])
   })
 
   it('busy clears itself IDLE_TIMEOUT_MS after the last non-echo output', async () => {
@@ -253,8 +253,8 @@ describe('ClaudeManager busy detection', () => {
     vi.advanceTimersByTime(IDLE_TIMEOUT_MS)
 
     expect(busyCalls(win)).toEqual([
-      ['claude:busy', 'claude', true, 1],
-      ['claude:busy', 'claude', false, 1],
+      ['claude:busy', 'claude', true],
+      ['claude:busy', 'claude', false],
     ])
   })
 
@@ -265,12 +265,12 @@ describe('ClaudeManager busy detection', () => {
     proc.emitData('chunk 2') // resets the countdown
     vi.advanceTimersByTime(300) // past chunk 1's original deadline, not chunk 2's
 
-    expect(busyCalls(win)).toEqual([['claude:busy', 'claude', true, 1]])
+    expect(busyCalls(win)).toEqual([['claude:busy', 'claude', true]])
 
     vi.advanceTimersByTime(IDLE_TIMEOUT_MS)
     expect(busyCalls(win)).toEqual([
-      ['claude:busy', 'claude', true, 1],
-      ['claude:busy', 'claude', false, 2],
+      ['claude:busy', 'claude', true],
+      ['claude:busy', 'claude', false],
     ])
   })
 
@@ -280,7 +280,7 @@ describe('ClaudeManager busy detection', () => {
     vi.advanceTimersByTime(100)
     proc.emitData('chunk 2')
 
-    expect(busyCalls(win)).toEqual([['claude:busy', 'claude', true, 1]])
+    expect(busyCalls(win)).toEqual([['claude:busy', 'claude', true]])
   })
 
   it('process exit clears busy', async () => {
@@ -289,41 +289,20 @@ describe('ClaudeManager busy detection', () => {
     proc.emitExit()
 
     expect(busyCalls(win)).toEqual([
-      ['claude:busy', 'claude', true, 1],
-      ['claude:busy', 'claude', false, 1],
+      ['claude:busy', 'claude', true],
+      ['claude:busy', 'claude', false],
     ])
   })
 
-  it('reports how many non-echo chunks arrived over the whole episode on the busy=false event', async () => {
-    const { win, proc } = await spawnClaude()
-    proc.emitData('chunk 1')
-    vi.advanceTimersByTime(200)
-    proc.emitData('chunk 2')
-    vi.advanceTimersByTime(200)
-    proc.emitData('chunk 3')
-    vi.advanceTimersByTime(IDLE_TIMEOUT_MS)
-
-    expect(busyCalls(win)).toEqual([
-      ['claude:busy', 'claude', true, 1],
-      ['claude:busy', 'claude', false, 3],
-    ])
-  })
-
-  it('resets the chunk count for a fresh episode after going idle', async () => {
-    const { win, proc } = await spawnClaude()
-    proc.emitData('chunk 1')
-    proc.emitData('chunk 2')
-    vi.advanceTimersByTime(IDLE_TIMEOUT_MS) // first episode goes idle: 2 chunks
-
-    proc.emitData('chunk 3') // second episode starts fresh
-    vi.advanceTimersByTime(IDLE_TIMEOUT_MS)
-
-    expect(busyCalls(win)).toEqual([
-      ['claude:busy', 'claude', true, 1],
-      ['claude:busy', 'claude', false, 2],
-      ['claude:busy', 'claude', true, 1],
-      ['claude:busy', 'claude', false, 1],
-    ])
+  it('stays busy while the user types during a run, though their echoes hide the output', async () => {
+    const { win, proc, writeHandler } = await spawnClaude()
+    proc.emitData('working')
+    for (let t = 0; t < IDLE_TIMEOUT_MS * 2; t += 150) {
+      writeHandler({ sender: win }, 'claude', 'a')
+      vi.advanceTimersByTime(150)
+      proc.emitData('a + spinner')
+    }
+    expect(busyCalls(win)).toEqual([['claude:busy', 'claude', true]])
   })
 
   it('tracks busy independently for two concurrent instances in the same window', async () => {
@@ -336,20 +315,20 @@ describe('ClaudeManager busy detection', () => {
     await spawnHandler({ sender: win }, '/project/a', 'instance-b', undefined)
 
     procA.emitData('a is generating')
-    expect(busyCalls(win)).toEqual([['claude:busy', 'instance-a', true, 1]])
+    expect(busyCalls(win)).toEqual([['claude:busy', 'instance-a', true]])
 
     procB.emitData('b is generating')
     expect(busyCalls(win)).toEqual([
-      ['claude:busy', 'instance-a', true, 1],
-      ['claude:busy', 'instance-b', true, 1],
+      ['claude:busy', 'instance-a', true],
+      ['claude:busy', 'instance-b', true],
     ])
 
     vi.advanceTimersByTime(IDLE_TIMEOUT_MS)
     expect(busyCalls(win)).toEqual([
-      ['claude:busy', 'instance-a', true, 1],
-      ['claude:busy', 'instance-b', true, 1],
-      ['claude:busy', 'instance-a', false, 1],
-      ['claude:busy', 'instance-b', false, 1],
+      ['claude:busy', 'instance-a', true],
+      ['claude:busy', 'instance-b', true],
+      ['claude:busy', 'instance-a', false],
+      ['claude:busy', 'instance-b', false],
     ])
   })
 })
@@ -646,8 +625,8 @@ describe('ClaudeManager Rocky Code launch', () => {
       spawnMock.mockReturnValue(fakePty())
       await spawnHandler({ sender: fakeWin(1) }, '/p', 'inst-1', undefined, 'claude')
       expect(isMultiRepoMock).toHaveBeenCalledWith('/p')
-      expect(spawnedCommand()).toContain(' --append-system-prompt "$VIDE_PATHS_PROMPT"')
-      expect(spawnedEnv().VIDE_PATHS_PROMPT).toContain('full absolute path')
+      expect(spawnedCommand()).toContain(' --append-system-prompt "$VIDE_SYSTEM_PROMPT"')
+      expect(spawnedEnv().VIDE_SYSTEM_PROMPT).toContain('full absolute path')
     })
 
     it('adds nothing for a single-repo project', async () => {
@@ -655,7 +634,7 @@ describe('ClaudeManager Rocky Code launch', () => {
       spawnMock.mockReturnValue(fakePty())
       await spawnHandler({ sender: fakeWin(1) }, '/p', 'inst-1', undefined, 'claude')
       expect(spawnedCommand()).not.toContain('--append-system-prompt')
-      expect(spawnedEnv().VIDE_PATHS_PROMPT).toBe(process.env.VIDE_PATHS_PROMPT)
+      expect(spawnedEnv().VIDE_SYSTEM_PROMPT).toBe(process.env.VIDE_SYSTEM_PROMPT)
     })
 
     it("joins it to Rocky's prompt instead of passing a second flag", async () => {
@@ -667,5 +646,184 @@ describe('ClaudeManager Rocky Code launch', () => {
       expect(spawnedEnv().VIDE_ROCKY_PROMPT).toContain('Rocky')
       expect(spawnedEnv().VIDE_ROCKY_PROMPT).toContain('full absolute path')
     })
+  })
+})
+
+describe('ClaudeManager subagents', () => {
+  it('reports a hook event to the window for the instance it came from, and clears on exit', () => {
+    spawnMock.mockReset()
+    const proc = fakePty()
+    spawnMock.mockReturnValue(proc)
+    const routes: Record<string, (windowId: number, body: string, instanceId?: string) => Promise<unknown>> = {}
+    const manager = new ClaudeManager({
+      getSpawnEnv: () => ({ VIDE_BROWSER_SHIM_BIN: '/bin-dir' }),
+      registerRoute: (url, handler) => { routes[url] = handler },
+    })
+    manager.registerHandlers()
+    const win = fakeWin(1)
+    manager.spawn(win as any, '/proj', 'inst-1')
+
+    const settings = JSON.parse(spawnMock.mock.calls[0][1][1].match(/--settings '([^']*)'/)[1])
+    expect(Object.keys(settings.hooks)).toEqual(expect.arrayContaining(['PreToolUse', 'SubagentStart', 'SubagentStop', 'Stop']))
+    expect(spawnMock.mock.calls[0][2].env.VIDE_INSTANCE_ID).toBe('inst-1')
+
+    const body = JSON.stringify({ hook_event_name: 'SubagentStart', agent_id: 'a1', agent_type: 'Explore' })
+    void routes['/claude-event'](1, body, 'other')
+    expect(win.webContents.send).not.toHaveBeenCalled()
+    void routes['/claude-event'](1, body, 'inst-1')
+    expect(win.webContents.send).toHaveBeenLastCalledWith('claude:subagents', 'inst-1', [
+      { id: 'a1', type: 'Explore', description: '', status: 'running' },
+    ])
+    proc.emitExit()
+    expect(win.webContents.send).toHaveBeenCalledWith('claude:subagents', 'inst-1', [])
+  })
+})
+
+describe('ClaudeManager done signal', () => {
+  beforeEach(() => { vi.useFakeTimers(); spawnMock.mockReset() })
+  afterEach(() => vi.useRealTimers())
+
+  function session() {
+    const proc = fakePty()
+    spawnMock.mockReturnValue(proc)
+    let route: (windowId: number, body: string, instanceId?: string) => Promise<unknown>
+    const manager = new ClaudeManager({ getSpawnEnv: () => ({}), registerRoute: (_url, handler) => { route = handler } })
+    manager.registerHandlers()
+    const win = fakeWin(1)
+    manager.spawn(win as any, '/proj', 'i1')
+    const hook = (hook_event_name: string, extra = {}) => void route(1, JSON.stringify({ hook_event_name, ...extra }), 'i1')
+    const dones = () => win.webContents.send.mock.calls.filter((c: unknown[]) => c[0] === 'claude:done').length
+    const output = () => { proc.emitData('x'); proc.emitData('y') }
+    const settle = () => vi.advanceTimersByTime(IDLE_TIMEOUT_MS)
+    const approvals = () => win.webContents.send.mock.calls.filter((c: unknown[]) => c[0] === 'claude:approval').length
+    return { proc, hook, dones, approvals, output, settle }
+  }
+
+  it('stays silent for output that is not a turn: launch banner, resize repaint', () => {
+    const { output, settle, dones } = session()
+    output(); settle(); output(); settle()
+    expect(dones()).toBe(0)
+  })
+
+  it('fires once per turn, after the output settles', () => {
+    const { hook, output, settle, dones } = session()
+    output(); hook('Stop', { background_tasks: [] })
+    expect(dones()).toBe(0)
+    settle()
+    expect(dones()).toBe(1)
+    output(); settle()
+    expect(dones()).toBe(1)
+  })
+
+  it('fires right away when the output had already settled', () => {
+    const { hook, dones } = session()
+    hook('Stop')
+    expect(dones()).toBe(1)
+  })
+
+  it('fires once when a Stop hook sends Claude back to work', () => {
+    const { hook, output, settle, dones } = session()
+    output(); hook('Stop'); vi.advanceTimersByTime(500)
+    output(); vi.advanceTimersByTime(1000); output(); hook('Stop')
+    settle()
+    expect(dones()).toBe(1)
+  })
+
+  it('waits for subagents, but not for a background shell', () => {
+    const { hook, dones } = session()
+    hook('Stop', { background_tasks: [{ id: 'a', type: 'subagent', status: 'running' }] })
+    expect(dones()).toBe(0)
+    hook('Stop', { background_tasks: [{ id: 'b', type: 'shell', status: 'running' }] })
+    expect(dones()).toBe(1)
+  })
+
+  it('tells a permission prompt apart from a finished turn, and is silent for quitting', () => {
+    const { proc, hook, output, dones, approvals } = session()
+    hook('Notification')
+    expect([approvals(), dones()]).toEqual([1, 0])
+    output(); hook('Stop'); proc.emitExit()
+    expect([approvals(), dones()]).toEqual([1, 0])
+  })
+})
+
+describe('ClaudeManager codex sessions', () => {
+  it('runs the Codex CLI without any of Claude\'s flags, on every mode', () => {
+    const manager = new ClaudeManager({ getSpawnEnv: () => ({ VIDE_BROWSER_SHIM_BIN: '/bin-dir' }) })
+    const win = fakeWin(1)
+    const commandFor = (mode: 'new' | 'continue' | 'resume') => {
+      spawnMock.mockReset()
+      spawnMock.mockReturnValue(fakePty())
+      manager.spawn(win as any, '/proj', 'c1', mode, 'codex', true)
+      return spawnMock.mock.calls[0][1][1] as string
+    }
+    expect(commandFor('new')).toMatch(/^export PATH="\/bin-dir:\$PATH"; codex \$\(/)
+    expect(commandFor('continue')).toContain('codex resume --last ')
+    expect(commandFor('resume')).toContain('codex resume $(')
+    for (const mode of ['new', 'continue', 'resume'] as const) {
+      expect(commandFor(mode)).not.toMatch(/claude|--settings|--append-system-prompt/)
+      expect(commandFor(mode)).toContain('--no-daemon')
+    }
+  })
+
+  it("gives Rocky Codex Rocky's voice on every mode, and nothing of Claude's", () => {
+    const manager = new ClaudeManager()
+    for (const mode of ['new', 'continue', 'resume', 'attach'] as const) {
+      spawnMock.mockReset()
+      spawnMock.mockReturnValue(fakePty())
+      manager.spawn(fakeWin(1) as any, '/proj', `rc-${mode}`, mode, 'rocky-codex', true)
+      const [, args, options] = spawnMock.mock.calls[0]
+      expect(args[1]).toMatch(/^codex .*-c "\$VIDE_ROCKY_CODEX_CONFIG"$/)
+      expect(args[1]).not.toMatch(/claude|--settings|--model/)
+      const config = options.env.VIDE_ROCKY_CODEX_CONFIG as string
+      expect(config).toMatch(/^developer_instructions="/)
+      const prompt = JSON.parse(config.slice(config.indexOf('=') + 1))
+      expect(prompt).toContain('You are Rocky Codex')
+      expect(prompt).toContain('full absolute path')
+      expect(prompt).not.toContain('DELEGATION')
+    }
+  })
+
+  it('sends done and approval on Codex notifications, not on other output or from a Claude session', () => {
+    const manager = new ClaudeManager()
+    const win = fakeWin(1)
+    const events = () => win.webContents.send.mock.calls.filter((c: unknown[]) => c[0] === 'claude:done' || c[0] === 'claude:approval')
+    for (const kind of ['codex', 'rocky-codex', 'claude']) {
+      let onData: (data: string) => void = () => {}
+      spawnMock.mockReset()
+      spawnMock.mockReturnValue({ ...fakePty(), onData: (cb: typeof onData) => { onData = cb } })
+      manager.spawn(win as any, '/proj', kind, 'new', kind)
+      onData('working\x07')
+      onData('\x1b]9;Approval requested: ls\x07')
+      onData('\x1b]9;all done\x07')
+    }
+    expect(events()).toEqual([
+      ['claude:approval', 'codex'], ['claude:done', 'codex'],
+      ['claude:approval', 'rocky-codex'], ['claude:done', 'rocky-codex'],
+    ])
+  })
+})
+
+describe('ClaudeManager agentParent', () => {
+  it('lets Claude and Rocky start sub-agents, and tells them apart', () => {
+    const manager = new ClaudeManager()
+    for (const kind of ['claude', 'rocky', 'rocky-codex']) {
+      spawnMock.mockReturnValueOnce(fakePty())
+      manager.spawn(fakeWin(1) as any, '/p', kind, 'attach', kind, false, true)
+    }
+    expect(manager.agentParent(1, 'claude')).toEqual({ codex: true, rocky: false })
+    expect(manager.agentParent(1, 'rocky')).toEqual({ codex: true, rocky: true })
+    expect(manager.agentParent(1, 'rocky-codex')).toBeNull()
+  })
+
+  it('starts Rocky Codex with both its voice and its task', () => {
+    const manager = new ClaudeManager()
+    manager.setAgents({ takeTask: () => 'Draw it', handleBusy: () => {} } as any)
+    spawnMock.mockReset()
+    spawnMock.mockReturnValueOnce(fakePty())
+    manager.spawn(fakeWin(1) as any, '/p', 'rc', 'attach', 'rocky-codex')
+    const [, args, options] = spawnMock.mock.calls[0] as any
+    expect(args[1]).toMatch(/-c "\$VIDE_ROCKY_CODEX_CONFIG" -- "\$VIDE_CODEX_TASK"$/)
+    expect(options.env.VIDE_CODEX_TASK).toBe('Draw it')
+    expect(options.env.VIDE_SUB_AGENT).toBe('1')
   })
 })

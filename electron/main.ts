@@ -5,6 +5,7 @@ import { access, cp } from 'fs/promises'
 import { PtyManager } from './pty'
 import { ClaudeManager } from './claude'
 import { BrowserBridge } from './browserBridge'
+import { VIDE_AGENT_ROUTE, VideAgents } from './videAgent'
 import { GitRunner } from './gitRunner'
 import { GraphifyManager } from './graphify'
 import { createGraphifyInstaller } from './graphifyInstall'
@@ -995,6 +996,27 @@ app.whenReady().then(async () => {
   // ~/.claude) — deliberately not part of vIDE Sync.
   claudeMgr = new ClaudeManager(browserBridge, join(app.getPath('userData'), 'claude-sessions'))
   claudeMgr.registerHandlers()
+  const sessions = claudeMgr
+  const terminals = ptyMgr
+  const withWindow = (id: number, run: (win: BrowserWindow) => void): boolean => {
+    const win = BrowserWindow.fromId(id)
+    if (!win || win.isDestroyed()) return false
+    run(win)
+    return true
+  }
+  const videAgents = new VideAgents({
+    parent: (windowId, id) => sessions.agentParent(windowId, id),
+    open: (windowId, request) => withWindow(windowId, (win) => win.webContents.send('vide-agent:open', request)),
+    close: (windowId, id) => void withWindow(windowId, (win) => win.webContents.send('vide-agent:close', id)),
+    writeCodex: (windowId, id, data) => void withWindow(windowId, (win) => sessions.write(win, id, data)),
+    isCodexBusy: (windowId, id) => sessions.isBusy(windowId, id),
+    writeTerminal: (windowId, id, data) => void withWindow(windowId, (win) => terminals.write(win, id, data)),
+    watchTerminal: (windowId, id, onData, onExit) => terminals.watch(windowId, id, onData, onExit),
+    askUser: (windowId, id) => void withWindow(windowId, (win) => sessions.askUser(win, id)),
+  })
+  sessions.setAgents(videAgents)
+  browserBridge.registerRoute(VIDE_AGENT_ROUTE, (windowId, body, instanceId, signal) =>
+    videAgents.handle(windowId, instanceId, body, signal))
   const gitRunner = new GitRunner()
   gitRunner.registerHandlers()
 

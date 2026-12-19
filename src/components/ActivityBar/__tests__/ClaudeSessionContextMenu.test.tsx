@@ -51,3 +51,25 @@ describe('ClaudeSessionContextMenu — Close Other Sessions', () => {
     expect(screen.queryByText('Close Other Sessions')).toBeNull()
   })
 })
+
+describe('ClaudeSessionContextMenu — Close Sub-agents', () => {
+  it('closes them when there are some', () => {
+    const onCloseSubAgents = vi.fn()
+    render(<ClaudeSessionContextMenu {...props} kind="claude" onCloseSubAgents={onCloseSubAgents} />)
+    fireEvent.click(screen.getByText('Close Sub-agents'))
+    expect(onCloseSubAgents).toHaveBeenCalledOnce()
+  })
+
+  it('stays visible but not clickable when there are none', () => {
+    const onClose = vi.fn()
+    render(<ClaudeSessionContextMenu {...props} kind="claude" onClose={onClose} onCloseSubAgents={null} />)
+    expect(screen.getByText('Close Sub-agents')).toBeDisabled()
+    fireEvent.click(screen.getByText('Close Sub-agents'))
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('is left out for sessions that cannot have any', () => {
+    render(<ClaudeSessionContextMenu {...props} kind="codex" />)
+    expect(screen.queryByText('Close Sub-agents')).toBeNull()
+  })
+})

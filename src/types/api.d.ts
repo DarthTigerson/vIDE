@@ -31,6 +31,24 @@ export type ScriptPatch = Partial<Pick<Script, 'title' | 'description' | 'body' 
 
 export type AssistantKind = 'claude' | 'bridge' | (string & {})
 
+// A sub-agent Claude starts as a session of its own. Mirrors
+// OpenAgentRequest in electron/videAgent.ts.
+export interface VideAgentRequest {
+  id: string
+  parentId: string
+  kind: 'codex' | 'rocky-codex' | 'terminal'
+  name: string
+  command?: string
+}
+
+// A subagent inside a Claude session. Mirrors electron/subagents.ts.
+export interface SubagentInfo {
+  id: string
+  type: string
+  description: string
+  status: 'running' | 'done'
+}
+
 // The RAM panel's hover breakdown of everything vIDE runs (system:getMemoryBreakdown).
 export interface MemoryBreakdown {
   appBytes: number
@@ -312,13 +330,21 @@ declare global {
       onTermData: (cb: (id: string, data: string) => void) => () => void
       onTermExit: (cb: (id: string) => void) => () => void
 
-      // `kind` is the session's AssistantKind; 'rocky' launches Rocky Code.
-      claudeSpawn: (cwd: string, instanceId: string, mode?: 'new' | 'continue' | 'resume', kind?: AssistantKind) => Promise<void>
+      // `kind` is the session's AssistantKind; 'rocky' launches Rocky Code, 'codex' OpenAI's CLI,
+      // 'rocky-codex' that CLI with Rocky's voice. `codexAgents` lets a Claude
+      // session start Codex sub-agents (electron/videAgent.ts).
+      claudeSpawn: (cwd: string, instanceId: string, mode?: 'new' | 'continue' | 'resume', kind?: AssistantKind, codexAgents?: boolean) => Promise<void>
       claudeWrite: (instanceId: string, data: string) => void
       claudeResize: (instanceId: string, cols: number, rows: number) => void
       claudeKill: (instanceId: string) => void
       onClaudeData: (cb: (instanceId: string, data: string) => void) => () => void
-      onClaudeBusy: (cb: (instanceId: string, busy: boolean, chunkCount: number) => void) => () => void
+      onClaudeSubagents: (cb: (instanceId: string, agents: SubagentInfo[]) => void) => () => void
+      onClaudeBusy: (cb: (instanceId: string, busy: boolean) => void) => () => void
+      // Claude finished its turn, or is waiting on a permission prompt.
+      // Claude or Codex finished a turn.
+      onClaudeDone: (cb: (instanceId: string) => void) => () => void
+      // Claude or Codex waits for the user's permission.
+      onClaudeApproval: (cb: (instanceId: string) => void) => () => void
       onBrowserOpenExternalUrl: (cb: (url: string) => void) => () => void
       onOpenClaudeBrowserTab: (cb: (url: string) => void) => () => void
 
@@ -491,6 +517,9 @@ declare global {
       scriptsMcpEnable: () => Promise<void>
       scriptsMcpDisable: () => Promise<void>
       // Claude's run_script: open a terminal with this id and type `command`.
+      // Claude started (or closed) a sub-agent that is a session of its own.
+      onVideAgentOpen: (cb: (request: VideAgentRequest) => void) => () => void
+      onVideAgentClose: (cb: (id: string) => void) => () => void
       onScriptRunRequest: (cb: (req: { terminalId: string; scriptId: string; command: string }) => void) => () => void
       browserMcpEnable: () => Promise<void>
       browserMcpDisable: () => Promise<void>

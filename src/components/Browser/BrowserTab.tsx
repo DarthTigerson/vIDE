@@ -4,7 +4,7 @@ import { useBrowserStore } from '@/stores/browserStore'
 import { useEditorStore } from '@/stores/editorStore'
 import { selectActiveSession, useClaudeStore } from '@/stores/claudeStore'
 import { useDisplayStore } from '@/stores/displayStore'
-import { isClaudeLike } from '@/lib/agentKinds'
+import { isCliKind } from '@/lib/agentKinds'
 import { buildBrowserPath } from '@/components/Settings/paths'
 import { normalizeUrlInput } from './urlBar'
 import { zoomLevelToPercent } from './zoomLevel'
@@ -489,8 +489,8 @@ export function BrowserTab({ browserId }: Props) {
 
   // The active session stays active while the panel is collapsed, and
   // sendSelection opens the panel, so both cases go to the right place. Only
-  // Claude Code takes images: Bridge chats and plain terminals don't.
-  const canSendScreenshot = useClaudeStore((s) => isClaudeLike(selectActiveSession(s)?.kind)) && pageShown
+  // Claude Code and Codex take images: Bridge chats and plain terminals don't.
+  const canSendScreenshot = useClaudeStore((s) => isCliKind(selectActiveSession(s)?.kind)) && pageShown
   const modelPanelSide = useDisplayStore((s) => (s.navbarPosition === 'right' ? 'left' : 'right'))
 
   async function sendScreenshot() {
@@ -500,8 +500,8 @@ export function BrowserTab({ browserId }: Props) {
       return
     }
     // The session may have been closed or switched during the capture.
-    if (!isClaudeLike(selectActiveSession(useClaudeStore.getState())?.kind)) return
-    // Claude Code turns a pasted image path into an attached image.
+    if (!isCliKind(selectActiveSession(useClaudeStore.getState())?.kind)) return
+    // Both CLIs turn a pasted image path into an attached image.
     useClaudeStore.getState().sendSelection(path)
   }
 

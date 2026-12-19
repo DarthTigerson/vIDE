@@ -28,7 +28,27 @@ export interface ActivityBarItem {
   dropOnly?: boolean
   // Stays a centred icon (with its hover tooltip) even in a `wide` bar.
   iconOnly?: boolean
+  // Small rows nested under this one, joined by a line in `color` (a Claude
+  // session's subagents and the sessions it started).
+  nested?: { color: string; rows: NestedRow[] }
 }
+
+export interface NestedRow {
+  id: string
+  icon: React.ReactNode
+  label: string
+  dimmed?: boolean
+  active?: boolean
+  // Has a question for the user.
+  waiting?: boolean
+  // Never folded into "+N": a session can only be reached through its row.
+  keep?: boolean
+  onClick: () => void
+  onContextMenu?: (e: React.MouseEvent) => void
+}
+
+// More than this and the rest collapse into a "+N" row.
+export const MAX_NESTED_ROWS = 5
 
 export function hasBadge(badge: ActivityBarItem['badge']): boolean {
   return badge !== undefined && badge !== null && badge !== ''
@@ -209,6 +229,55 @@ function ActivityBarButton({ item, showAccent, side, dense, wide, dropMarker, dr
   )
 }
 
+function NestedRows({ nested, side, wide }: { nested: NonNullable<ActivityBarItem['nested']>; side: 'left' | 'right'; wide: boolean }) {
+  const kept = nested.rows.filter((row) => row.keep)
+  const others = nested.rows.filter((row) => !row.keep)
+  const shown = [...kept, ...others.slice(0, Math.max(0, MAX_NESTED_ROWS - kept.length))]
+  const hidden = nested.rows.length - shown.length
+  return (
+    <div className={['relative shrink-0', wide ? 'w-full' : 'w-12'].join(' ')}>
+      <span
+        aria-hidden="true"
+        className={['absolute inset-y-0 w-px opacity-45', wide ? 'left-[23px]' : 'left-1.5'].join(' ')}
+        style={{ background: nested.color }}
+      />
+      {shown.map((row) => (
+        <button
+          key={row.id}
+          type="button"
+          aria-label={row.waiting ? `${row.label}, needs your answer` : row.label}
+          aria-current={row.active || undefined}
+          onClick={row.onClick}
+          onContextMenu={row.onContextMenu}
+          className={[
+            'group relative flex h-[26px] w-full items-center text-[0.6875rem] hover:text-fg',
+            wide ? 'gap-1.5 pl-[34px] pr-2' : 'justify-center',
+            row.active ? 'bg-white/5 text-fg' : row.dimmed ? 'text-fg-subtle' : 'text-fg-muted',
+          ].join(' ')}
+        >
+          <span className="relative flex w-[18px] shrink-0 justify-center">
+            {row.icon}
+            {row.waiting && <span data-waiting className="absolute -right-0.5 -top-0.5 h-1.5 w-1.5 rounded-full bg-accent" />}
+          </span>
+          {wide && <span className="min-w-0 truncate text-left in-data-resizing:text-clip">{row.label}</span>}
+          {/* Also in the wide bar: a nested name rarely fits. */}
+          <span
+            className={[
+              'pointer-events-none absolute z-50 top-1/2 -translate-y-1/2 whitespace-nowrap rounded-sm bg-black/90 px-2 py-1 text-xs text-gray-200 opacity-0 transition-opacity duration-100 delay-150 group-hover:opacity-100',
+              side === 'left' ? 'left-full ml-2' : 'right-full mr-2',
+            ].join(' ')}
+          >
+            {row.label}
+          </span>
+        </button>
+      ))}
+      {hidden > 0 && (
+        <div className={['flex h-5 items-center text-[0.6875rem] text-fg-subtle', wide ? 'pl-[38px]' : 'justify-center'].join(' ')}>+{hidden}</div>
+      )}
+    </div>
+  )
+}
+
 function Divider({ dense }: { dense: boolean }) {
   return <div className={['w-full h-px bg-border shrink-0', dense ? 'my-0.5' : 'my-1'].join(' ')} />
 }
@@ -255,8 +324,8 @@ function ItemGroups({ groups, side, showAccent, dense, wide, onReorder, dragMime
         <React.Fragment key={i}>
           {i > 0 && <Divider dense={dense} />}
           {group.map((item) => (
+            <React.Fragment key={item.id}>
             <ActivityBarButton
-              key={item.id}
               item={item}
               showAccent={showAccent}
               side={side}
@@ -265,6 +334,8 @@ function ItemGroups({ groups, side, showAccent, dense, wide, onReorder, dragMime
               dragProps={dragPropsFor(item)}
               dropMarker={drop && item.dragId && drop.id === item.dragId ? drop.placement : undefined}
             />
+            {item.nested && item.nested.rows.length > 0 && <NestedRows nested={item.nested} side={side} wide={wide} />}
+            </React.Fragment>
           ))}
         </React.Fragment>
       ))}
@@ -424,6 +495,16 @@ export function RockyIcon({ color }: { color?: string } = {}) {
       className="w-[1.375rem] h-[1.375rem] object-contain"
       style={color ? { filter: `hue-rotate(${gifHueRotationDeg(color)}deg)` } : undefined}
     />
+  )
+}
+
+export function CodexIcon() {
+  return (
+    <svg width="1.25rem" height="1.25rem" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <path d="M8 7L3 12L8 17" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"/>
+      <path d="M16 7L21 12L16 17" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"/>
+      <path d="M14 5L10 19" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"/>
+    </svg>
   )
 }
 

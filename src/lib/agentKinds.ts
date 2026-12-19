@@ -17,6 +17,7 @@ export interface AgentOption {
 
 const BUILT_INS: AgentOption[] = [
   { kind: 'claude', label: 'Claude Code' },
+  { kind: 'codex', label: 'Codex' },
   { kind: 'bridge', label: 'Bridge' },
 ]
 
@@ -24,6 +25,9 @@ const BUILT_INS: AgentOption[] = [
 // offered as an agent of its own: the "+" menu's Rocky tab starts Claude as
 // it (and Bridge or llama with Rocky's voice), so it only needs a label.
 const ROCKY_LABEL = 'Rocky Code'
+
+// The same for the Codex CLI, which only gets Rocky's voice.
+const ROCKY_CODEX_LABEL = 'Rocky Codex'
 
 export function isLlamaKind(kind: AssistantKind): boolean {
   return kind.startsWith(LLAMA_PREFIX)
@@ -37,13 +41,28 @@ export function isTerminalKind(kind: AssistantKind): boolean {
   return kind === TERMINAL_KIND
 }
 
-// A Claude CLI PTY session — plain Claude Code or Rocky Code. Everything
-// built on the CLI (Compact, Usage, Cost, sound, restore) keys off this.
+// A Claude CLI PTY session — plain Claude Code or Rocky Code.
 export function isClaudeLike(kind: AssistantKind | undefined): boolean {
   return kind === 'claude' || kind === 'rocky'
 }
 
-// Bridge and llama sessions share BridgeChat/bridgeStore; Claude and
+export function isCodexKind(kind: AssistantKind | undefined): boolean {
+  return kind === 'codex' || kind === 'rocky-codex'
+}
+
+// The CLIs in Rocky mode are kinds of their own; Bridge and llama sessions
+// carry a flag instead (AgentSession.rocky).
+export function isRockyCliKind(kind: AssistantKind | undefined): boolean {
+  return kind === 'rocky' || kind === 'rocky-codex'
+}
+
+// An agent CLI running in the chat panel's PTY (electron/claude.ts): Claude
+// or Codex. Continue, Resume, Compact, Clear and screenshots key off this.
+export function isCliKind(kind: AssistantKind | undefined): boolean {
+  return isClaudeLike(kind) || isCodexKind(kind)
+}
+
+// Bridge and llama sessions share BridgeChat/bridgeStore; CLI and
 // terminal sessions each run a PTY.
 export function isBridgeLike(kind: AssistantKind): boolean {
   return kind === 'bridge' || isLlamaKind(kind)
@@ -57,6 +76,7 @@ export function agentLabel(kind: AssistantKind, llamaModels: LlamaModelConfig[])
   const builtIn = BUILT_INS.find((o) => o.kind === kind)
   if (builtIn) return builtIn.label
   if (kind === 'rocky') return ROCKY_LABEL
+  if (kind === 'rocky-codex') return ROCKY_CODEX_LABEL
   if (isTerminalKind(kind)) return 'Terminal'
   return llamaLabel(llamaModels.find((m) => m.id === llamaModelId(kind)))
 }

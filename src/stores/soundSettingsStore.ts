@@ -4,10 +4,12 @@ import { playSound, soundById, type SoundEvent } from '@/lib/sounds'
 // The done sound's keys are older than this page, hence the two families.
 const ENABLED_KEYS: Record<SoundEvent, string> = {
   done: 'vide:claudeDoneSound:enabled',
+  approval: 'vide:sounds:approval:enabled',
   notification: 'vide:sounds:notification:enabled',
 }
 const SOUND_KEYS: Record<SoundEvent, string> = {
   done: 'vide:claudeDoneSound:soundId',
+  approval: 'vide:sounds:approval:soundId',
   notification: 'vide:sounds:notification:soundId',
 }
 const MUTED_KEY = 'vide:claudeDoneSound:muted'
@@ -47,11 +49,14 @@ interface SoundSettingsStore {
 export const useSoundSettingsStore = create<SoundSettingsStore>((set) => ({
   enabled: {
     done: load(ENABLED_KEYS.done) === 'true',
+    // Was part of the done sound, so until it is set it follows that.
+    approval: (load(ENABLED_KEYS.approval) ?? load(ENABLED_KEYS.done)) === 'true',
     // On unless switched off.
     notification: load(ENABLED_KEYS.notification) !== 'false',
   },
   soundId: {
     done: soundById(load(SOUND_KEYS.done)).id,
+    approval: soundById(load(SOUND_KEYS.approval) ?? load(SOUND_KEYS.done)).id,
     notification: soundById(load(SOUND_KEYS.notification)).id,
   },
   muted: load(MUTED_KEY) === 'true',
@@ -86,13 +91,15 @@ export function testSound(event: SoundEvent): void {
 
 let last: { event: SoundEvent; at: number } | null = null
 
+const RANK: Record<SoundEvent, number> = { notification: 0, done: 1, approval: 2 }
+
 // Something happened. Several things at once make one sound, not a pile of
-// them; Claude being done counts for more than a notification.
+// them, unless a later one ranks higher.
 export function soundFor(event: SoundEvent): void {
   const { enabled, muted, soundId, volume } = useSoundSettingsStore.getState()
   if (!enabled[event] || muted) return
   const now = Date.now()
-  if (last && now - last.at < QUIET_MS && !(event === 'done' && last.event === 'notification')) return
+  if (last && now - last.at < QUIET_MS && RANK[event] <= RANK[last.event]) return
   last = { event, at: now }
   void playSound(soundId[event], event, volume)
 }

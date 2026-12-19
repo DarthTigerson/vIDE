@@ -1,9 +1,13 @@
 import { BrowserWindow, ipcMain } from 'electron'
 import * as pty from 'node-pty'
 import { existsSync, mkdirSync, readFileSync } from 'fs'
+import { writeFile } from 'fs/promises'
 import { join } from 'path'
 import { getMobileBroadcaster } from './mobile'
-import { ROCKY_FLAGS, ROCKY_SETTINGS, rockySpawnEnv } from './rocky'
+import { ROCKY_CODEX_FLAGS, ROCKY_FLAGS, ROCKY_SETTINGS, rockyCodexSpawnEnv, rockySpawnEnv } from './rocky'
+import { CODEX_NOTIFY_FLAGS, codexSessionFor, createNotificationScanner } from './codexSession'
+import { videAgentPrompt, type VideAgents } from './videAgent'
+import { SubagentTracker } from './subagents'
 import { isMultiRepoProject, MULTI_REPO_PATHS_PROMPT } from './multiRepoPaths'
 
 type SessionMode = 'attach' | 'new' | 'continue' | 'resume'
@@ -12,6 +16,17 @@ const COMMANDS: Record<Exclude<SessionMode, 'attach'>, string> = {
   new: 'claude',
   continue: 'claude --continue',
   resume: 'claude --resume',
+}
+
+// Codex by default hands its work to a background server that outlives the
+// terminal: it would keep using memory after vIDE quits, and not have the PATH
+// that keeps links inside vIDE. Versions before that server lack the flag.
+const CODEX_FLAGS = `$(codex --help 2>/dev/null | grep -qe --no-daemon && echo --no-daemon) ${CODEX_NOTIFY_FLAGS}`
+
+const CODEX_COMMANDS: typeof COMMANDS = {
+  new: `codex ${CODEX_FLAGS}`,
+  continue: `codex resume --last ${CODEX_FLAGS}`,
+  resume: `codex resume ${CODEX_FLAGS}`,
 }
 
 const INSTALL_MESSAGE = "Install it with: npm install -g @anthropic-ai/claude-code"
@@ -44,26 +59,45 @@ const BROWSER_GUARD_HOOK = {
   }],
 }
 
+// What Claude itself says is happening: subagents starting and finishing (their
+// rows in the agent bar, subagents.ts), turns ending, and permission prompts
+// (the done sound, handleHookEvent). The response is discarded: a hook's
+// stdout would be read as an instruction.
+const EVENT_HOOK = {
+  hooks: [{
+    type: 'command',
+    command:
+      'curl -sf -o /dev/null --max-time 2 --unix-socket "$VIDE_BROWSER_SHIM_SOCK" -H "X-Vide-Window-Id: $VIDE_WINDOW_ID" ' +
+      '-H "X-Vide-Instance-Id: $VIDE_INSTANCE_ID" --data-binary @- http://vide-browser-shim/claude-event || true',
+  }],
+}
+const EVENT_HOOKS = {
+  SubagentStart: [EVENT_HOOK],
+  SubagentStop: [EVENT_HOOK],
+  Stop: [EVENT_HOOK],
+  StopFailure: [EVENT_HOOK],
+  Notification: [{ matcher: 'permission_prompt', ...EVENT_HOOK }],
+}
+
 // Instance ids become filenames and session ids go into the shell command,
 // so both must be plain ids (UUIDs in practice).
 const SAFE_ID = /^[A-Za-z0-9-]+$/
 
-// `claude --resume <id>` for the conversation this instance last had, or
-// plain `claude` if none was recorded or its transcript is gone (e.g. a
+// Resumes the conversation this instance last had, or starts a new one if none was recorded or its transcript is gone (e.g. a
 // /clear that never got a message, or transcript saving turned off).
-function restoreCommand(sessionFile: string): string {
+function restoreCommand(sessionFile: string, codex: boolean): string {
   try {
     const { session_id, transcript_path } = JSON.parse(readFileSync(sessionFile, 'utf8'))
     if (
       typeof session_id === 'string' && SAFE_ID.test(session_id) &&
       typeof transcript_path === 'string' && existsSync(transcript_path)
     ) {
-      return `claude --resume ${session_id}`
+      return codex ? `codex resume ${session_id} ${CODEX_FLAGS}` : `claude --resume ${session_id}`
     }
   } catch {
     // missing or unreadable record — fall through to a fresh session
   }
-  return COMMANDS.new
+  return (codex ? CODEX_COMMANDS : COMMANDS).new
 }
 
 function hasValidSize(cols: number, rows: number): boolean {
@@ -85,22 +119,24 @@ export const IDLE_TIMEOUT_MS = 1500
 
 interface InstanceState {
   proc?: pty.IPty
+  kind?: string
+  // Codex is on in Settings, so this Claude session may start it.
+  codexAgents?: boolean
   cwd?: string
   lastInputAt: number
   busy: boolean
   busyTimer?: NodeJS.Timeout
-  // Non-echo output chunks seen since this instance went busy — reset each
-  // time a fresh episode starts. A single incidental redraw (a resize
-  // repaint, say) is ~1 chunk; real generation streams many. Reported
-  // alongside the busy=false event so consumers (the completion-sound
-  // wiring in App.tsx) can tell genuine turns from output blips without
-  // relying on timing, which can't reliably distinguish the two (VIDE-59).
-  busyChunkCount: number
+  // Claude reported its turn over; the done sound follows once its output
+  // settles (see handleHookEvent).
+  turnEnded: boolean
   // Last size the renderer asked for. claude:spawn awaits a multi-repo check
   // before creating the PTY, and the renderer's first fit + resize lands
   // during that wait with no process to apply it to; the PTY is spawned at
   // this size instead of 80x24 so the CLI never draws for the wrong width.
   size?: { cols: number; rows: number }
+  subagents?: SubagentTracker
+  sendDone?: () => void
+  sendApproval?: () => void
 }
 
 interface WindowState {
@@ -109,14 +145,16 @@ interface WindowState {
 
 interface BrowserBridgeLike {
   getSpawnEnv(windowId: number): Record<string, string>
+  registerRoute?(url: string, handler: (windowId: number, body: string, instanceId?: string) => Promise<unknown>): void
 }
 
 function newInstanceState(): InstanceState {
-  return { lastInputAt: 0, busy: false, busyChunkCount: 0 }
+  return { lastInputAt: 0, busy: false, turnEnded: false }
 }
 
 export class ClaudeManager {
   private byWindow = new Map<number, WindowState>()
+  private agents?: VideAgents
 
   // sessionDir enables session restore (see SESSION_HOOK_SETTINGS); without
   // it every spawn behaves exactly as before.
@@ -125,11 +163,17 @@ export class ClaudeManager {
   }
 
   registerHandlers(): void {
-    ipcMain.handle('claude:spawn', async (event, cwd: string, instanceId: string, mode: SessionMode = 'attach', kind?: string) => {
+    this.browserBridge?.registerRoute?.('/claude-event', async (windowId, body, instanceId) => {
+      const inst = instanceId ? this.byWindow.get(windowId)?.instances.get(instanceId) : undefined
+      if (inst && instanceId) this.handleHookEvent(inst, instanceId, body)
+      return {}
+    })
+
+    ipcMain.handle('claude:spawn', async (event, cwd: string, instanceId: string, mode: SessionMode = 'attach', kind?: string, codexAgents = false) => {
       const win = BrowserWindow.fromWebContents(event.sender)
       if (!win) return
       const multiRepo = await isMultiRepoProject(cwd)
-      if (!win.isDestroyed()) this.spawn(win, cwd, instanceId, mode, kind, multiRepo)
+      if (!win.isDestroyed()) this.spawn(win, cwd, instanceId, mode, kind, multiRepo, codexAgents)
     })
 
     ipcMain.on('claude:write', (event, instanceId: string, data: string) => {
@@ -150,28 +194,42 @@ export class ClaudeManager {
 
   // `kind` is the renderer's AssistantKind; 'rocky' (Rocky Code, VIDE-108)
   // is the same CLI plus ROCKY_FLAGS, on every mode including restore.
-  // multiRepo adds MULTI_REPO_PATHS_PROMPT, on every mode too: the CLI
-  // re-renders its system prompt from the current flags.
-  spawn(win: BrowserWindow, cwd: string, instanceId: string, mode: SessionMode = 'attach', kind?: string, multiRepo = false): void {
+  // multiRepo adds MULTI_REPO_PATHS_PROMPT, and Claude gets videAgentPrompt, on
+  // every mode too: the CLI re-renders its system prompt from the current
+  // flags. 'codex' is OpenAI's
+  // CLI: same PTY handling, but none of Claude's flags or hooks;
+  // 'rocky-codex' adds Rocky's voice to it.
+  spawn(win: BrowserWindow, cwd: string, instanceId: string, mode: SessionMode = 'attach', kind?: string, multiRepo = false, codexAgents = false): void {
     const rocky = kind === 'rocky'
+    const rockyCodex = kind === 'rocky-codex'
+    const codex = kind === 'codex' || rockyCodex
     const state = this.stateFor(win.id)
     const inst = state.instances.get(instanceId) ?? newInstanceState()
     state.instances.set(instanceId, inst)
     const selectedMode = mode === 'continue' || mode === 'new' || mode === 'resume' ? mode : 'attach'
 
     const attachingToSameCwd = inst.proc && inst.cwd === cwd
-    if (selectedMode === 'attach' && attachingToSameCwd) return
+    if (selectedMode === 'attach' && attachingToSameCwd) {
+      // The renderer may have reloaded and lost its copy.
+      if (inst.subagents?.list().length) this.send(win, 'claude:subagents', instanceId, inst.subagents.list())
+      return
+    }
 
     inst.proc?.kill()
     inst.proc = undefined
     inst.cwd = undefined
+    inst.subagents?.clear()
+    inst.subagents = new SubagentTracker((agents) => this.send(win, 'claude:subagents', instanceId, agents))
+    inst.turnEnded = false
+    inst.kind = kind
+    inst.codexAgents = codexAgents
+    inst.sendDone = () => this.send(win, 'claude:done', instanceId)
+    inst.sendApproval = () => this.send(win, 'claude:approval', instanceId)
 
     try {
       const shell = process.env.SHELL ?? '/bin/zsh'
       // Lets a login flow's `open`/`xdg-open` call route into vIDE's own
       // Browser panel (VIDE-7) instead of escaping to the OS browser.
-      // Every instance managed here is a Claude instance, so this applies
-      // unconditionally now.
       const shimEnv = this.browserBridge?.getSpawnEnv(win.id)
       // `-lic` makes this a login shell, which re-derives PATH from scratch
       // via macOS's path_helper — clobbering anything we set in `env`
@@ -182,15 +240,24 @@ export class ClaudeManager {
         this.sessionDir && SAFE_ID.test(instanceId) ? join(this.sessionDir, `${instanceId}.json`) : undefined
       // A plain attach with no live process is a restore (app relaunch or
       // switching back to this project) — pick up where the instance left off.
-      let baseCommand =
-        selectedMode === 'attach' && sessionFile ? restoreCommand(sessionFile) : COMMANDS[selectedMode === 'attach' ? 'new' : selectedMode]
+      let baseCommand = selectedMode === 'attach' && sessionFile
+        ? restoreCommand(sessionFile, codex)
+        : (codex ? CODEX_COMMANDS : COMMANDS)[selectedMode === 'attach' ? 'new' : selectedMode]
       // One --settings for everything; it is single-quoted in the shell
       // command, so nothing in it may contain an apostrophe.
-      const hooks = { ...(sessionFile ? SESSION_HOOK_SETTINGS.hooks : {}), ...(shimEnv ? BROWSER_GUARD_HOOK : {}) }
+      const hooks = { ...(sessionFile ? SESSION_HOOK_SETTINGS.hooks : {}), ...(shimEnv ? { ...BROWSER_GUARD_HOOK, ...EVENT_HOOKS } : {}) }
       const settings = { ...(Object.keys(hooks).length > 0 ? { hooks } : {}), ...(rocky ? ROCKY_SETTINGS : {}) }
-      if (Object.keys(settings).length > 0) baseCommand += ` --settings '${JSON.stringify(settings)}'`
+      // A Codex sub-agent's first start comes with its task.
+      const task = codex && selectedMode === 'attach' ? this.agents?.takeTask(instanceId) : undefined
+      const prompts = [
+        ...(multiRepo ? [MULTI_REPO_PATHS_PROMPT] : []),
+        ...(shimEnv && this.agents && !codex ? [videAgentPrompt(codexAgents)] : []),
+      ].join('\n\n')
+      if (!codex && Object.keys(settings).length > 0) baseCommand += ` --settings '${JSON.stringify(settings)}'`
       if (rocky) baseCommand += ` ${ROCKY_FLAGS}`
-      else if (multiRepo) baseCommand += ' --append-system-prompt "$VIDE_PATHS_PROMPT"'
+      else if (rockyCodex) baseCommand += ` ${ROCKY_CODEX_FLAGS}`
+      else if (prompts && !codex) baseCommand += ' --append-system-prompt "$VIDE_SYSTEM_PROMPT"'
+      if (task) baseCommand += ' -- "$VIDE_CODEX_TASK"'
       const command = shimEnv ? `export PATH="${shimEnv.VIDE_BROWSER_SHIM_BIN}:$PATH"; ${baseCommand}` : baseCommand
       const proc = pty.spawn(shell, ['-lic', command], {
         name: 'xterm-color',
@@ -200,44 +267,96 @@ export class ClaudeManager {
         env: {
           ...(process.env as Record<string, string>),
           ...shimEnv,
+          ...(shimEnv ? { VIDE_INSTANCE_ID: instanceId } : {}),
           ...(sessionFile ? { VIDE_CLAUDE_SESSION_FILE: sessionFile } : {}),
-          ...(rocky ? rockySpawnEnv(multiRepo ? MULTI_REPO_PATHS_PROMPT : undefined) : {}),
-          ...(!rocky && multiRepo ? { VIDE_PATHS_PROMPT: MULTI_REPO_PATHS_PROMPT } : {}),
+          ...(rocky ? rockySpawnEnv(prompts || undefined) : {}),
+          ...(rockyCodex ? rockyCodexSpawnEnv(prompts || undefined) : {}),
+          ...(!rocky && !codex && prompts ? { VIDE_SYSTEM_PROMPT: prompts } : {}),
+          ...(task ? { VIDE_CODEX_TASK: task, VIDE_SUB_AGENT: '1' } : {}),
         },
       })
       inst.proc = proc
       inst.cwd = cwd
+      const notified = codex ? createNotificationScanner() : undefined
       proc.onData((data) => {
+        const event = notified?.(data)
+        if (codex) this.agents?.handleOutput(instanceId, data)
+        if (event === 'approval') {
+          this.agents?.handleApproval(instanceId)
+          inst.sendApproval?.()
+        } else if (event === 'done') {
+          // Its report goes to Claude, whose own turn then ends with a sound.
+          if (!this.agents?.isAwaited(instanceId)) inst.sendDone?.()
+          void this.agents?.handleQuiet(instanceId, proc.pid, true)
+        }
         if (!win.isDestroyed()) win.webContents.send('claude:data', instanceId, data)
         getMobileBroadcaster().emit('claude:data', instanceId, data)
 
         const now = Date.now()
         const sinceInput = now - inst.lastInputAt
-        if (sinceInput <= ECHO_WINDOW_MS) return // likely an echo of our own input, not real activity
-
-        if (!inst.busy) inst.busyChunkCount = 0
-        inst.busyChunkCount += 1
+        // Likely an echo of our own input, so it can't start a busy episode.
+        // It does extend one: typing a follow-up while Claude works hides the
+        // real output, and must not make it look finished.
+        if (sinceInput <= ECHO_WINDOW_MS && !inst.busy) return
 
         this.setBusy(win, inst, instanceId, true)
         clearTimeout(inst.busyTimer)
         inst.busyTimer = setTimeout(() => {
           this.setBusy(win, inst, instanceId, false)
+          if (codex && sessionFile) void this.recordCodexSession(proc.pid, sessionFile)
+          if (codex) void this.agents?.handleQuiet(instanceId, proc.pid)
         }, IDLE_TIMEOUT_MS)
       })
       proc.onExit(() => {
         if (inst.proc === proc) {
           inst.proc = undefined
           inst.cwd = undefined
+          inst.subagents?.clear()
+          this.agents?.handleExit(instanceId)
         }
         clearTimeout(inst.busyTimer)
         inst.busyTimer = undefined
+        inst.turnEnded = false // quitting isn't finishing
         this.setBusy(win, inst, instanceId, false)
       })
     } catch {
-      const errorMessage = `\r\nError: 'claude' not found in PATH.\r\n${INSTALL_MESSAGE}\r\n`
+      const errorMessage = codex
+        ? `\r\nError: 'codex' not found in PATH.\r\nInstall it with: npm install -g @openai/codex\r\n`
+        : `\r\nError: 'claude' not found in PATH.\r\n${INSTALL_MESSAGE}\r\n`
       if (!win.isDestroyed()) win.webContents.send('claude:data', instanceId, errorMessage)
       getMobileBroadcaster().emit('claude:data', instanceId, errorMessage)
     }
+  }
+
+  // Codex's counterpart of Claude's SessionStart hook: same file, same shape.
+  // Checked each time the session goes quiet, as /clear and /resume move it to
+  // another conversation.
+  private async recordCodexSession(pid: number, sessionFile: string): Promise<void> {
+    try {
+      const record = await codexSessionFor(pid)
+      if (record) await writeFile(sessionFile, JSON.stringify(record))
+    } catch (err) {
+      console.error('[codex] could not record the session to restore:', err)
+    }
+  }
+
+  // Set once at startup: the two need each other.
+  setAgents(agents: VideAgents): void {
+    this.agents = agents
+  }
+
+  // Whether this session may start vIDE sub-agents: a running Claude.
+  agentParent(windowId: number, instanceId: string): { codex: boolean; rocky: boolean } | null {
+    const inst = this.byWindow.get(windowId)?.instances.get(instanceId)
+    return inst?.proc && (inst.kind === undefined || inst.kind === 'claude' || inst.kind === 'rocky') ? { codex: inst.codexAgents ?? false, rocky: inst.kind === 'rocky' } : null
+  }
+
+  isBusy(windowId: number, instanceId: string): boolean {
+    return this.byWindow.get(windowId)?.instances.get(instanceId)?.busy ?? false
+  }
+
+  askUser(win: BrowserWindow, instanceId: string): void {
+    this.send(win, 'claude:approval', instanceId)
   }
 
   write(win: BrowserWindow, instanceId: string, data: string): void {
@@ -262,14 +381,55 @@ export class ClaudeManager {
     if (!inst) return
     clearTimeout(inst.busyTimer)
     inst.proc?.kill()
+    inst.subagents?.clear()
     state.instances.delete(instanceId)
+  }
+
+  // Busy is only a guess from output timing (a launch banner or a resize
+  // repaint looks the same as a reply), fine for the icon but not for a sound.
+  // The sound needs Claude's own Stop event (Codex: createNotificationScanner).
+  private handleHookEvent(inst: InstanceState, instanceId: string, body: string): void {
+    inst.subagents?.handleEvent(body)
+    let event: { hook_event_name?: string; background_tasks?: { type?: string; status?: string }[] } | null
+    try {
+      event = JSON.parse(body)
+    } catch {
+      return
+    }
+    switch (event?.hook_event_name) {
+      case 'Notification': // a permission prompt (see the matcher)
+        inst.sendApproval?.()
+        return
+      case 'Stop':
+      case 'StopFailure': {
+        // With subagents still out, Claude carries on when they report back.
+        const tasks = Array.isArray(event.background_tasks) ? event.background_tasks : []
+        inst.turnEnded = !tasks.some((task) => task?.type === 'subagent' && task.status === 'running')
+        if (this.agents?.hasAwaited(instanceId)) inst.turnEnded = false
+        // Otherwise wait for the output to settle: another Stop hook may send
+        // Claude back to work, or a queued prompt may start right away.
+        if (!inst.busy) this.settleTurn(inst)
+      }
+    }
+  }
+
+  private settleTurn(inst: InstanceState): void {
+    if (!inst.turnEnded) return
+    inst.turnEnded = false
+    inst.sendDone?.()
   }
 
   private setBusy(win: BrowserWindow, inst: InstanceState, instanceId: string, busy: boolean): void {
     if (inst.busy === busy) return
     inst.busy = busy
-    if (!win.isDestroyed()) win.webContents.send('claude:busy', instanceId, busy, inst.busyChunkCount)
-    getMobileBroadcaster().emit('claude:busy', instanceId, busy, inst.busyChunkCount)
+    if (busy) this.agents?.handleBusy(instanceId)
+    this.send(win, 'claude:busy', instanceId, busy)
+    if (!busy) this.settleTurn(inst)
+  }
+
+  private send(win: BrowserWindow, channel: string, instanceId: string, ...args: unknown[]): void {
+    if (!win.isDestroyed()) win.webContents.send(channel, instanceId, ...args)
+    getMobileBroadcaster().emit(channel, instanceId, ...args)
   }
 
   // Every live Claude PTY, for the RAM panel's per-session rows
@@ -295,6 +455,7 @@ export class ClaudeManager {
     if (!state) return
     for (const inst of state.instances.values()) {
       clearTimeout(inst.busyTimer)
+      inst.subagents?.clear(true)
       inst.proc?.kill()
     }
     this.byWindow.delete(winId)

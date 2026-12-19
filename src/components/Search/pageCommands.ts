@@ -15,6 +15,7 @@ import {
   GIT_SETTINGS_TAB_PATH,
   BROWSER_SETTINGS_TAB_PATH,
   CLAUDE_SETTINGS_TAB_PATH,
+  CODEX_SETTINGS_TAB_PATH,
   BRIDGE_SETTINGS_TAB_PATH,
   GRAPHIFY_SETTINGS_TAB_PATH,
   MOBILE_SETTINGS_TAB_PATH,
@@ -47,7 +48,7 @@ export interface SettingsPage {
 // pageCommands.test.ts fails if a page is added there and not here.
 export const SETTINGS_PAGES: SettingsPage[] = [
   { id: 'settings-display', label: 'Settings: Display', path: DISPLAY_TAB_PATH, description: 'Theme, panel style', keywords: ['theme', 'appearance', 'colour', 'color'] },
-  { id: 'settings-sounds', label: 'Settings: Sounds', path: SOUNDS_SETTINGS_TAB_PATH, description: 'Notifications, Claude finishes, volume', keywords: ['sound', 'audio', 'volume', 'mute', 'done', 'notification', 'chime'] },
+  { id: 'settings-sounds', label: 'Settings: Sounds', path: SOUNDS_SETTINGS_TAB_PATH, description: 'Notifications, agent finishes or needs approval, volume', keywords: ['sound', 'audio', 'volume', 'mute', 'done', 'approval', 'permission', 'notification', 'chime'] },
   { id: 'settings-file-tree', label: 'Settings: Site Tree', path: FILE_TREE_SETTINGS_TAB_PATH, description: 'Git status letters and colours', keywords: ['file tree', 'explorer', 'git', 'status', 'badge', 'decorations'] },
   { id: 'settings-about', label: 'Settings: About', path: ABOUT_SETTINGS_TAB_PATH, description: 'Version, updates, release notes', keywords: ['version', 'update', 'check', 'changelog', 'release', 'notes'] },
   { id: 'settings-editor', label: 'Settings: Editor', path: EDITOR_SETTINGS_TAB_PATH, description: 'Font size, auto-save, autocomplete', keywords: ['font', 'autosave', 'editor', 'autocomplete'] },
@@ -55,6 +56,7 @@ export const SETTINGS_PAGES: SettingsPage[] = [
   { id: 'settings-general', label: 'Settings: General', path: GENERAL_SETTINGS_TAB_PATH, keywords: [] },
   { id: 'settings-browser', label: 'Settings: Browser', path: BROWSER_SETTINGS_TAB_PATH, keywords: ['web', 'url', 'search', 'web search'] },
   { id: 'settings-claude', label: 'Settings: Claude', path: CLAUDE_SETTINGS_TAB_PATH, keywords: ['assistant', 'cli'] },
+  { id: 'settings-codex', label: 'Settings: Codex', path: CODEX_SETTINGS_TAB_PATH, keywords: ['assistant', 'cli', 'openai', 'gpt'] },
   { id: 'settings-bridge', label: 'Settings: Bridge', path: BRIDGE_SETTINGS_TAB_PATH, keywords: ['local', 'llm', 'openai'] },
   { id: 'settings-graphify', label: 'Settings: Graphify', path: GRAPHIFY_SETTINGS_TAB_PATH, keywords: ['knowledge', 'graph'] },
   { id: 'settings-mobile', label: 'Settings: Mobile', path: MOBILE_SETTINGS_TAB_PATH, keywords: ['phone', 'qr', 'pair'] },

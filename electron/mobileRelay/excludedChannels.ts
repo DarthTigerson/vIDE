@@ -53,6 +53,9 @@ export const EXCLUDED_CHANNELS = new Set<string>([
   'scripts:list', 'scripts:create', 'scripts:update', 'scripts:delete',
   'scripts:tags', 'scripts:tagAdd', 'scripts:tagRemove', 'scripts:changed', 'scripts:run-request',
 
+  // Sub-agents Claude starts as rows in this desktop window's agent bar
+  'vide-agent:open', 'vide-agent:close',
+
   // vIDE Sync — backs up this desktop's settings to a private git repo; the repo lives on this machine
   'configRepo:getSettings', 'configRepo:setSettings', 'configRepo:connect', 'configRepo:pull',
   'configRepo:push', 'configRepo:checkRemote',

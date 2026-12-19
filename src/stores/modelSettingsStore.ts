@@ -2,8 +2,8 @@ import { create } from 'zustand'
 import type { AssistantKind } from '@/types/api'
 
 const STORAGE_KEY = 'vide:enabledModels'
-const ALL_MODELS: AssistantKind[] = ['claude', 'bridge']
-const DEFAULT_ENABLED: Record<AssistantKind, boolean> = { claude: true, bridge: false }
+const ALL_MODELS: AssistantKind[] = ['claude', 'codex', 'bridge']
+const DEFAULT_ENABLED: Record<AssistantKind, boolean> = { claude: true, codex: false, bridge: false }
 
 function loadEnabled(): Record<AssistantKind, boolean> {
   try {
@@ -11,8 +11,7 @@ function loadEnabled(): Record<AssistantKind, boolean> {
     if (!raw) return { ...DEFAULT_ENABLED }
     const parsed = JSON.parse(raw)
     // Only accept keys that are still valid AssistantKinds — drop stale
-    // entries (e.g. a leftover "codex" key from before that assistant was
-    // removed) rather than spreading the raw JSON verbatim.
+    // entries (one for an assistant that was removed) rather than spreading the raw JSON verbatim.
     const merged = { ...DEFAULT_ENABLED }
     for (const model of ALL_MODELS) {
       if (typeof parsed[model] === 'boolean') merged[model] = parsed[model]
@@ -49,3 +48,6 @@ export const useModelSettingsStore = create<ModelSettingsStore>((set, get) => ({
     set({ enabled: next })
   },
 }))
+
+// Codex being on also lets Claude start it as a sub-agent.
+export const codexAgentsEnabled = () => useModelSettingsStore.getState().enabled.codex ?? false

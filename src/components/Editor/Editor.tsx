@@ -84,6 +84,7 @@ import {
   ABOUT_SETTINGS_TAB_PATH,
   BROWSER_SETTINGS_TAB_PATH,
   CLAUDE_SETTINGS_TAB_PATH,
+  CODEX_SETTINGS_TAB_PATH,
   BRIDGE_SETTINGS_TAB_PATH,
   GRAPHIFY_SETTINGS_TAB_PATH,
   MOBILE_SETTINGS_TAB_PATH,
@@ -104,6 +105,7 @@ import { FileTreeSettingsPage } from '@/components/Settings/FileTreeSettingsPage
 import { AboutSettingsPage } from '@/components/Settings/AboutSettingsPage'
 import { BrowserSettingsPage } from '@/components/Settings/BrowserSettingsPage'
 import { ClaudeSettingsPage } from '@/components/Settings/ClaudeSettingsPage'
+import { CodexSettingsPage } from '@/components/Settings/CodexSettingsPage'
 import { BridgeSettingsPage } from '@/components/Settings/BridgeSettingsPage'
 import { GraphifySettingsPage } from '@/components/Settings/GraphifySettingsPage'
 import { MobileSettingsPage } from '@/components/Settings/MobileSettingsPage'
@@ -729,6 +731,8 @@ function EditorPane({ paneId }: { paneId: string }) {
             <BrowserSettingsPage />
           ) : activeTab.path === CLAUDE_SETTINGS_TAB_PATH ? (
             <ClaudeSettingsPage />
+          ) : activeTab.path === CODEX_SETTINGS_TAB_PATH ? (
+            <CodexSettingsPage />
           ) : activeTab.path === BRIDGE_SETTINGS_TAB_PATH ? (
             <BridgeSettingsPage />
           ) : activeTab.path === GRAPHIFY_SETTINGS_TAB_PATH ? (

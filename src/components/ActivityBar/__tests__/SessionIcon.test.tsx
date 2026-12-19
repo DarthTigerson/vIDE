@@ -5,6 +5,7 @@ import { useBridgeStore } from '@/stores/bridgeStore'
 import { useClaudeStore } from '@/stores/claudeStore'
 import { ROCKY_WORKING_GIFS } from '@/assets/rockyGifs'
 import { CLAUDE_WORKING_GIFS } from '@/assets/claudeGifs'
+import { CODEX_WORKING_GIFS } from '@/assets/codexGifs'
 
 beforeEach(() => {
   ;(window as any).api = { ...(window as any).api, bridgeSend: () => {}, onBridgeEvent: () => () => {} }
@@ -44,5 +45,17 @@ describe('SessionIcon', () => {
     const src = container.querySelector('img')?.getAttribute('src')
     expect(ROCKY_WORKING_GIFS).toContain(src)
     expect(CLAUDE_WORKING_GIFS).not.toContain(src)
+  })
+
+  it('swaps a busy Codex session from its static icon to one of its own working gifs', () => {
+    const { container } = render(<SessionIcon session={{ id: 'c1', kind: 'codex', hue: '#D97757' }} />)
+    expect(container.querySelector('img')).toBeNull()
+    expect(container.querySelector('svg')).not.toBeNull()
+    act(() => useClaudeStore.setState({ busyByInstance: { c1: true } }))
+    const img = container.querySelector('img')
+    expect(CODEX_WORKING_GIFS).toContain(img?.getAttribute('src'))
+    expect(img?.getAttribute('alt')).toBe('Codex is working')
+    act(() => useClaudeStore.setState({ busyByInstance: {} }))
+    expect(container.querySelector('img')).toBeNull()
   })
 })

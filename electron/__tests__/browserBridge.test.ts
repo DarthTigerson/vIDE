@@ -191,6 +191,15 @@ describe('BrowserBridge — open-url shim (VIDE-7)', () => {
       expect(await runOpen(...args)).toEqual({ code: 0, url })
     })
 
+    it('opens nothing for a sub-agent, and tells it to pass the address on', async () => {
+      vi.stubEnv('VIDE_SUB_AGENT', '1')
+      try {
+        expect(await runOpen('http://localhost:8765/')).toEqual({ code: 1, url: undefined })
+      } finally {
+        vi.unstubAllEnvs()
+      }
+    })
+
     it('sends a local .html file as a file address', async () => {
       writeFileSync(join(userDataDir, 'my page.html'), '<p>hi</p>')
       const { url } = await runOpen('my page.html')
@@ -344,10 +353,20 @@ describe('BrowserBridge.registerRoute', () => {
     const ok = await post(bridge.socketPath, '/run-script', { 'X-Vide-Window-Id': '4' }, 'id=abc')
     expect(ok.status).toBe(200)
     expect(JSON.parse(ok.body)).toEqual({ text: 'ran in 4' })
-    expect(handler).toHaveBeenCalledWith(4, 'id=abc')
+    expect(handler).toHaveBeenCalledWith(4, 'id=abc', undefined, expect.any(AbortSignal))
+    await post(bridge.socketPath, '/run-script', { 'X-Vide-Window-Id': '4', 'X-Vide-Instance-Id': 'inst-1' }, 'id=abc')
+    expect(handler).toHaveBeenLastCalledWith(4, 'id=abc', 'inst-1', expect.any(AbortSignal))
 
     const bad = await post(bridge.socketPath, '/run-script', { 'X-Vide-Window-Id': '4' }, 'id=bad')
     expect(bad.status).toBe(400)
     expect(JSON.parse(bad.body).error).toBe('Script "bad" not found')
+  })
+
+  it('sends a string answer as plain text', async () => {
+    bridge = new BrowserBridge(userDataDir, fakeBrowserViews() as any)
+    bridge.registerRoute('/vide-agent', async () => '-\nhi')
+    bridge.start()
+    await new Promise((r) => setTimeout(r, 20))
+    expect((await post(bridge.socketPath, '/vide-agent', { 'X-Vide-Window-Id': '4' }, '')).body).toBe('-\nhi')
   })
 })

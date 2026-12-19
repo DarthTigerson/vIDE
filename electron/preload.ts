@@ -119,8 +119,8 @@ contextBridge.exposeInMainWorld('api', {
     return () => ipcRenderer.removeListener('term:exit', handler)
   },
 
-  claudeSpawn: (cwd: string, instanceId: string, mode?: 'new' | 'continue' | 'resume', kind?: string) =>
-    ipcRenderer.invoke('claude:spawn', cwd, instanceId, mode, kind),
+  claudeSpawn: (cwd: string, instanceId: string, mode?: 'new' | 'continue' | 'resume', kind?: string, codexAgents?: boolean) =>
+    ipcRenderer.invoke('claude:spawn', cwd, instanceId, mode, kind, codexAgents),
   claudeWrite: (instanceId: string, data: string) =>
     ipcRenderer.send('claude:write', instanceId, data),
   claudeResize: (instanceId: string, cols: number, rows: number) =>
@@ -132,10 +132,25 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.on('claude:data', handler)
     return () => ipcRenderer.removeListener('claude:data', handler)
   },
-  onClaudeBusy: (cb: (instanceId: string, busy: boolean, chunkCount: number) => void) => {
-    const handler = (_: Electron.IpcRendererEvent, instanceId: string, busy: boolean, chunkCount: number) => cb(instanceId, busy, chunkCount)
+  onClaudeSubagents: (cb: (instanceId: string, agents: unknown[]) => void) => {
+    const handler = (_: unknown, instanceId: string, agents: unknown[]) => cb(instanceId, agents)
+    ipcRenderer.on('claude:subagents', handler)
+    return () => ipcRenderer.removeListener('claude:subagents', handler)
+  },
+  onClaudeBusy: (cb: (instanceId: string, busy: boolean) => void) => {
+    const handler = (_: unknown, instanceId: string, busy: boolean) => cb(instanceId, busy)
     ipcRenderer.on('claude:busy', handler)
     return () => ipcRenderer.removeListener('claude:busy', handler)
+  },
+  onClaudeDone: (cb: (instanceId: string) => void) => {
+    const handler = (_: unknown, instanceId: string) => cb(instanceId)
+    ipcRenderer.on('claude:done', handler)
+    return () => ipcRenderer.removeListener('claude:done', handler)
+  },
+  onClaudeApproval: (cb: (instanceId: string) => void) => {
+    const handler = (_: unknown, instanceId: string) => cb(instanceId)
+    ipcRenderer.on('claude:approval', handler)
+    return () => ipcRenderer.removeListener('claude:approval', handler)
   },
   onBrowserOpenExternalUrl: (cb: (url: string) => void) => {
     const handler = (_: Electron.IpcRendererEvent, url: string) => cb(url)
@@ -465,6 +480,16 @@ contextBridge.exposeInMainWorld('api', {
     const handler = (_e: unknown, req: { terminalId: string; scriptId: string; command: string }) => cb(req)
     ipcRenderer.on('scripts:run-request', handler)
     return () => ipcRenderer.removeListener('scripts:run-request', handler)
+  },
+  onVideAgentOpen: (cb: (request: unknown) => void) => {
+    const handler = (_e: unknown, request: unknown) => cb(request)
+    ipcRenderer.on('vide-agent:open', handler)
+    return () => ipcRenderer.removeListener('vide-agent:open', handler)
+  },
+  onVideAgentClose: (cb: (id: string) => void) => {
+    const handler = (_e: unknown, id: string) => cb(id)
+    ipcRenderer.on('vide-agent:close', handler)
+    return () => ipcRenderer.removeListener('vide-agent:close', handler)
   },
   onScriptsChanged: (cb: () => void) => {
     const handler = () => cb()

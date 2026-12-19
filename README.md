@@ -40,6 +40,12 @@ memory indicator built into the status bar is there to keep that honest.
 - **Claude panel** — run Claude Code as a first-class terminal agent, with
   support for multiple concurrent sessions that resume their conversations
   after a relaunch
+- **Codex panel** — run OpenAI's Codex CLI the same way, beside Claude. Off
+  by default; turn it on in Settings → Codex. The "+" menu's Rocky tab starts
+  it as Rocky Codex, with Rocky's voice
+- **Sub-agents you can open** — Claude can hand a task to Codex, or run a
+  command in a terminal, as a row nested under its own session. Click the row
+  to watch or type along; Claude is woken with the result when it is done
 - **Rocky Code** — Claude Code on Opus that talks like Rocky from *Project
   Hail Mary*, handing heavy reading to a Haiku helper and large edits to a
   Sonnet helper, then reviewing their work itself to save usage
@@ -185,6 +191,8 @@ so the same base theme can produce very different-looking workspaces.
   and other Linux distros aren't supported yet
 - [Claude Code CLI](https://docs.claude.com/en/docs/claude-code) installed
   separately — vIDE launches it, it doesn't bundle it
+- Optional: [Codex CLI](https://developers.openai.com/codex/cli), for the
+  Codex panel
 - **For the Llama panel** (optional): [llama.cpp](https://github.com/ggml-org/llama.cpp)
   (`brew install llama.cpp` on macOS) and at least one `.gguf` model file
 

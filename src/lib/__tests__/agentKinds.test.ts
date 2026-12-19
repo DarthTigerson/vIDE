@@ -53,6 +53,7 @@ describe('agentKinds', () => {
   it('labels kinds, falling back for unnamed or missing llama models', () => {
     expect(agentLabel('claude', [])).toBe('Claude Code')
     expect(agentLabel('rocky', [])).toBe('Rocky Code')
+    expect(agentLabel('rocky-codex', [])).toBe('Rocky Codex')
     expect(agentLabel('bridge', [])).toBe('Bridge')
     expect(agentLabel('llama:q1', [qwen])).toBe('Qwen 32B')
     expect(agentLabel('llama:u1', [unnamed])).toBe('Llama Model')

@@ -60,9 +60,10 @@ import { useAppFavoritesStore } from './stores/appFavoritesStore'
 import { APPEND_TARGET, MOVABLE_APP_IDS, isMovableAppId, pickTemporaryApp, splitApps, type MovableAppId } from './lib/appFavorites'
 import { APP_SETTINGS_PATHS, appEnabledSetter } from './lib/appSettings'
 import { SessionIcon } from './components/ActivityBar/SessionIcon'
+import { SubagentIcon } from './components/ActivityBar/SubagentIcon'
 import { NewSessionMenu } from './components/ActivityBar/NewSessionMenu'
 import { ClaudeSessionContextMenu } from './components/ActivityBar/ClaudeSessionContextMenu'
-import { sessionDisplayName, terminalSessionTitle } from './lib/claudeSessionName'
+import { sessionDisplayName, codexSessionTitle, terminalSessionTitle } from './lib/claudeSessionName'
 import { SettingsPanel } from './components/Settings/SettingsPanel'
 import { GitPanel } from './components/Git/GitPanel'
 import { BranchPalette } from './components/Git/BranchPalette'
@@ -110,7 +111,7 @@ import { useNotesSettingsStore } from './stores/notesSettingsStore'
 import { useLlamaSettingsStore } from './stores/llamaSettingsStore'
 import { useLlamaModelsStore } from './stores/llamaModelsStore'
 import { useLlamaStore } from './stores/llamaStore'
-import { availableAgents, agentLabel, isClaudeLike, isLlamaKind, isTerminalKind, llamaModelId } from './lib/agentKinds'
+import { isClaudeLike, availableAgents, agentLabel, isCliKind, isCodexKind, isLlamaKind, isTerminalKind, llamaModelId } from './lib/agentKinds'
 import { useRunningLlamaCount } from './hooks/useRunningLlamaCount'
 import { useLlamaAvailability } from './hooks/useLlamaAvailability'
 import { AutocompleteLifecycle } from './hooks/useAutocompleteLifecycle'
@@ -131,6 +132,7 @@ import { NotesPanel } from './components/Notes/NotesPanel'
 import { ScriptsPanel } from './components/Scripts/ScriptsPanel'
 import { useScriptsStore } from './stores/scriptsStore'
 import { useScriptsSettingsStore } from './stores/scriptsSettingsStore'
+import { groupSessions } from './lib/subSessions'
 import { runScriptInNewTerminal, runScriptInAgentTerminal } from './lib/runScript'
 import { LlamaPanel } from './components/Llama/LlamaPanel'
 import { useSoundSettingsStore, soundFor } from './stores/soundSettingsStore'
@@ -217,7 +219,7 @@ export default function App() {
   const llamaModels = useLlamaModelsStore((s) => s.models)
   const llamaRuns = useLlamaStore((s) => s.runs)
   const activeSession = useClaudeStore(selectActiveSession)
-  const hasClaudeSession = instances.some((inst) => isClaudeLike(inst.kind))
+  const hasCliSession = instances.some((inst) => isCliKind(inst.kind))
   const [newSessionMenu, setNewSessionMenu] = useState<DOMRect | null>(null)
   // Stable identity: NewSessionMenu's window listeners depend on onClose, so an
   // inline arrow would tear down and re-add them on every App render.
@@ -254,9 +256,15 @@ export default function App() {
   const [sessionMenu, setSessionMenu] = useState<{ x: number; y: number; instanceId: string; kind: AssistantKind } | null>(null)
   const [renamingInstanceId, setRenamingInstanceId] = useState<string | null>(null)
   const titleByInstance = useClaudeStore((s) => s.titleByInstance)
-  const terminalIds = instances.filter((inst) => isTerminalKind(inst.kind)).map((inst) => inst.id)
+  const subagentsByInstance = useClaudeStore((s) => s.subagentsByInstance)
+  const waitingByInstance = useClaudeStore((s) => s.waitingByInstance)
+  const { top: topSessions, nested: nestedSessions } = groupSessions(instances)
+  const terminalIds = topSessions.filter((inst) => isTerminalKind(inst.kind)).map((inst) => inst.id)
+  const codexIds = topSessions.filter((inst) => isCodexKind(inst.kind)).map((inst) => inst.id)
   const autoTitleFor = (inst: { id: string; kind: AssistantKind }) =>
-    isTerminalKind(inst.kind) ? terminalSessionTitle(terminalIds.indexOf(inst.id)) : titleByInstance[inst.id]
+    isTerminalKind(inst.kind) ? terminalSessionTitle(terminalIds.indexOf(inst.id))
+      : isCodexKind(inst.kind) ? codexSessionTitle(titleByInstance[inst.id], projectRoot, codexIds.indexOf(inst.id))
+        : titleByInstance[inst.id]
   const agentBarCollapsed = useClaudeStore((s) => s.agentBarCollapsed)
   // 'hover' replaces the collapse toggle with icons that widen on hover.
   const agentBarHover = useGeneralSettingsStore((s) => s.agentBarMode) === 'hover'
@@ -658,23 +666,32 @@ export default function App() {
     })
   }, [])
 
+  useEffect(() => window.api.onClaudeSubagents((instanceId, agents) => {
+    useClaudeStore.getState().setSubagents(instanceId, agents)
+  }), [])
+
+  useEffect(() => window.api.onClaudeBusy((instanceId, busy) => {
+    useClaudeStore.getState().setBusy(instanceId, busy)
+  }), [])
+
+  // Every session, not just the active one: a background session finishing is
+  // exactly the kind of thing worth a sound.
+  useEffect(() => window.api.onClaudeDone(() => soundFor('done')), [])
+  useEffect(() => window.api.onClaudeApproval((id) => {
+    soundFor('approval')
+    useClaudeStore.getState().setWaiting(id, true)
+  }), [])
+  // Sub-agents Claude starts with vide-agent (electron/videAgent.ts).
   useEffect(() => {
-    return window.api.onClaudeBusy((instanceId, busy, chunkCount) => {
-      const wasBusy = useClaudeStore.getState().busyByInstance[instanceId] ?? false
-      useClaudeStore.getState().setBusy(instanceId, busy)
-      // Falling edge only (busy -> idle) — that's "this instance finished a
-      // turn". Fires for every stacked instance, not just the active one —
-      // a background session finishing is exactly the kind of thing worth a
-      // sound for. Gated on chunkCount rather than how long the episode
-      // ran: electron/claude.ts's busy signal fires on any non-echo PTY
-      // output, so a single incidental redraw (e.g. a resize repaint) is
-      // indistinguishable from a short real reply by *duration* alone —
-      // both settle idle after the same fixed timeout. Chunk count isn't: a
-      // one-off redraw is ~1 output write, while even a brief streamed
-      // reply is several, so requiring more than one reliably separates the
-      // two without risking silence on genuinely fast replies.
-      if (wasBusy && !busy && chunkCount > 1) soundFor('done')
+    const offOpen = window.api.onVideAgentOpen((request) => {
+      const root = useFileStore.getState().projectRoot
+      if (root) useClaudeStore.getState().openSubSession(root, request)
     })
+    const offClose = window.api.onVideAgentClose((id) => {
+      const root = useFileStore.getState().projectRoot
+      if (root) useClaudeStore.getState().closeInstance(root, id)
+    })
+    return () => { offOpen(); offClose() }
   }, [])
 
   useEffect(() => {
@@ -1330,11 +1347,42 @@ export default function App() {
           } : undefined}
           groups={[
             [
-              ...instances.map((inst, index) => ({
+              ...topSessions.map((inst, index) => ({
                 id: inst.id,
                 dragId: inst.id,
                 icon: <SessionIcon session={inst} />,
                 title: agentLabel(inst.kind, llamaModels),
+                nested: subagentsByInstance[inst.id] || nestedSessions.has(inst.id) ? {
+                  color: inst.hue,
+                  rows: [...(nestedSessions.get(inst.id) ?? []).map((sub) => ({
+                    id: sub.id,
+                    icon: <span className="flex [&_svg]:h-4 [&_svg]:w-4"><SessionIcon session={sub} /></span>,
+                    label: sub.name ?? agentLabel(sub.kind, llamaModels),
+                    keep: true,
+                    active: chatVisible && sub.id === activeInstanceId,
+                    waiting: waitingByInstance[sub.id],
+                    onClick: () => {
+                      useClaudeStore.getState().setActiveInstance(sub.id)
+                      useClaudeStore.getState().setChatVisible(true)
+                      requestAnimationFrame(() => useClaudeStore.getState().focusChat())
+                    },
+                    onContextMenu: (e: MouseEvent) => {
+                      e.preventDefault()
+                      e.stopPropagation()
+                      setSessionMenu({ x: e.clientX, y: e.clientY, instanceId: sub.id, kind: sub.kind })
+                    },
+                  })), ...(subagentsByInstance[inst.id] ?? []).map((agent) => ({
+                    id: agent.id,
+                    icon: <SubagentIcon agent={agent} kind={inst.kind} color={inst.hue} />,
+                    label: agent.description || agent.type || 'Subagent',
+                    dimmed: agent.status === 'done',
+                    onClick: () => {
+                      const store = useClaudeStore.getState()
+                      store.setActiveInstance(inst.id)
+                      store.setChatVisible(true)
+                    },
+                  }))],
+                } : undefined,
                 label: sessionDisplayName(inst, autoTitleFor(inst), index),
                 rename: renamingInstanceId === inst.id ? {
                   initial: sessionDisplayName(inst, autoTitleFor(inst), index),
@@ -1417,7 +1465,7 @@ export default function App() {
               },
             ],
             [
-              ...(soundsEnabled.done || soundsEnabled.notification ? [{
+              ...(Object.values(soundsEnabled).some(Boolean) ? [{
                 id: 'mute-sounds',
                 icon: soundsMuted
                   ? <span className="text-accent"><MutedSpeakerIcon /></span>
@@ -1425,7 +1473,7 @@ export default function App() {
                 title: soundsMuted ? 'Unmute sounds' : 'Mute sounds',
                 active: false,
                 // Notifications come without a session too.
-                disabled: !soundsEnabled.notification && (!projectRoot || !hasClaudeSession),
+                disabled: !soundsEnabled.notification && (!projectRoot || !hasCliSession),
                 onClick: () => setSoundsMuted(!soundsMuted),
               }] : []),
               {
@@ -1524,12 +1572,12 @@ export default function App() {
         <ClaudeSessionContextMenu
           x={sessionMenu.x}
           y={sessionMenu.y}
-          onRename={() => {
+          onRename={topSessions.some((inst) => inst.id === sessionMenu.instanceId) ? () => {
             // Inline rename only renders in the wide bar — expand it first.
             // (Hover mode keeps the bar wide on its own while renaming.)
             if (!agentBarHover && useClaudeStore.getState().agentBarCollapsed) useClaudeStore.getState().toggleAgentBarCollapsed()
             setRenamingInstanceId(sessionMenu.instanceId)
-          }}
+          } : undefined}
           kind={sessionMenu.kind}
           onContinuePreviousSession={() => {
             if (!projectRoot) return
@@ -1564,6 +1612,10 @@ export default function App() {
           onCloseAllSessions={() => {
             if (projectRoot) useClaudeStore.getState().closeAllInstances(projectRoot)
           }}
+          color={instances.find((inst) => inst.id === sessionMenu.instanceId)?.hue}
+          onCloseSubAgents={!isClaudeLike(sessionMenu.kind) ? undefined : nestedSessions.has(sessionMenu.instanceId) ? () => {
+            if (projectRoot) useClaudeStore.getState().closeSubSessions(projectRoot, sessionMenu.instanceId)
+          } : null}
           onCloseOtherSessions={instances.length > 1 ? () => {
             if (projectRoot) useClaudeStore.getState().closeOtherInstances(projectRoot, sessionMenu.instanceId)
           } : undefined}

@@ -12,6 +12,14 @@ export function sessionDisplayName(inst: { name?: string }, title: string | unde
   return inst.name || title || `Session ${index + 1}`
 }
 
+// Codex titles its terminal with the project folder's name, which says nothing
+// in a list of that project's sessions; number them like terminals instead.
+export function codexSessionTitle(title: string | undefined, projectRoot: string | null, ordinal: number): string {
+  const folder = projectRoot?.split('/').filter(Boolean).pop()
+  if (title && title !== folder) return title
+  return ordinal === 0 ? 'Codex' : `Codex ${ordinal + 1}`
+}
+
 // Terminal sessions have no live title; they're numbered among themselves
 // ("Terminal", "Terminal 2", …) and that stands in as their auto title.
 export function terminalSessionTitle(ordinal: number): string {

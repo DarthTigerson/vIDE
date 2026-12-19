@@ -4,13 +4,14 @@ import { clampToViewport } from '@/components/ui/clampToViewport'
 import { PreviousSessionIcon, ResumeSessionIcon, CompactIcon, ClearIcon, RenameIcon } from './ActivityBar'
 import { useCoverNativeViews } from '@/lib/nativeViewCover'
 import type { AssistantKind } from '@/types/api'
-import { isClaudeLike, isTerminalKind } from '@/lib/agentKinds'
+import { isCliKind, isTerminalKind } from '@/lib/agentKinds'
 
 interface Props {
   x: number
   y: number
   kind: AssistantKind
-  onRename: () => void
+  // Omitted for a nested sub-agent, whose row has no name field.
+  onRename?: () => void
   onContinuePreviousSession: () => void
   onResumeSession: () => void
   onRestorePrevious: () => void
@@ -21,6 +22,11 @@ interface Props {
   // Omitted when this is the only session — the row is hidden, since there
   // would be nothing to close.
   onCloseOtherSessions?: () => void
+  // Closes the sessions Claude started from this one. Only Claude sessions have
+  // the row; null greys it out, as there are none open.
+  onCloseSubAgents?: (() => void) | null
+  // The session's color, for the line that also joins its nested rows.
+  color?: string
   onClose: () => void
 }
 
@@ -37,10 +43,12 @@ export function ClaudeSessionContextMenu({
   onCloseSession,
   onCloseAllSessions,
   onCloseOtherSessions,
+  onCloseSubAgents,
+  color,
   onClose,
 }: Props) {
   useCoverNativeViews()
-  const isClaude = isClaudeLike(kind)
+  const isCli = isCliKind(kind)
   const isTerminal = isTerminalKind(kind)
   const menuRef = useRef<HTMLDivElement>(null)
 
@@ -72,7 +80,7 @@ export function ClaudeSessionContextMenu({
       style={{ left: x, top: y }}
       onClick={(e) => e.stopPropagation()}
     >
-      <button
+      {onRename && <><button
         type="button"
         onClick={() => { onRename(); onClose() }}
         className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-xs text-fg-muted transition-colors hover:bg-white/5 hover:text-fg"
@@ -80,8 +88,8 @@ export function ClaudeSessionContextMenu({
         <RenameIcon />
         Rename…
       </button>
-      <div className="my-1 h-px bg-border" />
-      {isClaude ? (
+      <div className="my-1 h-px bg-border" /></>}
+      {isCli ? (
         <>
           <button
             type="button"
@@ -137,6 +145,17 @@ export function ClaudeSessionContextMenu({
       >
         Close Session
       </button>
+      {onCloseSubAgents !== undefined && (
+        <button
+          type="button"
+          disabled={!onCloseSubAgents}
+          onClick={() => { onCloseSubAgents?.(); onClose() }}
+          className="relative w-full rounded-sm py-1.5 pl-5 pr-2 text-left text-xs text-red-300 transition-colors hover:bg-red-500/15 hover:text-red-200 disabled:cursor-not-allowed disabled:text-fg-muted disabled:opacity-40 disabled:hover:bg-transparent"
+        >
+          <span aria-hidden="true" className="absolute inset-y-0 left-2.5 w-px opacity-45" style={{ background: color ?? 'currentColor' }} />
+          Close Sub-agents
+        </button>
+      )}
       {onCloseOtherSessions && (
         <button
           type="button"

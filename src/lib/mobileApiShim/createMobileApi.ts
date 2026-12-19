@@ -206,6 +206,9 @@ export function createMobileApi(wsUrl: string): Window['api'] {
     claudeKill: doSend('claude:kill'),
     onClaudeData: on('claude:data'),
     onClaudeBusy: on('claude:busy'),
+    onClaudeDone: on('claude:done'),
+    onClaudeApproval: on('claude:approval'),
+    onClaudeSubagents: on('claude:subagents'),
 
     // system — mirrors electron/mobileRelay/channels/systemChannels.ts
     getSystemMemoryUsage: invoke('system:getMemoryUsage'),
@@ -411,6 +414,8 @@ export function createMobileApi(wsUrl: string): Window['api'] {
     onScriptsChanged: stubOn(),
     scriptsMcpEnable: stubInvoke(undefined as void),
     scriptsMcpDisable: stubInvoke(undefined as void),
+    onVideAgentOpen: stubOn(),
+    onVideAgentClose: stubOn(),
     onScriptRunRequest: stubOn(),
 
     // App-level update checking/restart — tied to this desktop install

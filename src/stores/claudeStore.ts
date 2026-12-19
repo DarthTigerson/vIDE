@@ -1,10 +1,13 @@
 import { create } from 'zustand'
-import type { AssistantKind } from '@/types/api'
+import type { AssistantKind, SubagentInfo, VideAgentRequest } from '@/types/api'
 import { hueForInstanceIndex, nextHueForInstances } from '@/lib/claudeInstanceHues'
 import { cleanSessionTitle } from '@/lib/claudeSessionName'
-import { agentModeOnLaunchFor, isBridgeLike, isClaudeLike, isTerminalKind, llamaConnectionFor } from '@/lib/agentKinds'
+import { agentModeOnLaunchFor, isBridgeLike, isCliKind, isCodexKind, isTerminalKind, llamaConnectionFor } from '@/lib/agentKinds'
+import { newSubSessions } from '@/lib/subSessions'
+import { pendingTerminalCommands } from '@/lib/pendingTerminalCommands'
 import { clearLiveTerminal } from '@/lib/liveTerminals'
 import { useBridgeStore } from './bridgeStore'
+import { codexAgentsEnabled } from './modelSettingsStore'
 
 const AGENT_BAR_COLLAPSED_KEY = 'vide-agent-bar-collapsed'
 function readStoredAgentBarCollapsed(): boolean {
@@ -25,15 +28,21 @@ export interface AgentSession {
   // live terminal title in titleByInstance.
   name?: string
   // A Bridge or llama session started from the "+" menu's Rocky tab: its
-  // replies use Rocky's voice. (Claude in Rocky mode is its own kind, 'rocky'.)
+  // replies use Rocky's voice. (Claude and Codex in Rocky mode are their own
+  // kinds, ROCKY_CLI_KINDS.)
   rocky?: boolean
+  // The Claude session that started this one as a sub-agent (Codex or a
+  // terminal, electron/videAgent.ts): its row is nested under that session.
+  parentId?: string
 }
 
 // Older name, kept so existing imports keep compiling.
 export type ClaudeInstance = AgentSession
 
+const ROCKY_CLI_KINDS: Record<string, AssistantKind> = { claude: 'rocky', codex: 'rocky-codex' }
+
 function createInstance(kind: AssistantKind, hue: string, rocky = false): AgentSession {
-  const session: AgentSession = { id: crypto.randomUUID(), kind: rocky && kind === 'claude' ? 'rocky' : kind, hue }
+  const session: AgentSession = { id: crypto.randomUUID(), kind: (rocky && ROCKY_CLI_KINDS[kind]) || kind, hue }
   if (rocky && isBridgeLike(kind)) session.rocky = true
   return session
 }
@@ -47,6 +56,7 @@ function parseSaved(raw: unknown, defaultKind?: AssistantKind): AgentSession[] {
     const session: AgentSession = { id: inst.id, kind, hue: inst.hue }
     if (typeof inst.name === 'string' && inst.name) session.name = inst.name
     if (inst.rocky === true && isBridgeLike(kind)) session.rocky = true
+    if (typeof inst.parentId === 'string') session.parentId = inst.parentId
     return [session]
   })
 }
@@ -55,7 +65,9 @@ function parseSaved(raw: unknown, defaultKind?: AssistantKind): AgentSession[] {
 // session file alongside the editor tabs and window bounds.
 // Terminal sessions are saved too: a shell can't be resumed, but it comes
 // back after a relaunch as a fresh one in the same place in the bar.
-function persist(cwd: string, agentSessions: AgentSession[]) {
+// Except a sub-agent's: without its command it would be an empty shell.
+function persist(cwd: string, sessions: AgentSession[]) {
+  const agentSessions = sessions.filter((inst) => !(inst.parentId && isTerminalKind(inst.kind)))
   window.api.sessionSave(cwd, { agentSessions })
 }
 
@@ -81,6 +93,10 @@ interface ClaudeState {
   // instance id. Bridge/llama sessions never appear here — their busy state
   // is `bridgeStore.conversations[id].streaming`.
   busyByInstance: Record<string, boolean>
+  // Sessions with a question for the user, until they get going again.
+  waitingByInstance: Record<string, boolean>
+  // Subagents running inside each Claude session (electron/subagents.ts).
+  subagentsByInstance: Record<string, SubagentInfo[]>
   // Claude Code's live terminal title per instance (see cleanSessionTitle).
   // Not persisted — the CLI re-emits it once the session is active again.
   titleByInstance: Record<string, string>
@@ -94,12 +110,14 @@ interface ClaudeState {
   // rocky (the "+" menu's Rocky tab): Claude becomes Rocky Code, Bridge and
   // llama sessions get Rocky's voice; a terminal ignores it.
   newSession: (cwd: string, kind: AssistantKind, rocky?: boolean) => string
+  openSubSession: (cwd: string, request: VideAgentRequest) => void
   moveInstance: (cwd: string, dragId: string, targetId: string, placement: 'before' | 'after') => void
   previousSession: (cwd: string) => void
   resumeSession: (cwd: string) => void
   closeInstance: (cwd: string, id: string) => void
   closeAllInstances: (cwd: string) => void
   closeOtherInstances: (cwd: string, keepId: string) => void
+  closeSubSessions: (cwd: string, parentId: string) => void
   setActiveInstance: (id: string) => void
   compact: () => void
   clearContext: () => void
@@ -111,6 +129,8 @@ interface ClaudeState {
   focusChat: () => void
   consumeInjection: () => void
   setBusy: (instanceId: string, busy: boolean) => void
+  setWaiting: (instanceId: string, waiting: boolean) => void
+  setSubagents: (instanceId: string, agents: SubagentInfo[]) => void
   setTitle: (instanceId: string, rawTitle: string) => void
   renameInstance: (cwd: string, id: string, name: string) => void
 }
@@ -140,6 +160,16 @@ function endSession(inst: AgentSession) {
   else window.api.claudeKill(inst.id)
 }
 
+// Codex takes text and Enter arriving together for a paste and leaves the
+// command unsent, so Enter follows once that has passed.
+const CODEX_ENTER_DELAY_MS = 300
+
+function runSlashCommand(session: AgentSession, command: string) {
+  if (!isCodexKind(session.kind)) return window.api.claudeWrite(session.id, `${command}\r`)
+  window.api.claudeWrite(session.id, command)
+  setTimeout(() => window.api.claudeWrite(session.id, '\r'), CODEX_ENTER_DELAY_MS)
+}
+
 export const useClaudeStore = create<ClaudeState>((set, get) => ({
   instances: [],
   activeInstanceId: '',
@@ -154,6 +184,8 @@ export const useClaudeStore = create<ClaudeState>((set, get) => ({
   pendingInjection: null,
   focusToken: 0,
   busyByInstance: {},
+  waitingByInstance: {},
+  subagentsByInstance: {},
   titleByInstance: {},
   agentBarCollapsed: readStoredAgentBarCollapsed(),
 
@@ -164,7 +196,19 @@ export const useClaudeStore = create<ClaudeState>((set, get) => ({
   },
 
   setBusy: (instanceId, busy) =>
-    set((s) => ({ busyByInstance: { ...s.busyByInstance, [instanceId]: busy } })),
+    set((s) => ({
+      busyByInstance: { ...s.busyByInstance, [instanceId]: busy },
+      ...(busy && s.waitingByInstance[instanceId] ? { waitingByInstance: { ...s.waitingByInstance, [instanceId]: false } } : {}),
+    })),
+
+  setWaiting: (instanceId, waiting) =>
+    set((s) => (!!s.waitingByInstance[instanceId] === waiting ? s : { waitingByInstance: { ...s.waitingByInstance, [instanceId]: waiting } })),
+
+  setSubagents: (instanceId, agents) =>
+    set((s) => {
+      const { [instanceId]: _old, ...rest } = s.subagentsByInstance
+      return { subagentsByInstance: agents.length > 0 ? { ...rest, [instanceId]: agents } : rest }
+    }),
 
   setTitle: (instanceId, rawTitle) => {
     const title = cleanSessionTitle(rawTitle)
@@ -217,6 +261,18 @@ export const useClaudeStore = create<ClaudeState>((set, get) => ({
     return instance.id
   },
 
+  // Joins the list without being shown: the user is busy with something else.
+  openSubSession: (cwd, { id, parentId, kind, name, command }) => {
+    const instances = get().instances
+    const parent = instances.find((inst) => inst.id === parentId)
+    if (!parent || instances.some((inst) => inst.id === id)) return
+    if (command) pendingTerminalCommands.set(id, command)
+    newSubSessions.add(id)
+    const nextInstances = [...instances, { id, kind, name, hue: parent.hue, parentId }]
+    set({ instances: nextInstances })
+    persist(cwd, nextInstances)
+  },
+
   moveInstance: (cwd, dragId, targetId, placement) => {
     const instances = get().instances
     const dragged = instances.find((inst) => inst.id === dragId)
@@ -230,15 +286,15 @@ export const useClaudeStore = create<ClaudeState>((set, get) => ({
   },
 
   previousSession: (cwd) => {
-    if (!isClaudeLike(selectActiveSession(get())?.kind)) return
+    if (!isCliKind(selectActiveSession(get())?.kind)) return
     set((s) => ({ restartToken: s.restartToken + 1 }))
-    window.api.claudeSpawn(cwd, get().activeInstanceId, 'continue', selectActiveSession(get())?.kind)
+    window.api.claudeSpawn(cwd, get().activeInstanceId, 'continue', selectActiveSession(get())?.kind, codexAgentsEnabled())
   },
 
   resumeSession: (cwd) => {
-    if (!isClaudeLike(selectActiveSession(get())?.kind)) return
+    if (!isCliKind(selectActiveSession(get())?.kind)) return
     set((s) => ({ restartToken: s.restartToken + 1 }))
-    window.api.claudeSpawn(cwd, get().activeInstanceId, 'resume', selectActiveSession(get())?.kind)
+    window.api.claudeSpawn(cwd, get().activeInstanceId, 'resume', selectActiveSession(get())?.kind, codexAgentsEnabled())
   },
 
   setActiveInstance: (id) => {
@@ -260,7 +316,8 @@ export const useClaudeStore = create<ClaudeState>((set, get) => ({
     const nextActiveId =
       activeInstanceId !== id
         ? activeInstanceId
-        : (nextInstances[Math.min(closedIndex, nextInstances.length - 1)]?.id ?? '')
+        // A sub-agent hands back to the session that started it.
+        : (nextInstances.find((inst) => inst.id === instances[closedIndex].parentId) ?? nextInstances[Math.min(closedIndex, nextInstances.length - 1)])?.id ?? ''
 
     set({
       instances: nextInstances,
@@ -280,6 +337,10 @@ export const useClaudeStore = create<ClaudeState>((set, get) => ({
     persist(cwd, [])
   },
 
+  closeSubSessions: (cwd, parentId) => {
+    get().instances.filter((inst) => inst.parentId === parentId).forEach((inst) => get().closeInstance(cwd, inst.id))
+  },
+
   closeOtherInstances: (cwd, keepId) => {
     const kept = get().instances.find((inst) => inst.id === keepId)
     if (!kept) return
@@ -291,14 +352,14 @@ export const useClaudeStore = create<ClaudeState>((set, get) => ({
   compact: () => {
     const active = selectActiveSession(get())
     if (!active) return
-    if (isClaudeLike(active.kind)) window.api.claudeWrite(active.id, '/compact\r')
+    if (isCliKind(active.kind)) runSlashCommand(active, '/compact')
     // Bridge/llama: vIDE Compacting (summary written by the session's own model).
     else if (isBridgeLike(active.kind)) void useBridgeStore.getState().compact(active.id, llamaConnectionFor(active.kind))
   },
   clearContext: () => {
     const active = selectActiveSession(get())
     if (!active) return
-    if (isClaudeLike(active.kind)) window.api.claudeWrite(active.id, '/clear\r')
+    if (isCliKind(active.kind)) runSlashCommand(active, '/clear')
     else if (isTerminalKind(active.kind)) clearLiveTerminal(active.id)
     else useBridgeStore.getState().clearConversation(active.id)
   },

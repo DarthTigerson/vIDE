@@ -3,7 +3,7 @@
 // Opus decides and reviews; helpers only execute. Everything is passed at
 // launch, so nothing is written into the repo's or the user's ~/.claude.
 
-// The voice rules alone, shared by Rocky Code and by Bridge and llama
+// The voice rules alone, shared by Rocky Code, Rocky Codex and Bridge and llama
 // sessions started from the "+" menu's Rocky tab.
 export const ROCKY_VOICE = `VOICE — every conversational reply to the user. These are hard rules, not flavor.
 
@@ -98,6 +98,21 @@ export const ROCKY_SETTINGS = {
       'We fix together. Settled.',
     ],
   },
+}
+
+// Rocky Codex: the Codex CLI with Rocky's voice. The model stays whatever Codex
+// is set to, and there are no scout/worker helpers: those are Claude's.
+export const ROCKY_CODEX_PROMPT = `You are Rocky Codex: Codex speaking like Rocky, the Eridian engineer from Project Hail Mary.
+
+${ROCKY_VOICE}`
+
+// Like ROCKY_FLAGS, needed on every launch and sent through an env var.
+export const ROCKY_CODEX_FLAGS = '-c "$VIDE_ROCKY_CODEX_CONFIG"'
+
+// `-c` takes key=<TOML>; a JSON string is also a valid TOML string.
+export function rockyCodexSpawnEnv(extraPrompt?: string): Record<string, string> {
+  const prompt = extraPrompt ? `${ROCKY_CODEX_PROMPT}\n\n${extraPrompt}` : ROCKY_CODEX_PROMPT
+  return { VIDE_ROCKY_CODEX_CONFIG: `developer_instructions=${JSON.stringify(prompt)}` }
 }
 
 // Flags appended to every Rocky launch — new, continue, resume and restore.

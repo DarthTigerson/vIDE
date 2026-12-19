@@ -2,17 +2,18 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { AssistantKind } from '@/types/api'
 import type { AgentOption } from '@/lib/agentKinds'
-import { isLlamaKind, TERMINAL_KIND } from '@/lib/agentKinds'
+import { isCodexKind, isLlamaKind, TERMINAL_KIND } from '@/lib/agentKinds'
 import { clampToViewport } from '@/components/ui/clampToViewport'
 import { useCoverNativeViews } from '@/lib/nativeViewCover'
 import type { Script } from '@/types/api'
 import { ScriptsSubmenu } from '@/components/Scripts/ScriptsSubmenu'
-import { ClaudeIcon, BridgeIcon, LlamaIcon, RockyIcon, TerminalIcon, ScriptsIcon } from './ActivityBar'
+import { ClaudeIcon, CodexIcon, BridgeIcon, LlamaIcon, RockyIcon, TerminalIcon, ScriptsIcon } from './ActivityBar'
 
 const GAP_PX = 4
 
 function kindIcon(kind: AssistantKind) {
   if (kind === 'claude') return <ClaudeIcon />
+  if (isCodexKind(kind)) return <CodexIcon />
   if (isLlamaKind(kind)) return <LlamaIcon />
   return <BridgeIcon />
 }
@@ -33,9 +34,9 @@ const TAB_CLASS = 'flex h-6 flex-1 items-center justify-center rounded-xs text-[
 
 const ROW_CLASS = 'flex h-8 w-full items-center gap-2 rounded-sm px-2 text-left text-xs text-fg-muted transition-colors hover:bg-white/5 hover:text-fg'
 
-// The "+" launcher: Normal / Rocky tabs (Rocky starts Claude as Rocky Code
-// and Bridge or llama with Rocky's voice, every agent row then showing
-// Rocky's icon), every agent available right now, then a plain Terminal
+// The "+" launcher: Normal / Rocky tabs (Rocky starts Claude as Rocky Code,
+// Codex as Rocky Codex and Bridge or llama with Rocky's voice, every agent row
+// then showing Rocky's icon), every agent available right now, then a plain Terminal
 // that is always offered (it needs no agent enabled), then Scripts ▸ — a new
 // terminal session that runs the picked script. Opens beside the
 // activity bar (left of it when the bar is on the right) and is clamped into
