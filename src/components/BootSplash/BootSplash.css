@@ -1,0 +1,97 @@
+/* Startup splash. Takes every colour from --splash-bg / --splash-accent /
+   --splash-fg, set per layer by BootSplash.tsx, because no theme is applied
+   yet. Keep CONNECT_MS and OPEN_MS there in step with the times here. */
+
+.boot-splash {
+  --ease: cubic-bezier(0.3, 0, 0.15, 1);
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  overflow: hidden;
+  font: 13px/22px ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  user-select: none;
+}
+.boot-splash__page,
+.boot-splash__layer { position: absolute; inset: 0; }
+.boot-splash__layer { background: var(--splash-bg); color: var(--splash-fg); }
+
+.boot-splash__row {
+  position: absolute;
+  left: calc(50% - 127px);
+  top: calc(50% - 50px);
+  width: 254px;
+  height: 100px;
+}
+
+/* Emblem */
+.boot-splash__mark { position: absolute; left: 0; top: 8px; width: 84px; height: 84px; overflow: visible; color: var(--splash-accent); }
+.boot-splash__arm { fill: none; stroke: currentColor; stroke-width: 9.5; }
+.boot-splash__inner { fill: none; stroke: currentColor; stroke-width: 2.2; opacity: 0.65; }
+.boot-splash__core { fill: currentColor; transform-origin: 50px 50px; transition: transform 0.28s var(--ease) 0.2s, opacity 0.2s 0.2s; }
+
+/* Waiting: all three arms hover as one. */
+.boot-splash[data-waiting="true"] .boot-splash__arm {
+  transform: translate(var(--dx), var(--dy));
+  opacity: 0.7;
+  animation: boot-splash-hover 1.7s ease-in-out infinite;
+}
+.boot-splash[data-waiting="true"] .boot-splash__core { transform: scale(0.6); opacity: 0.6; }
+@keyframes boot-splash-hover {
+  50% { transform: translate(calc(var(--dx) * 0.35), calc(var(--dy) * 0.35)); }
+}
+
+/* Nothing to wait for: the arms come straight in and connect, one by one. */
+.boot-splash[data-sync="false"] .boot-splash__arm {
+  animation: boot-splash-connect 0.28s cubic-bezier(0.3, 0, 0.1, 1) calc(0.04s + var(--n) * 0.1s) backwards;
+}
+.boot-splash[data-sync="false"] .boot-splash__core { animation: boot-splash-fill 0.28s var(--ease) 0.34s backwards; }
+@keyframes boot-splash-connect {
+  from { transform: translate(calc(var(--dx) * 1.2), calc(var(--dy) * 1.2)); opacity: 0; }
+}
+@keyframes boot-splash-fill { from { transform: scale(0.4); } }
+
+/* Words. An update moves the line up to make room for its own underneath. */
+.boot-splash__text { position: absolute; left: 106px; top: 39px; width: 148px; transition: transform 0.28s var(--ease); }
+.boot-splash__text span { position: absolute; left: 12px; white-space: nowrap; }
+.boot-splash__text .boot-splash__update { top: 26px; color: var(--splash-accent); opacity: 0; transition: opacity 0.2s 0.1s; }
+.boot-splash[data-update="true"] .boot-splash__text { transform: translateY(-14px); }
+.boot-splash[data-update="true"] .boot-splash__update { opacity: 1; }
+
+.boot-splash__cursor { position: absolute; left: 0; top: 2px; width: 3px; height: 18px; background: var(--splash-accent); opacity: 0; }
+.boot-splash[data-waiting="true"] .boot-splash__cursor { opacity: 1; animation: boot-splash-blink 1.1s infinite; }
+@keyframes boot-splash-blink {
+  0%, 55%  { opacity: 1; }
+  65%, 90% { opacity: 0; }
+  100%     { opacity: 1; }
+}
+.boot-splash__rule { position: absolute; left: 0; top: 24px; width: 148px; height: 2px; background: var(--splash-accent); transform-origin: 0 50%; }
+.boot-splash[data-waiting="true"] .boot-splash__rule { transform: scaleX(0); }
+.boot-splash[data-sync="true"] .boot-splash__rule { transition: transform 0.32s var(--ease) 0.3s; }
+.boot-splash[data-sync="false"] .boot-splash__rule { animation: boot-splash-rule 0.5s var(--ease) 0.06s backwards; }
+@keyframes boot-splash-rule { from { transform: scaleX(0); } }
+
+/* Settings landed: the cursor grows into the line and the line into the whole
+   page, in the synced colours. Starts exactly on the cursor. */
+.boot-splash__layer--synced { visibility: hidden; }
+.boot-splash[data-waiting="false"] .boot-splash__layer--synced { visibility: visible; animation: boot-splash-page 0.62s cubic-bezier(0.5, 0, 0.15, 1) backwards; }
+@keyframes boot-splash-page {
+  0%   { clip-path: inset(calc(50% - 10px) calc(50% + 18px) calc(50% - 10px) calc(50% - 21px)); }
+  45%  { clip-path: inset(calc(50% - 50px) 0 calc(50% - 50px) 0); }
+  100% { clip-path: inset(0); }
+}
+
+/* Starting straight into a project: fades off the app, which unfolds from
+   around the emblem (lib/projectOpenTransition.ts). Keep UNFOLD_MS in step. */
+.boot-splash[data-opening="unfold"] { pointer-events: none; }
+.boot-splash[data-opening="unfold"] .boot-splash__row { opacity: 0; transition: opacity 0.16s 0.06s; }
+.boot-splash[data-opening="unfold"] .boot-splash__page { opacity: 0; transition: opacity 0.3s 0.12s; }
+
+/* Otherwise: scrolls up off the app. */
+.boot-splash[data-opening="true"] { pointer-events: none; }
+.boot-splash[data-opening="true"] .boot-splash__page { transform: translateY(-100.5%); transition: transform 0.4s cubic-bezier(0.6, 0, 0.2, 1); }
+
+@media (prefers-reduced-motion: reduce) {
+  .boot-splash * { animation: none !important; transition: none !important; }
+  .boot-splash[data-opening="true"] { opacity: 0; transition: opacity 0.25s; }
+  .boot-splash[data-opening="true"] .boot-splash__page { transform: none; }
+}

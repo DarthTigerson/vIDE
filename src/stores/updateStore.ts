@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import { useEditorStore } from './editorStore'
 import { UPDATE_TAB_PATH } from '@/components/Settings/paths'
 import { PENDING_CHANGELOG_KEY, UPDATED_FROM_KEY } from './changelogStore'
-import { stageFromLine, failureFromLog, changelogBody, type UpdateStage, type UpdateFailure } from '@/lib/updateStage'
+import { stageFromLine, progressFromLine, failureFromLog, changelogBody, type UpdateStage, type UpdateFailure } from '@/lib/updateStage'
 import type { UpdateInfo } from '@/types/api'
 import { usePeekEventStore } from './peekEventStore'
 import { SNOOZE_MS, rememberRequiredVersion } from '@/lib/updateSeverity'
@@ -19,6 +19,9 @@ interface UpdateState {
   status: UpdateStatus
   // Where an in-flight update is, read from install.sh's messages.
   stage: UpdateStage | null
+  // Download percentage, or null while install.sh hasn't reported one (it
+  // can't always read the file's size).
+  progress: number | null
   failure: UpdateFailure | null
   log: UpdateLogLine[]
   // The new version's CHANGELOG section for the Update page's "What's new":
@@ -49,6 +52,7 @@ export const useUpdateStore = create<UpdateState>((set, get) => ({
   available: null,
   status: 'idle',
   stage: null,
+  progress: null,
   failure: null,
   log: [],
   changelog: undefined,
@@ -115,10 +119,16 @@ export const useUpdateStore = create<UpdateState>((set, get) => ({
   startUpdate: () => {
     if (get().status === 'updating') return
     get().openUpdatePage()
-    set({ status: 'updating', stage: 'download', failure: null, log: [] })
+    set({ status: 'updating', stage: 'download', progress: null, failure: null, log: [] })
 
     unsubscribe?.()
     const offOutput = window.api.onUpdateOutput((out) => {
+      // Percentages are drawn, not logged: they'd bury the real output.
+      const progress = progressFromLine(out.line)
+      if (progress !== null) {
+        set({ progress })
+        return
+      }
       const stage = stageFromLine(out.line)
       set((s) => ({ log: [...s.log, out], stage: stage ?? s.stage }))
     })

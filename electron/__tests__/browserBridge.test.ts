@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { request } from 'http'
-import { mkdtempSync, rmSync, statSync, readFileSync } from 'fs'
+import { copyFileSync, mkdtempSync, rmSync, statSync, readFileSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
+import { execFile } from 'child_process'
 import { join } from 'path'
 
 const { fromIdMock, openExternalMock } = vi.hoisted(() => ({ fromIdMock: vi.fn(), openExternalMock: vi.fn() }))
@@ -163,6 +164,58 @@ describe('BrowserBridge — open-url shim (VIDE-7)', () => {
     await postOpen(join(userDataDir, 'browser-shim.sock'), '5', 'https://example.com')
 
     expect(openExternalMock).toHaveBeenCalledWith('https://example.com')
+  })
+
+  describe('the open script itself', () => {
+    // Run under a name with no /usr/bin counterpart, so anything it hands on
+    // to the real command ends in exit 127 instead of opening something.
+    async function runOpen(...args: string[]): Promise<{ code: number; url?: string }> {
+      const win = { webContents: { send: vi.fn() }, isDestroyed: () => false }
+      fromIdMock.mockReturnValue(win)
+      bridge = new BrowserBridge(userDataDir, browserViews as any)
+      bridge.start()
+      const script = join(userDataDir, 'bin', 'vide-test-open')
+      copyFileSync(join(userDataDir, 'bin', 'open'), script)
+      const env = { ...process.env, ...bridge.getSpawnEnv(5) }
+      const code = await new Promise<number>((resolve) =>
+        execFile(script, args, { env, cwd: userDataDir }, (err) => resolve(err ? Number(err.code) : 0)))
+      return { code, url: win.webContents.send.mock.calls[0]?.[1] }
+    }
+
+    it.each([
+      [['https://example.com/?a=1&b=2'], 'https://example.com/?a=1&b=2'],
+      [['-a', 'Google Chrome', 'https://example.com'], 'https://example.com'],
+      [['-na', 'Safari', 'https://example.com'], 'https://example.com'],
+      [['localhost:3000'], 'http://localhost:3000'],
+    ])('sends %j to vIDE', async (args, url) => {
+      expect(await runOpen(...args)).toEqual({ code: 0, url })
+    })
+
+    it('sends a local .html file as a file address', async () => {
+      writeFileSync(join(userDataDir, 'my page.html'), '<p>hi</p>')
+      const { url } = await runOpen('my page.html')
+      expect(url).toMatch(/^file:\/\/\/.*\/my%20page\.html$/)
+    })
+
+    it.each([[['.']], [['-a', 'Slack', 'https://example.com']], [['-R', 'a.html']], [['mailto:a@example.com']], [['vscode://file/x']]])(
+      'leaves %j to the real command',
+      async (args) => {
+        expect(await runOpen(...args)).toEqual({ code: 127, url: undefined })
+      },
+    )
+  })
+
+  it('answers the guard hook: deny with a window, no opinion without one', async () => {
+    bridge = new BrowserBridge(userDataDir, browserViews as any)
+    bridge.start()
+    const ask = () =>
+      post(join(userDataDir, 'browser-shim.sock'), '/guard-command', { 'X-Vide-Window-Id': '5' },
+        JSON.stringify({ cwd: '/p', tool_input: { command: '/usr/bin/open https://example.com' } }))
+
+    fromIdMock.mockReturnValue({ isDestroyed: () => false })
+    expect((await ask()).body).toContain('"permissionDecision":"deny"')
+    fromIdMock.mockReturnValue(null)
+    expect((await ask()).body).toBe('{}')
   })
 
   it('does not fall back to the OS browser when a live window handled the URL', async () => {

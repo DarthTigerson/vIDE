@@ -35,7 +35,7 @@ const { api, storage } = vi.hoisted(() => {
   return { api, storage }
 })
 
-import { runPreMountSync, preMountSyncResult } from '../preBootSync'
+import { isSyncOn, runPreMountSync, preMountSyncResult } from '../preBootSync'
 
 describe('preBootSync (SYNC-13)', () => {
   beforeEach(() => {
@@ -98,5 +98,18 @@ describe('preBootSync (SYNC-13)', () => {
     expect(preMountSyncResult.done).toBe(true)
     expect(preMountSyncResult.lastSyncAt).toBeNull()
     expect(storage.getItem('vide:theme')).toBeNull()
+  })
+})
+
+describe('isSyncOn', () => {
+  it('needs sync enabled and a repo, and treats an error as off', async () => {
+    expect(await isSyncOn()).toBe(true)
+    const settings = await api.configRepoGetSettings()
+    api.configRepoGetSettings.mockResolvedValueOnce({ ...settings, enabled: false })
+    expect(await isSyncOn()).toBe(false)
+    api.configRepoGetSettings.mockResolvedValueOnce({ ...settings, repoUrl: '' })
+    expect(await isSyncOn()).toBe(false)
+    api.configRepoGetSettings.mockRejectedValueOnce(new Error('ipc'))
+    expect(await isSyncOn()).toBe(false)
   })
 })

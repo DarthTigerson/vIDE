@@ -170,8 +170,16 @@ function registerWindowHandlers(): void {
   ipcMain.on('window:setTitle', (event, root: string) => {
     const win = BrowserWindow.fromWebContents(event.sender)
     if (!win || win.isDestroyed()) return
+    // '': the project was closed. Still listed, the window would count as
+    // having it open, and picking it again would only focus that window.
+    if (!root) {
+      win.setTitle('vIDE')
+      windowProjectRoots.delete(win.id)
+      return
+    }
     win.setTitle(basename(root))
     windowProjectRoots.set(win.id, root)
+    blankWindows.delete(win.id)
     persistOpenWindows()
   })
 
@@ -181,10 +189,12 @@ function registerWindowHandlers(): void {
   // never arrive in time to be observed by the very next synchronous line)
   // and never re-fired on reload. Pulling is deterministic and one-shot: the
   // entry is deleted on first read, so a later reload correctly falls back
-  // to restoreRoot(), matching how a reloaded window should behave.
+  // to restoreRoot(), matching how a reloaded window should behave. A blank
+  // window answers '' ("no project, and don't restore one"), also on reload.
   ipcMain.handle('window:getInitialProject', (event) => {
     const win = BrowserWindow.fromWebContents(event.sender)
     if (!win) return null
+    if (blankWindows.has(win.id)) return ''
     const project = pendingInitialProject.get(win.id) ?? null
     pendingInitialProject.delete(win.id)
     return project
@@ -281,6 +291,8 @@ const windowProjectRoots = new Map<number, string>()
 // above — see registerWindowHandlers() for why this replaced the old
 // push-based 'menu:openInitialProject' message.
 const pendingInitialProject = new Map<number, string>()
+// Windows opened with File > New Window, until a project is opened in them.
+const blankWindows = new Set<number>()
 
 // Records which projects are open, in window-opening order, so the next
 // launch reopens them all (see restoreOpenWindows). Never writes an empty
@@ -397,6 +409,7 @@ function createWindow(projectRoot?: string, savedBounds?: WindowBounds): Browser
     confirmedClose.delete(win.id)
     promptingClose.delete(win.id)
     windowProjectRoots.delete(win.id)
+    blankWindows.delete(win.id)
     if (!quitting) persistOpenWindows()
     ptyMgr.disposeWindow(win.id)
     claudeMgr.disposeWindow(win.id)
@@ -671,6 +684,14 @@ async function buildMenu(): Promise<void> {
             if (win) win.webContents.send('menu:newTerminal')
           },
         },
+        {
+          label: 'New Browser Tab',
+          accelerator: 'CmdOrCtrl+Shift+B',
+          click: () => {
+            const win = BrowserWindow.getFocusedWindow()
+            if (win) win.webContents.send('menu:newBrowserTab')
+          },
+        },
         { type: 'separator' },
         {
           label: 'Open Project…',
@@ -684,10 +705,11 @@ async function buildMenu(): Promise<void> {
         {
           label: 'New Window',
           accelerator: 'CmdOrCtrl+Shift+N',
-          click: async () => {
-            const result = await dialog.showOpenDialog({ properties: ['openDirectory'] })
-            if (result.canceled || !result.filePaths[0]) return
-            await openProjectInNewWindow(result.filePaths[0])
+          // No folder to pick first: the empty window lists recent projects
+          // and can open one, or just a browser tab.
+          click: () => {
+            blankWindows.add(createWindow().id)
+            buildMenu()
           },
         },
         {
@@ -987,7 +1009,7 @@ app.whenReady().then(async () => {
   gitWatcher.registerHandlers()
   fileWatcher = new FileWatcher()
   fileWatcher.registerHandlers()
-  bridgeMgr = new BridgeManager({ dataDir: app.getPath('userData'), socketPath: browserBridge.socketPath, apps: appTools })
+  bridgeMgr = new BridgeManager({ dataDir: app.getPath('userData'), socketPath: browserBridge.socketPath, shellEnv: (id) => (BrowserWindow.fromId(id) ? browserBridge.getSpawnEnv(id) : undefined), apps: appTools })
   bridgeMgr.registerHandlers()
   autocompleteMgr = new AutocompleteManager()
   autocompleteMgr.registerHandlers()

@@ -23,6 +23,9 @@ export interface VideToolContext {
   // script-running tools need it plus the window id; without it those groups
   // are skipped, like the MCP servers do outside a vIDE-launched session.
   socketPath?: string
+  // Env that puts vIDE's own `open` first on PATH (BrowserBridge.getSpawnEnv);
+  // undefined for a window with no vIDE browser, such as a phone session.
+  shellEnv?: (windowId: number) => Record<string, string> | undefined
   // Store apps' agent tools, added to every session (no group, no toggle).
   apps?: AppToolSource
 }
@@ -33,6 +36,8 @@ export type BridgeAgentKind = 'bridge' | 'llama'
 export interface VideToolSet {
   tools: McpToolDef[]
   instructions: string[]
+  // For run_command; when set, pages are also kept inside vIDE (browserGuard).
+  shellEnv?: Record<string, string>
 }
 
 export function buildVideTools(groups: VideToolGroup[], ctx: VideToolContext, windowId: number, agent: BridgeAgentKind = 'bridge'): VideToolSet {
@@ -68,7 +73,7 @@ export function buildVideTools(groups: VideToolGroup[], ctx: VideToolContext, wi
     tools.push(...fromApps.tools)
     instructions.push(...fromApps.instructions)
   }
-  return { tools, instructions }
+  return { tools, instructions, shellEnv: ctx.shellEnv?.(windowId) }
 }
 
 export function toOpenAiTool(def: McpToolDef) {

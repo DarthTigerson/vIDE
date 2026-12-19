@@ -9,8 +9,8 @@ const restart = vi.fn()
 
 beforeEach(() => {
   useUpdateStore.setState({
-    available: { version: '0.2.20', url: 'https://example.com' },
-    status: 'idle', stage: null, failure: null, log: [], changelog: undefined,
+    available: { version: '0.2.20', url: 'https://example.com', severity: 'normal' },
+    status: 'idle', stage: null, progress: null, failure: null, log: [], changelog: undefined,
     startUpdate, restart,
   })
 })
@@ -20,7 +20,11 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-const stop = (name: string) => screen.getByTestId(`update-stop-${name}`).getAttribute('data-state')
+// Each plate's state and what's written on it, top to bottom.
+const plates = () => ['download', 'approval', 'install'].map((name) => {
+  const plate = screen.getByTestId(`update-plate-${name}`)
+  return `${plate.getAttribute('data-state')}: ${plate.querySelector('text')!.textContent}`
+})
 
 describe('UpdatePage', () => {
   it('offers the update when one is available', () => {
@@ -37,15 +41,29 @@ describe('UpdatePage', () => {
     expect(screen.queryByRole('button', { name: 'Update now' })).toBeNull()
   })
 
-  it('shows Download in progress, then Install, on the track', () => {
-    useUpdateStore.setState({ status: 'updating', stage: 'download' })
-    const { rerender } = render(<UpdatePage />)
-    expect([stop('download'), stop('install'), stop('ready')]).toEqual(['now', 'todo', 'todo'])
-    expect(screen.getByTestId('update-subtitle').textContent).toBe('Downloading…')
+  it.each([
+    ['idle', null, null, ['todo: Download', 'todo: Approval', 'todo: Install']],
+    ['updating', 'download', 62, ['now: Downloading 62%', 'todo: Approval', 'todo: Install']],
+    ['updating', 'download', null, ['now: Downloading', 'todo: Approval', 'todo: Install']],
+    ['updating', 'unpack', 100, ['now: Unpacking', 'todo: Approval', 'todo: Install']],
+    ['updating', 'password', 100, ['done: Downloaded', 'wait: Needs you', 'todo: Install']],
+    // No password needed: the approval plate fills by itself.
+    ['updating', 'install', 100, ['done: Downloaded', 'done: Allowed', 'now: Installing']],
+    ['ready', null, 100, ['done: Downloaded', 'done: Allowed', 'done: Installed']],
+    ['failed', 'download', 40, ['fail: Failed', 'todo: Approval', 'todo: Install']],
+    ['failed', 'password', 100, ['done: Downloaded', 'fail: Declined', 'todo: Install']],
+    ['failed', 'install', 100, ['done: Downloaded', 'done: Allowed', 'fail: Failed']],
+  ] as const)('draws the plates for %s / %s / %s', (status, stage, progress, expected) => {
+    useUpdateStore.setState({ status, stage, progress })
+    render(<UpdatePage />)
+    expect(plates()).toEqual(expected)
+  })
 
-    useUpdateStore.setState({ stage: 'install' })
-    rerender(<UpdatePage />)
-    expect([stop('download'), stop('install'), stop('ready')]).toEqual(['done', 'now', 'todo'])
+  it('fills the download plate to the percentage', () => {
+    useUpdateStore.setState({ status: 'updating', stage: 'download', progress: 62 })
+    render(<UpdatePage />)
+    expect(screen.getByTestId('update-plate-download').style.getPropertyValue('--rest')).toBe('38%')
+    expect(screen.getByRole('img', { name: 'Downloading 62%' })).toBeInTheDocument()
   })
 
   it('explains the macOS password prompt instead of looking stuck', () => {
@@ -60,7 +78,7 @@ describe('UpdatePage', () => {
     const closeTab = vi.fn()
     useEditorStore.setState({ closeTab })
     render(<UpdatePage />)
-    expect([stop('download'), stop('install'), stop('ready')]).toEqual(['done', 'done', 'done'])
+    expect(screen.getByRole('img', { name: 'Installed' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Restart now' }))
     expect(restart).toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: 'Later' }))
@@ -75,7 +93,7 @@ describe('UpdatePage', () => {
     render(<UpdatePage />)
     expect(screen.getByText("The update didn't finish")).toBeInTheDocument()
     expect(screen.getByTestId('update-subtitle').textContent).toMatch(/Administrator rights were declined, so nothing was changed\./)
-    expect(stop('install')).toBe('fail')
+    expect(plates()[1]).toBe('fail: Declined')
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     expect(startUpdate).toHaveBeenCalled()
 

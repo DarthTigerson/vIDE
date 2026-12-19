@@ -44,6 +44,7 @@ import { EditorBreadcrumb } from './EditorBreadcrumb'
 import { EditorContextMenu } from './EditorContextMenu'
 import { PaneDropZoneOverlay, useCoverNativeViewsWhileDragging } from './PaneDropZoneOverlay'
 import { EmptyEditorBackground } from './EmptyEditorBackground'
+import { EmptyEditorHome } from './EmptyEditorHome'
 import { detectLang } from './utils'
 import { breadcrumbPathForTab, diffFilePathForTab } from './breadcrumbPath'
 import { OpenFileButton } from './OpenFileButton'
@@ -206,7 +207,7 @@ async function afterSaveRefresh(path: string) {
   }
 }
 
-export function Editor() {
+export function Editor({ onNewBrowser }: { onNewBrowser: () => void }) {
   const tabs = useEditorStore((s) => s.tabs)
   const activeTabPath = useEditorStore((s) => s.activeTabPath)
   const layout = useEditorStore((s) => s.layout)
@@ -321,6 +322,7 @@ export function Editor() {
       ) : (
         <div className="flex-1 relative overflow-hidden">
           <EmptyEditorBackground />
+          <EmptyEditorHome onNewBrowser={onNewBrowser} />
           {/* With no tabs there's no EditorPane, so files dragged from the tree land here. */}
           <PaneDropZoneOverlay paneId={collectPaneIds(layout)[0]} centerOnly />
         </div>

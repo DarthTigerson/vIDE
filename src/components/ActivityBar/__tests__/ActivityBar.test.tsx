@@ -157,3 +157,14 @@ describe('ActivityBar dot', () => {
     expect(screen.getByText('3')).toBeTruthy()
   })
 })
+
+describe('ActivityBar groups', () => {
+  it('draws a divider between groups, but none for an empty one', () => {
+    const store = item({ id: 'store', title: 'Store' })
+    const { container, rerender } = render(<ActivityBar side="left" groups={[[item()], [store]]} />)
+    expect(container.querySelectorAll('.h-px')).toHaveLength(1)
+    rerender(<ActivityBar side="left" groups={[[], [store]]} />)
+    expect(container.querySelectorAll('.h-px')).toHaveLength(0)
+    expect(container.firstElementChild!.firstElementChild!.tagName).toBe('BUTTON')
+  })
+})

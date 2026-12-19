@@ -24,6 +24,10 @@ const LAST_ROOT_KEY = 'vide:lastProjectRoot'
 
 interface FileState {
   projectRoot: string | null
+  // False until launch has settled which project this window opens, if any:
+  // until then a null projectRoot means "not known yet", not "none".
+  rootResolved: boolean
+  setRootResolved: () => void
   tree: FileNode[]
   selectedPath: string | null
   expandedPaths: Set<string>
@@ -86,6 +90,8 @@ export const useFileStore = create<FileState>((set, get) => {
 
   return {
   projectRoot: null,
+  rootResolved: false,
+  setRootResolved: () => set({ rootResolved: true }),
   tree: [],
   selectedPath: null,
   expandedPaths: new Set(),
@@ -225,6 +231,7 @@ export const useFileStore = create<FileState>((set, get) => {
   // relaunch still restores whatever project was open; this is just for
   // things like re-running the setup wizard against a clean slate.
   closeProject: () => {
+    window.api.setWindowTitle('')
     window.api.fsWatchRoot(null)
     window.api.gitWatchRoot(null)
     useGitReposStore.getState().setRepos([])

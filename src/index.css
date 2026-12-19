@@ -1159,40 +1159,6 @@ body {
   .alarm-flash-edge { animation: none; opacity: 0.8; }
 }
 
-/* Update page track (VIDE-142, mockup "U1"): the fill eases between stages,
-   comets run along the stretch in progress (the alarm flash's language),
-   and the current stop pulses. */
-.update-track-fill {
-  transition: width 0.6s ease;
-  box-shadow: 0 0 8px rgb(var(--color-accent) / 0.6);
-}
-.update-track-lane span {
-  position: absolute;
-  top: 2px;
-  height: 4px;
-  width: 26%;
-  border-radius: 2px;
-  background: linear-gradient(90deg, transparent, rgb(var(--color-accent)));
-  opacity: 0;
-  animation: update-track-lane 1.2s linear infinite backwards;
-}
-.update-track-lane span:nth-child(2) { animation-delay: 0.4s; }
-.update-track-lane span:nth-child(3) { animation-delay: 0.8s; }
-@keyframes update-track-lane {
-  from { left: -26%; opacity: 0.3; }
-  80%  { opacity: 1; }
-  to   { left: 100%; opacity: 0; }
-}
-.update-track-now { animation: update-track-now 1.4s ease-in-out infinite; }
-@keyframes update-track-now {
-  0%, 100% { box-shadow: 0 0 0 0 rgb(var(--color-accent) / 0.45); }
-  50%      { box-shadow: 0 0 0 10px rgb(var(--color-accent) / 0); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .update-track-lane span, .update-track-now { animation: none; }
-  .update-track-fill { transition: none; }
-}
-
 /* Settings > About's "Checking…" spinner (VIDE-143). */
 .update-check-spin { animation: update-check-spin 0.8s linear infinite; }
 @keyframes update-check-spin { to { transform: rotate(360deg); } }
@@ -1472,4 +1438,31 @@ body {
   .autosave-demo-typed { width: 22ch; }
   .autosave-demo-typing { opacity: 0; }
   .autosave-demo-saved { animation: none; opacity: 1; }
+}
+
+/* Opening a project from the "No project open" page (lib/projectOpenTransition.ts).
+   The layout stays hidden, behind a copy of the empty editor's background,
+   until the project has loaded and it unfolds. */
+[data-project-opening] #main-layout > *,
+[data-project-opening] [data-agent-bar] { opacity: 0; }
+/* On the clicked project's row, only if it takes long enough to notice. */
+.project-opening-line {
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  overflow: hidden;
+  opacity: 0;
+  animation: project-opening-show 0s 0.2s forwards;
+}
+.project-opening-line::after {
+  content: '';
+  position: absolute;
+  inset: 0 70% 0 0;
+  background: rgb(var(--color-accent));
+  animation: project-opening-run 1s ease-in-out infinite alternate;
+}
+@keyframes project-opening-show { to { opacity: 1; } }
+@keyframes project-opening-run { to { transform: translateX(233%); } }
+@media (prefers-reduced-motion: reduce) {
+  .project-opening-line::after { animation: none; right: 0; }
 }

@@ -1,0 +1,115 @@
+/* The Update page's three plates (VIDE-142). Custom properties per plate:
+   --y is its height in the stack, --rest how much of it is still unfilled. */
+.update-plates {
+  --plate-accent: rgb(var(--color-accent));
+  --plate-fail: #f87171;
+  --plate-ease: cubic-bezier(0.3, 0, 0.15, 1);
+  display: block;
+  height: auto;
+  overflow: visible;
+}
+
+.update-plates .plate { transform: translateY(var(--y)); transition: transform 0.55s var(--plate-ease); }
+.update-plates .body { transition: transform 0.35s var(--plate-ease); }
+
+.update-plates .side,
+.update-plates .face {
+  fill: var(--color-panel);
+  stroke: var(--color-fg-subtle);
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+  transition: stroke 0.25s;
+}
+.update-plates .ink,
+.update-plates .over {
+  clip-path: inset(0 var(--rest) 0 0) fill-box;
+  transition: clip-path 0.35s cubic-bezier(0.25, 0.5, 0.4, 1);
+}
+.update-plates .ink { fill: var(--plate-accent); }
+.update-plates .extent { fill: transparent; }
+.update-plates .band { fill: var(--plate-accent); opacity: 0; clip-path: inset(0 100% 0 0) fill-box; }
+
+.update-plates text { font: 700 11px ui-monospace, "SF Mono", Menlo, Consolas, monospace; fill: var(--color-fg-muted); transition: fill 0.2s; }
+.update-plates .over text { fill: var(--color-on-accent); }
+.update-plates .under,
+.update-plates .over,
+.update-plates .icon { transition: opacity 0.2s, clip-path 0.35s cubic-bezier(0.25, 0.5, 0.4, 1); }
+
+.update-plates .icon {
+  fill: none;
+  stroke: var(--color-fg-muted);
+  stroke-width: 3.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  animation: update-plates-icon 0.25s ease-out;
+}
+@keyframes update-plates-icon { from { opacity: 0; } }
+
+/* States */
+.update-plates .is-now :is(.side, .face),
+.update-plates .is-wait :is(.side, .face) { stroke: var(--plate-accent); }
+.update-plates .is-now .under text,
+.update-plates .is-wait .under text { fill: var(--plate-accent); }
+.update-plates .is-now .icon { stroke: var(--color-fg); }
+.update-plates .is-wait .icon { stroke: var(--plate-accent); }
+.update-plates .is-wait .face { stroke-width: 2.6; }
+.update-plates .is-wait .body { transform: translateY(-3px); }
+.update-plates .is-done :is(.side, .face) { stroke: var(--color-fg-muted); }
+.update-plates :is(.is-done, .is-filled) .icon { stroke: var(--color-on-accent); }
+
+/* The same red on every theme, so the ink on it is always dark. */
+.update-plates .is-fail .ink { fill: var(--plate-fail); }
+.update-plates .is-fail .over text { fill: #0f1115; }
+.update-plates .is-fail .icon { stroke: #0f1115; }
+.update-plates .is-fail .body { transform: translate(8px, 5px); }
+
+/* Busy: a band crosses the plate; an empty plate also dips as it works. */
+.update-plates .is-busy { --band: 0.38; }
+.update-plates .is-busy .band { animation: update-plates-sweep 1.9s cubic-bezier(0.45, 0, 0.4, 1) infinite; }
+.update-plates .is-busy .under text { fill: var(--color-fg); }
+.update-plates .is-busy .body { animation: update-plates-press 1.9s cubic-bezier(0.45, 0, 0.2, 1) infinite; }
+.update-plates .is-filled { --band: 0.25; }
+.update-plates .is-filled .band { fill: var(--color-panel); }
+.update-plates .is-filled .body { animation: none; }
+@keyframes update-plates-sweep {
+  0%   { clip-path: inset(0 100% 0 0) fill-box; opacity: var(--band); }
+  50%  { clip-path: inset(0 20% 0 20%) fill-box; }
+  100% { clip-path: inset(0 0 0 100%) fill-box; opacity: var(--band); }
+}
+@keyframes update-plates-press {
+  0%, 100% { transform: translateY(0); }
+  50%      { transform: translateY(5px); }
+}
+
+.update-plates .feed {
+  fill: none;
+  stroke: var(--plate-accent);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+.update-plates .feed.is-on { opacity: 1; }
+
+/* Ready: the words clear, the plates press together, the emblem closes. */
+.update-plates .emblem { fill: none; stroke: var(--color-on-accent); }
+.update-plates .arm { stroke-width: 9.5; opacity: 0; transform: translate(var(--dx), var(--dy)); }
+.update-plates .inner { stroke-width: 2.2; opacity: 0; }
+.update-plates .core { fill: var(--color-on-accent); stroke: none; opacity: 0; }
+.update-plates.is-ready :is(.under, .over, .icon) { opacity: 0; animation: none; }
+.update-plates.is-ready .arm {
+  --at: calc(0.58s + var(--turn) * 0.11s);
+  opacity: 1;
+  transform: none;
+  transition: transform 0.38s cubic-bezier(0.2, 0.7, 0.2, 1) var(--at), opacity 0.2s linear var(--at);
+}
+.update-plates.is-ready .inner { opacity: 0.6; transition: opacity 0.3s ease-out 1s; }
+.update-plates.is-ready .core { opacity: 1; transition: opacity 0.3s ease-out 1s; }
+
+/* Reduced motion: no travel — a busy plate keeps a still band instead. */
+@media (prefers-reduced-motion: reduce) {
+  .update-plates,
+  .update-plates * { animation: none !important; transition: none !important; }
+  .update-plates .is-busy .band { clip-path: inset(0 35% 0 35%) fill-box; opacity: var(--band); }
+}

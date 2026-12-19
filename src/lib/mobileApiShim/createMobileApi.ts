@@ -321,6 +321,7 @@ export function createMobileApi(wsUrl: string): Window['api'] {
     onMenuOpenSettings: stubOn(),
     onMenuNewFile: stubOn(),
     onMenuNewFolder: stubOn(),
+    onMenuNewBrowserTab: stubOn(),
     onMenuNewTerminal: stubOn(),
     onMenuReloadActive: stubOn(),
     onMenuReopenClosedTab: stubOn(),

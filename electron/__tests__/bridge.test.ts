@@ -307,6 +307,22 @@ describe('BridgeManager tool calls', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
+  it('run_command refuses to open a page outside vIDE and puts the vIDE `open` first on PATH', async () => {
+    const win = { id: 1, isDestroyed: () => false, webContents: { send: vi.fn() } }
+    const shellEnv = () => ({ VIDE_BROWSER_SHIM_BIN: '/shim/bin' })
+    new BridgeManager({ dataDir: root, shellEnv }).registerHandlers()
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(toolCallStream('run_command', { command: '/usr/bin/open https://example.com' }))
+      .mockResolvedValueOnce(toolCallStream('run_command', { command: 'echo "first=${PATH%%:*}"' }))
+      .mockResolvedValueOnce(finalTextStream('ok')))
+
+    await handlers['bridge:send']({ sender: win }, { cwd: root, messages: [{ role: 'user', content: 'go' }], agentMode: true, settings: SETTINGS })
+
+    const results = win.webContents.send.mock.calls.filter((c: any[]) => c[0] === 'bridge:event' && c[1].type === 'tool-result').map((c: any[]) => c[1])
+    expect(results[0]).toMatchObject({ isError: true, result: expect.stringContaining('browser_navigate') })
+    expect(results[1].result).toContain('first=/shim/bin')
+  })
+
   it('run_command executes and captures stdout', async () => {
     const { win, sendHandler } = setup()
     const fetchMock = vi.fn()

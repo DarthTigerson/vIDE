@@ -150,6 +150,16 @@ describe('UpdateChecker', () => {
     expect(checker.getStatus().failed).toBe(true)
   })
 
+  it('shares one request between checks that overlap', async () => {
+    const fetchMock = vi.fn(async () => ({ ok: true, json: async () => [] }))
+    vi.stubGlobal('fetch', fetchMock)
+    const checker = new UpdateChecker('0.1.0')
+    await Promise.all([checker.check(), checker.check()])
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    await checker.check()
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
   it('swallows fetch errors without throwing', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')))
     const checker = new UpdateChecker('0.1.0')

@@ -1,7 +1,7 @@
 // Renderer-side helpers for update severity (see electron/updateChecker.ts).
 
-// Set once a critical release is seen; on the next launch main.tsx shows the
-// Update required wall instead of the app until vIDE is at least this
+// Set once a critical release is seen, by the launch check or during a session;
+// main.tsx then shows the Update required wall at launch, instead of the app until vIDE is at least this
 // version. Deliberately outside every vIDE Sync prefix (configRepoStore's
 // CATEGORY_PREFIXES): it describes this machine's install, not a setting.
 export const REQUIRED_VERSION_KEY = 'vide:update:requiredVersion'
