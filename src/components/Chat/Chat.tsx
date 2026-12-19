@@ -27,6 +27,7 @@ import { CostPanel } from '@/components/UsagePanel/CostPanel'
 import { isShiftEnterKeydown, SHIFT_ENTER_SEQUENCE } from './shiftEnterSequence'
 import { legacyAltArrowSequence } from '@/components/Terminal/altArrowSequence'
 import { isMac } from '@/lib/platform'
+import { fitTerminal } from '@/lib/fitTerminal'
 import { wrapBracketedPaste } from '@/lib/sendSelectionToAssistant'
 import { createFilePathLinkProvider, createFilePathActivateHandler, createUrlLinkProvider, createUrlActivateHandler, joinedSelectionText, openUrlInBrowserTab } from './terminalLinks'
 
@@ -40,6 +41,18 @@ interface AssistantTerminal {
   fit: FitAddon
   cleanupData: () => void
   onDataDisposable: { dispose: () => void }
+}
+
+// Background sessions keep running while their host is display:none, so they
+// need the panel's real size too. Their host is shown just long enough to
+// measure; this is synchronous, so nothing paints in between.
+function fitSession(terminal: AssistantTerminal): boolean {
+  const { style } = terminal.host
+  const display = style.display
+  style.display = 'block'
+  const fitted = fitTerminal(terminal)
+  style.display = display
+  return fitted
 }
 
 function createXTerm(themeId: ThemeId, panelStyle: PanelStyle, fontSize: number): XTerm {
@@ -306,8 +319,7 @@ export function Chat() {
     const activeTerminal = terminalsRef.current[activeInstanceId]
     if (activeTerminal) {
       requestAnimationFrame(() => {
-        activeTerminal.fit.fit()
-        if (hasValidSize(activeTerminal.xterm.cols, activeTerminal.xterm.rows)) {
+        if (fitTerminal(activeTerminal)) {
           window.api.claudeResize(activeInstanceId, activeTerminal.xterm.cols, activeTerminal.xterm.rows)
         }
       })
@@ -354,12 +366,11 @@ export function Chat() {
       const terminal = terminalsRef.current[id]
       if (!terminal) return
       terminal.xterm.options.fontSize = instanceFontOverrides[id] ?? fontSize
-      terminal.fit.fit()
       // A font-size change resizes the cell grid (more/fewer cols and rows fit
       // the same pixel area). Without relaying that to the PTY, the CLI keeps
       // rendering for its old dimensions until some other resize (e.g. dragging
       // the pane) happens to sync it — producing a visibly broken TUI layout.
-      if (hasValidSize(terminal.xterm.cols, terminal.xterm.rows)) {
+      if (fitSession(terminal)) {
         window.api.claudeResize(id, terminal.xterm.cols, terminal.xterm.rows)
       }
     })
@@ -370,8 +381,7 @@ export function Chat() {
       const terminal = terminalsRef.current[id]
       if (!terminal) return
       terminal.xterm.options.fontFamily = font
-      terminal.fit.fit()
-      if (hasValidSize(terminal.xterm.cols, terminal.xterm.rows)) {
+      if (fitSession(terminal)) {
         window.api.claudeResize(id, terminal.xterm.cols, terminal.xterm.rows)
       }
     })
@@ -385,8 +395,7 @@ export function Chat() {
       const activeTerminal = terminalsRef.current[activeId]
       if (!activeTerminal) return
 
-      activeTerminal.fit.fit()
-      if (hasValidSize(activeTerminal.xterm.cols, activeTerminal.xterm.rows)) {
+      if (fitTerminal(activeTerminal)) {
         window.api.claudeResize(activeId, activeTerminal.xterm.cols, activeTerminal.xterm.rows)
       }
     })
