@@ -1,6 +1,7 @@
 import { useEditorSettingsStore } from '@/stores/editorSettingsStore'
 import { ClaudeIcon } from '@/components/ActivityBar/ActivityBar'
-import { ExplainIcon } from '@/components/Editor/SelectionBar'
+import { ExplainIcon, InlineEditIcon } from '@/components/Editor/SelectionBar'
+import { useInlineEditSettingsStore } from '@/stores/inlineEditSettingsStore'
 import { PreviewFrame, MiniCode } from './primitives'
 
 // Live pictures for Settings › Editor (VIDE-145).
@@ -45,6 +46,7 @@ export function WordWrapPreview() {
 
 export function SelectionBarPreview() {
   const enabled = useEditorSettingsStore((s) => s.selectionBarEnabled)
+  const inlineEdit = useInlineEditSettingsStore((s) => s.enabled)
   return (
     <PreviewFrame testId="selection-bar-preview">
       <div className="px-2.5 pb-2 pt-1.5 font-mono text-[11px] leading-[1.75]">
@@ -52,6 +54,8 @@ export function SelectionBarPreview() {
           {enabled && (
             <span data-testid="selection-bar-sample" className="flex items-center gap-1.5 rounded-sm border border-border bg-popover px-1.5 py-0.5 text-fg-muted">
               <ClaudeIcon />
+              {inlineEdit && <InlineEditIcon />}
+              <span className="h-3.5 w-px bg-border" />
               <ExplainIcon />
             </span>
           )}

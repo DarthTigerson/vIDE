@@ -12,8 +12,8 @@ import { addEditorCommand } from './editorCommand'
 // large file could put the whole file into a single argv element, risking
 // an ARG_MAX spawn failure and, well below that threshold, silently burning
 // significant subscription quota on an oversized request. Selections over
-// this cap are rejected before any request is sent (see submit()).
-const MAX_SELECTION_CHARS = 4000
+// this cap are rejected before any request is sent (see openInlineEdit()).
+export const MAX_SELECTION_CHARS = 4000
 
 // Unlike autocomplete's postProcessCompletion, this must NOT unconditionally
 // trim(): the replacement text is inserted via executeEdits over a selection
@@ -33,6 +33,36 @@ export function postProcessEditText(raw: string): string {
 
   const fenced = text.match(/```[a-zA-Z0-9]*\n([\s\S]*?)\n?```/)
   return fenced ? fenced[1] : text
+}
+
+const TOO_LONG_MESSAGE = `Too much code for Inline Edit. Select up to ${MAX_SELECTION_CHARS.toLocaleString('en-US')} characters.`
+
+type SelectionEditor = Pick<Monaco.editor.ICodeEditor, 'getSelection' | 'getModel'>
+
+export function isSelectionTooLongForInlineEdit(editor: SelectionEditor): boolean {
+  const selection = editor.getSelection()
+  return !!selection && (editor.getModel()?.getValueLengthInRange(selection) ?? 0) > MAX_SELECTION_CHARS
+}
+
+// Opens the prompt under the selection: Cmd+K and the selection bar's button.
+export function openInlineEdit(editor: SelectionEditor): void {
+  if (!useInlineEditSettingsStore.getState().enabled) return
+  if (useInlineEditStore.getState().status !== 'idle') {
+    cancelInlineEdit()
+  }
+
+  const selection = editor.getSelection()
+  if (!selection) return
+
+  const target: InlineEditTarget = {
+    startLineNumber: selection.startLineNumber,
+    startColumn: selection.startColumn,
+    endLineNumber: selection.endLineNumber,
+    endColumn: selection.endColumn,
+  }
+
+  if (isSelectionTooLongForInlineEdit(editor)) useInlineEditStore.getState().refuse(editor, target, TOO_LONG_MESSAGE)
+  else useInlineEditStore.getState().openPrompt(editor, target)
 }
 
 export function registerInlineEditCommands(
@@ -284,12 +314,9 @@ export function registerInlineEditCommands(
     const range = targetRange(target)
     const selection = model.getValueInRange(range)
 
-    // Reject oversized selections before spawning anything — see
-    // MAX_SELECTION_CHARS above. This is a pre-flight validation failure,
-    // not a mid-generation one, so it doesn't go through the fail()/
-    // error-display path built for the latter.
+    // Already checked on opening, but the file can change under an open prompt.
     if (selection.length > MAX_SELECTION_CHARS) {
-      useInlineEditStore.getState().closePrompt()
+      useInlineEditStore.getState().refuse(editor, target, TOO_LONG_MESSAGE)
       return
     }
 
@@ -343,24 +370,7 @@ export function registerInlineEditCommands(
     editor.focus()
   }
 
-  addEditorCommand(editor, monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyK, () => {
-    if (!useInlineEditSettingsStore.getState().enabled) return
-    if (useInlineEditStore.getState().status !== 'idle') {
-      cancelInlineEdit()
-    }
-
-    const selection = editor.getSelection()
-    if (!selection) return
-
-    const target: InlineEditTarget = {
-      startLineNumber: selection.startLineNumber,
-      startColumn: selection.startColumn,
-      endLineNumber: selection.endLineNumber,
-      endColumn: selection.endColumn,
-    }
-
-    useInlineEditStore.getState().openPrompt(editor, target)
-  })
+  addEditorCommand(editor, monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyK, () => openInlineEdit(editor))
 
   function acceptEdit() {
     const state = useInlineEditStore.getState()

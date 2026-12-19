@@ -2,11 +2,17 @@ import type { ReactNode } from 'react'
 import { selectActiveSession, useClaudeStore } from '@/stores/claudeStore'
 import { useLlamaModelsStore } from '@/stores/llamaModelsStore'
 import { agentLabel, isTerminalKind } from '@/lib/agentKinds'
+import { useInlineEditSettingsStore } from '@/stores/inlineEditSettingsStore'
 import { useActiveModelBusy } from '@/lib/modelBusy'
 import { SessionIcon } from '@/components/ActivityBar/SessionIcon'
 import { BAR_HEIGHT, placeSelectionBar, type SelectionBarAnchor } from './selectionBarAnchor'
 
 const TOOLTIP_ROOM = 30
+
+// Matches the classes below: 30px buttons, 2px gaps, 3px padding and a border.
+function barWidth(buttons: number, divider: boolean): number {
+  return buttons * 30 + (buttons - 1) * 2 + (divider ? 5 : 0) + 8
+}
 
 function BarButton({ label, disabled, tooltipBelow, onClick, children }: {
   label: string
@@ -38,18 +44,22 @@ function BarButton({ label, disabled, tooltipBelow, onClick, children }: {
 
 // The icons over a mouse selection. `getText` is read on click, so the code
 // sent is whatever is highlighted at that moment.
-export function SelectionBar({ anchor, getText, onDone }: {
+// Inline Edit is its own Claude request, so it works whatever the session does.
+export function SelectionBar({ anchor, getText, inlineEditTooLong, onInlineEdit, onDone }: {
   anchor: SelectionBarAnchor
   getText: () => string | null
+  inlineEditTooLong: boolean
+  onInlineEdit: () => void
   onDone: () => void
 }) {
   const session = useClaudeStore(selectActiveSession)
   const llamaModels = useLlamaModelsStore((s) => s.models)
   const busy = useActiveModelBusy()
-  if (!session) return null
+  const canInlineEdit = useInlineEditSettingsStore((s) => s.enabled)
+  if (!session && !canInlineEdit) return null
 
-  const canExplain = !isTerminalKind(session.kind)
-  const { top, right } = placeSelectionBar(anchor, canExplain ? 75 : 38)
+  const canExplain = !!session && !isTerminalKind(session.kind)
+  const { top, right } = placeSelectionBar(anchor, barWidth([session, canInlineEdit, canExplain].filter(Boolean).length, canExplain))
   const tooltipBelow = top < TOOLTIP_ROOM
   const run = (send: (text: string) => void) => () => {
     const text = getText()
@@ -66,9 +76,16 @@ export function SelectionBar({ anchor, getText, onDone }: {
       className="absolute z-20 flex -translate-x-full items-center gap-0.5 rounded-sm border border-border bg-popover p-[3px] shadow-lg shadow-black/40"
       style={{ top, left: right, height: BAR_HEIGHT }}
     >
-      <BarButton label={`Send to ${agentLabel(session.kind, llamaModels)}`} tooltipBelow={tooltipBelow} onClick={run(useClaudeStore.getState().sendSelection)}>
-        <SessionIcon session={session} still />
-      </BarButton>
+      {session && (
+        <BarButton label={`Send to ${agentLabel(session.kind, llamaModels)}`} tooltipBelow={tooltipBelow} onClick={run(useClaudeStore.getState().sendSelection)}>
+          <SessionIcon session={session} still />
+        </BarButton>
+      )}
+      {canInlineEdit && (
+        <BarButton label="Inline Edit" disabled={inlineEditTooLong} tooltipBelow={tooltipBelow} onClick={() => { onInlineEdit(); onDone() }}>
+          <InlineEditIcon />
+        </BarButton>
+      )}
       {canExplain && (
         <>
           <span className="mx-px h-4 w-px bg-border" />
@@ -78,6 +95,16 @@ export function SelectionBar({ anchor, getText, onDone }: {
         </>
       )}
     </div>
+  )
+}
+
+// A text cursor with the AI spark.
+export function InlineEditIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" xmlns="http://www.w3.org/2000/svg">
+      <path d="M4.5 4H6a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4.5M11.5 4H10a2 2 0 0 0-2 2M11.5 20H10a2 2 0 0 1-2-2" />
+      <path fill="currentColor" stroke="none" d="M17 5.5Q18 10 22.5 11Q18 12 17 16.5Q16 12 11.5 11Q16 10 17 5.5z" />
+    </svg>
   )
 }
 

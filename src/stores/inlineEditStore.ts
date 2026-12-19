@@ -18,6 +18,8 @@ interface InlineEditStore {
   errorMessage: string | null
 
   openPrompt: (owner: unknown, target: InlineEditTarget) => void
+  // An edit that can't be asked for: shows why, without a request.
+  refuse: (owner: unknown, target: InlineEditTarget, message: string) => void
   closePrompt: () => void
   startGenerating: (requestId: string) => void
   appendDelta: (requestId: string, text: string) => void
@@ -36,6 +38,10 @@ export const useInlineEditStore = create<InlineEditStore>((set, get) => ({
 
   openPrompt: (owner, target) => set({
     status: 'prompting', owner, target, requestId: null, accumulatedText: '', errorMessage: null,
+  }),
+
+  refuse: (owner, target, message) => set({
+    status: 'error', owner, target, requestId: null, accumulatedText: '', errorMessage: message,
   }),
 
   closePrompt: () => set({

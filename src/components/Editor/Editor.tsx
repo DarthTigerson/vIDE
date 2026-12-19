@@ -28,7 +28,7 @@ import { useGitStore } from '@/stores/gitStore'
 import { useEditorSettingsStore } from '@/stores/editorSettingsStore'
 import { useClaudeStore } from '@/stores/claudeStore'
 import { registerAutocompleteProvider } from '@/lib/monacoAutocomplete'
-import { registerInlineEditCommands } from '@/lib/inlineEditMonaco'
+import { isSelectionTooLongForInlineEdit, openInlineEdit, registerInlineEditCommands } from '@/lib/inlineEditMonaco'
 import { registerLspProviders } from '@/lib/lspClient'
 import { registerModelPath } from '@/lib/lspModelRegistry'
 import { editorSelectionForAssistant, toRelativePath } from '@/lib/sendSelectionToAssistant'
@@ -859,6 +859,8 @@ function EditorPane({ paneId }: { paneId: string }) {
               <SelectionBar
                 anchor={selectionBar}
                 getText={() => editorSelectionForAssistant(findEditor, activeTab.path, projectRoot)}
+                inlineEditTooLong={isSelectionTooLongForInlineEdit(findEditor)}
+                onInlineEdit={() => openInlineEdit(findEditor)}
                 onDone={() => setSelectionBar(null)}
               />
             )}

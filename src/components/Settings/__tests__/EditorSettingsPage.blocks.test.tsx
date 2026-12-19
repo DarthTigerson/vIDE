@@ -42,6 +42,15 @@ describe('EditorSettingsPage — feature blocks', () => {
     expect(screen.queryByTestId('autosave-dirty-dot')).toBeNull()
   })
 
+  it('previews the selection bar while it is on', () => {
+    const { rerender } = render(<EditorSettingsPage />)
+    expect(screen.getByTestId('selection-bar-sample').querySelectorAll('svg')).toHaveLength(3)
+    useEditorSettingsStore.setState({ selectionBarEnabled: false })
+    rerender(<EditorSettingsPage />)
+    expect(screen.queryByTestId('selection-bar-sample')).toBeNull()
+    useEditorSettingsStore.setState({ selectionBarEnabled: true })
+  })
+
   it('previews word wrap and the markdown mode', () => {
     const { rerender } = render(<EditorSettingsPage />)
     expect(screen.getByTestId('word-wrap-preview').querySelector('[data-wrap]')).toHaveAttribute('data-wrap', 'false')

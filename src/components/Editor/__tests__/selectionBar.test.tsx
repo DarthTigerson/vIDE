@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { SelectionBar } from '../SelectionBar'
 import { attachSelectionBar, placeSelectionBar } from '../selectionBarAnchor'
 import { useClaudeStore } from '@/stores/claudeStore'
+import { useInlineEditSettingsStore } from '@/stores/inlineEditSettingsStore'
 import { useBridgeStore } from '@/stores/bridgeStore'
 
 const view = { left: 50, right: 600, height: 400 }
@@ -76,14 +77,16 @@ describe('attachSelectionBar', () => {
 
 describe('SelectionBar', () => {
   const onDone = vi.fn()
-  function setup(kind: string, state = {}) {
+  const onInlineEdit = vi.fn()
+  const labels = () => screen.getAllByRole('button').map((b) => b.getAttribute('aria-label'))
+  function setup(kind: string | null, state = {}, tooLong = false) {
     useClaudeStore.setState({
-      instances: [{ id: 's1', kind, hue: '#D97757' } as any], activeInstanceId: 's1',
+      instances: kind ? [{ id: 's1', kind, hue: '#D97757' } as any] : [], activeInstanceId: kind ? 's1' : '',
       pendingInjection: null, injectionFollowUp: null, busyByInstance: {}, waitingByInstance: {}, ...state,
     })
-    render(<SelectionBar anchor={anchor} getText={() => 'In a.ts (line 1): x'} onDone={onDone} />)
+    render(<SelectionBar anchor={anchor} getText={() => 'In a.ts (line 1): x'} inlineEditTooLong={tooLong} onInlineEdit={onInlineEdit} onDone={onDone} />)
   }
-  beforeEach(() => { onDone.mockClear(); useBridgeStore.setState({ conversations: {} }) })
+  beforeEach(() => { onDone.mockClear(); onInlineEdit.mockClear(); useInlineEditSettingsStore.setState({ enabled: true }); useBridgeStore.setState({ conversations: {} }) })
   afterEach(cleanup)
 
   it('Send pastes the code for the active model without sending it', () => {
@@ -112,9 +115,37 @@ describe('SelectionBar', () => {
     expect(useClaudeStore.getState().pendingInjection).not.toBeNull()
   })
 
-  it('offers only Send for a plain terminal', () => {
+  it('puts Inline Edit next to Send, also while the model works', () => {
+    setup('claude', { busyByInstance: { s1: true } })
+    expect(labels()).toEqual(['Send to Claude Code', 'Inline Edit', 'Explain'])
+    fireEvent.click(screen.getByRole('button', { name: 'Inline Edit' }))
+    expect(onInlineEdit).toHaveBeenCalledOnce()
+    expect(onDone).toHaveBeenCalled()
+    expect(useClaudeStore.getState().pendingInjection).toBeNull()
+  })
+
+  it('greys Inline Edit out for too much code', () => {
+    setup('claude', {}, true)
+    const button = screen.getByRole('button', { name: 'Inline Edit' })
+    expect(button).toHaveAttribute('aria-disabled', 'true')
+    fireEvent.click(button)
+    expect(onInlineEdit).not.toHaveBeenCalled()
+  })
+
+  it('offers Inline Edit without a session, and nothing at all once that is off', () => {
+    setup(null)
+    expect(labels()).toEqual(['Inline Edit'])
+    cleanup()
+    useInlineEditSettingsStore.setState({ enabled: false })
+    setup('claude')
+    expect(labels()).toEqual(['Send to Claude Code', 'Explain'])
+    cleanup()
+    setup(null)
+    expect(screen.queryByRole('toolbar')).toBeNull()
+  })
+
+  it('has no Explain for a plain terminal', () => {
     setup('terminal')
-    expect(screen.queryByRole('button', { name: 'Explain' })).toBeNull()
-    expect(screen.getByRole('button', { name: 'Send to Terminal' })).toBeInTheDocument()
+    expect(labels()).toEqual(['Send to Terminal', 'Inline Edit'])
   })
 })

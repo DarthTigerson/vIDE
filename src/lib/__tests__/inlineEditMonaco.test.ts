@@ -1,5 +1,38 @@
-import { describe, it, expect } from 'vitest'
-import { postProcessEditText } from '../inlineEditMonaco'
+import { beforeEach, describe, it, expect } from 'vitest'
+import { isSelectionTooLongForInlineEdit, MAX_SELECTION_CHARS, openInlineEdit, postProcessEditText } from '../inlineEditMonaco'
+import { useInlineEditStore } from '@/stores/inlineEditStore'
+import { useInlineEditSettingsStore } from '@/stores/inlineEditSettingsStore'
+
+describe('openInlineEdit', () => {
+  const target = { startLineNumber: 1, startColumn: 1, endLineNumber: 3, endColumn: 2 }
+  const editorWith = (length: number) => ({ getSelection: () => target, getModel: () => ({ getValueLengthInRange: () => length }) }) as any
+  beforeEach(() => {
+    useInlineEditStore.getState().reset()
+    useInlineEditSettingsStore.setState({ enabled: true })
+  })
+
+  it('opens the prompt on the selection', () => {
+    const editor = editorWith(MAX_SELECTION_CHARS)
+    openInlineEdit(editor)
+    expect(useInlineEditStore.getState()).toMatchObject({ status: 'prompting', owner: editor, target })
+    expect(isSelectionTooLongForInlineEdit(editor)).toBe(false)
+  })
+
+  it('says why instead when there is too much code', () => {
+    const editor = editorWith(MAX_SELECTION_CHARS + 1)
+    openInlineEdit(editor)
+    expect(useInlineEditStore.getState()).toMatchObject({
+      status: 'error', owner: editor, target, errorMessage: 'Too much code for Inline Edit. Select up to 4,000 characters.',
+    })
+    expect(isSelectionTooLongForInlineEdit(editor)).toBe(true)
+  })
+
+  it('does nothing while the setting is off', () => {
+    useInlineEditSettingsStore.setState({ enabled: false })
+    openInlineEdit(editorWith(10))
+    expect(useInlineEditStore.getState().status).toBe('idle')
+  })
+})
 
 describe('postProcessEditText', () => {
   it('passes through a plain single-line replacement unchanged', () => {

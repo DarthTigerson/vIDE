@@ -53,7 +53,7 @@ export function EditorSettingsPage() {
 
         <FeatureBlock
           title="Selection bar"
-          description="Highlight code with the mouse to send it to the active model, or have it explained. Explain is off while the model is working."
+          description="Highlight code with the mouse to send it to the active model, change it with Inline Edit, or have it explained. Explain is off while the model is working."
           toggle={{ checked: selectionBarEnabled, onChange: setSelectionBarEnabled }}
           preview={<SelectionBarPreview />}
         />
