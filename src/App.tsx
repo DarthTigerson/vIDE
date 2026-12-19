@@ -4,6 +4,9 @@ import * as monaco from 'monaco-editor'
 import { Group, Panel, Separator, type Layout, type LayoutChangedMeta, type PanelImperativeHandle } from 'react-resizable-panels'
 import { SIDEBAR_PANEL, CHAT_PANEL, clampRem, remToPercent, percentToRem, percentLimits, loadRem } from '@/lib/remPanelSize'
 import { openNewBrowserTab } from '@/lib/openBrowserTab'
+import { startClosedHistory } from '@/stores/closedHistoryStore'
+import { MAIN_PANEL_GROUP_ID } from '@/lib/projectOpenTransition'
+import { ProjectOpenTransition } from '@/components/Editor/ProjectOpenTransition'
 import { syncOpenTabsFromDisk } from '@/lib/syncOpenTabsFromDisk'
 import { refreshRepoStatuses } from '@/lib/refreshRepoStatuses'
 import { restoreEditorSession, startEditorSessionPersistence } from '@/lib/editorSession'
@@ -133,7 +136,7 @@ import { useNotificationSoundSettingsStore, playNotificationSound } from './stor
 import { useConfigRepoStore } from './stores/configRepoStore'
 import { startThemeShuffle } from './stores/themeShuffleStore'
 import { useStoreStore } from './stores/storeStore'
-import type { AssistantKind, MemoryBreakdown } from './types/api'
+import type { AssistantKind, MemoryBreakdown, SessionData } from './types/api'
 
 // Rendered once at the app root rather than per-TabBar: Cmd+W is handled here,
 // and the prompt has to appear whichever route asked to close the tab.
@@ -167,7 +170,6 @@ const MEMORY_POLL_INTERVAL_MS = 3000
 // everyone starts once from the new rem defaults instead of a converted guess.
 const SIDEBAR_WIDTH_KEY = 'vide:layout:sidebarWidthRem'
 const CHAT_WIDTH_KEY = 'vide:layout:chatWidthRem'
-const MAIN_PANEL_GROUP_ID = 'main-layout'
 // The initial-project pull below must run once per page load: main hands the
 // project out exactly once, so StrictMode's dev-only second effect run got
 // null and restoreRoot() loaded the last project over the requested one.
@@ -224,7 +226,11 @@ export default function App() {
     running: isLlamaKind(o.kind) ? Boolean(llamaRuns[llamaModelId(o.kind)]?.running) : undefined,
   }))
   const repoName = projectRoot ? projectRoot.split('/').pop() : null
-  const [leftPanel, setLeftPanel] = useState<'files' | 'search' | 'git' | 'mobile' | 'graphify' | 'todos' | 'notes' | 'scripts' | 'llama' | 'settings' | 'apps' | `app:${string}` | null>('files')
+  const [requestedPanel, setLeftPanel] = useState<'files' | 'search' | 'git' | 'mobile' | 'graphify' | 'todos' | 'notes' | 'scripts' | 'llama' | 'settings' | 'apps' | `app:${string}` | null>('files')
+  // No project, no file tree: the empty editor offers to open one instead
+  // (EmptyEditorHome). Derived, so the tree is back as soon as a project is.
+  const noProject = useFileStore((s) => s.rootResolved && s.projectRoot === null)
+  const leftPanel = noProject && requestedPanel === 'files' ? null : requestedPanel
   const appFavorites = useAppFavoritesStore((s) => s.favorites)
   const placeFavorite = useAppFavoritesStore((s) => s.place)
   const unfavoriteApp = useAppFavoritesStore((s) => s.unfavorite)
@@ -379,7 +385,8 @@ export default function App() {
   function onMainLayoutChanged(layout: Layout, meta: LayoutChangedMeta) {
     if (layout.sidebar !== undefined) {
       const collapsed = layout.sidebar <= 0
-      if (collapsed && !sidebarCollapsedRef.current) setLeftPanel(null)
+      // Not when it collapsed only because there is no project to show a tree of.
+      if (collapsed && !sidebarCollapsedRef.current) setLeftPanel((p) => (p === 'files' && !useFileStore.getState().projectRoot ? p : null))
       sidebarCollapsedRef.current = collapsed
     }
     if (!meta.isUserInteraction) return
@@ -433,19 +440,25 @@ export default function App() {
 
   // No project open means no assistant terminal to show, so the chat panel
   // is forced closed (and its toggle disabled, see the ActivityBar item
-  // below) rather than sitting open on an empty state. Auto-reopens the
-  // moment a project first resolves — on launch restore or a fresh Open
-  // Folder — but a later project SWITCH (already had one, picked another)
-  // doesn't re-force it open, respecting whatever the user set it to.
+  // below) rather than sitting open on an empty state. Each project gets
+  // its panels back the way it left them (see the session load below). One
+  // with nothing saved opens the agent panel if it's the first project this
+  // window opens, and otherwise leaves both panels as they are.
   const hadProjectRef = useRef(false)
+  // The project whose panels are on screen: until its session has loaded they
+  // are still the previous project's, and must not be saved as its own.
+  const panelsRootRef = useRef<string | null>(null)
   useEffect(() => {
-    if (!projectRoot) {
-      useClaudeStore.getState().setChatVisible(false)
-    } else if (!hadProjectRef.current) {
-      useClaudeStore.getState().setChatVisible(true)
-    }
-    hadProjectRef.current = !!projectRoot
+    if (!projectRoot) useClaudeStore.getState().setChatVisible(false)
   }, [projectRoot])
+
+  function restorePanels(root: string, saved: SessionData['panels']) {
+    if (typeof saved?.agent === 'boolean') useClaudeStore.getState().setChatVisible(saved.agent)
+    else if (!hadProjectRef.current) useClaudeStore.getState().setChatVisible(true)
+    if (typeof saved?.side === 'boolean') setLeftPanel((p) => (saved.side ? p ?? lastLeftPanelRef.current : null))
+    hadProjectRef.current = true
+    panelsRootRef.current = root
+  }
 
   // Restores the stacked Claude sessions (count + hue, never conversation
   // content — that's the CLI's own --continue/--resume, not vIDE's job) for
@@ -457,10 +470,15 @@ export default function App() {
   // so it can sweep in their terminals when it comes back switched on.
   useEffect(() => {
     resetBottomTerminal()
-    if (!projectRoot) return
+    panelsRootRef.current = null
+    if (!projectRoot) {
+      hadProjectRef.current = false
+      return
+    }
     let cancelled = false
     window.api.sessionLoad(projectRoot).then(async (data) => {
       if (cancelled) return
+      restorePanels(projectRoot, data?.panels)
       useClaudeStore.getState().loadInstancesFromSession(data)
       await restoreEditorSession(projectRoot, data)
       if (!cancelled) restoreBottomTerminal(projectRoot, data)
@@ -468,14 +486,22 @@ export default function App() {
     return () => { cancelled = true }
   }, [projectRoot])
 
+  const sideOpen = leftPanel !== null
+  useEffect(() => {
+    if (!projectRoot || panelsRootRef.current !== projectRoot) return
+    void window.api.sessionSave(projectRoot, { panels: { side: sideOpen, agent: chatVisible } })
+  }, [projectRoot, sideOpen, chatVisible])
+
   useEffect(() => startEditorSessionPersistence(), [])
+  useEffect(() => startClosedHistory(), [])
   useEffect(() => startBottomTerminalPersistence(), [])
 
   // Search/Git/Mobile Display/Graphify only make sense with a project open
   // (their ActivityBar icons disappear entirely when projectRoot is null,
-  // see primaryActivityBar below) — fall back to Explorer so a project
-  // closing mid-session doesn't strand the sidebar (or a later Cmd+B
-  // reopen, which restores lastLeftPanelRef) on a now-icon-less panel.
+  // see primaryActivityBar below) — fall back to the file tree (hidden until
+  // a project opens), so a project closing mid-session doesn't strand the
+  // sidebar (or a later Cmd+B reopen, which restores lastLeftPanelRef) on a
+  // now-icon-less panel.
   useEffect(() => {
     if (projectRoot) return
     const isProjectOnly = (p: typeof leftPanel) =>
@@ -538,11 +564,13 @@ export default function App() {
     if (initialProjectRequested) return
     initialProjectRequested = true
     ;(async () => {
-      const initialProject = await window.api.getInitialProject()
-      if (initialProject) {
-        useFileStore.getState().openProjectAt(initialProject)
-      } else {
-        useFileStore.getState().restoreRoot()
+      try {
+        const initialProject = await window.api.getInitialProject()
+        if (initialProject) await useFileStore.getState().openProjectAt(initialProject)
+        // '' is a blank window (File > New Window): nothing to restore.
+        else if (initialProject === null) await useFileStore.getState().restoreRoot()
+      } finally {
+        useFileStore.getState().setRootResolved()
       }
     })()
   }, [])
@@ -862,8 +890,15 @@ export default function App() {
 
   useEffect(() => {
     return window.api.onMenuNewFolder(() => {
+      if (!useFileStore.getState().projectRoot) return
       setLeftPanel('files')
       useSidebarUiStore.getState().requestCreate('directory')
+    })
+  }, [])
+
+  useEffect(() => {
+    return window.api.onMenuNewBrowserTab(() => {
+      openNewBrowser()
     })
   }, [])
 
@@ -903,9 +938,17 @@ export default function App() {
     })
   }, [])
 
+  // Hiding or showing nothing would only lose the file tree for the next project.
+  function toggleSidebar() {
+    setLeftPanel((p) => {
+      const treeHidden = useFileStore.getState().projectRoot === null && (p ?? lastLeftPanelRef.current) === 'files'
+      return treeHidden ? 'files' : p !== null ? null : lastLeftPanelRef.current
+    })
+  }
+
   useEffect(() => {
     return window.api.onMenuToggleSidebar(() => {
-      setLeftPanel((p) => (p !== null ? null : lastLeftPanelRef.current))
+      toggleSidebar()
     })
   }, [])
 
@@ -926,7 +969,7 @@ export default function App() {
       if (!isToggleSidebar) return
       e.preventDefault()
       e.stopPropagation()
-      setLeftPanel((p) => (p !== null ? null : lastLeftPanelRef.current))
+      toggleSidebar()
     }
     window.addEventListener('keydown', onKeyDown, true)
     return () => window.removeEventListener('keydown', onKeyDown, true)
@@ -996,13 +1039,13 @@ export default function App() {
           // appears nowhere (null here).
           const togglePanel = (id: NonNullable<typeof leftPanel>) => () => setLeftPanel((p) => (p === id ? null : id))
           const lockedItems: ActivityBarItem[] = [
-            {
+            ...(noProject ? [] : [{
               id: 'files',
               icon: <FilesIcon />,
               title: 'Site Tree',
               active: leftPanel === 'files',
               onClick: togglePanel('files'),
-            },
+            }]),
             ...(projectRoot ? [{
               id: 'search',
               icon: <SearchIcon />,
@@ -1226,7 +1269,7 @@ export default function App() {
           <Panel key="center" id="center">
             <Group id="center-column" orientation="vertical">
               <Panel id="editor" minSize="15%">
-                <Editor />
+                <Editor onNewBrowser={openNewBrowser} />
               </Panel>
               {bottomTerminalEnabled && (
                 <>
@@ -1263,6 +1306,7 @@ export default function App() {
           )
 
           const claudeActivityBar = projectRoot && (
+        <div data-agent-bar className="flex shrink-0">
         <ActivityBar
           side={mirrored ? 'left' : 'right'}
           showAccent={false}
@@ -1399,6 +1443,7 @@ export default function App() {
             ],
           ]}
         />
+        </div>
           )
 
           return mirrored ? (
@@ -1444,6 +1489,7 @@ export default function App() {
       )}
       <GitPromptHost />
       <StoreHost />
+      <ProjectOpenTransition />
       <AutocompleteLifecycle />
       <DiscardScratchPromptHost />
       {newSessionMenu && (

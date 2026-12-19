@@ -29,7 +29,8 @@ const secondaryButton = 'flex-1 rounded-md border border-border py-[7px] text-xs
 
 // The footer's autocomplete icon and its panel (mockup "Footer 1"): snooze
 // suggestions, stop or start the model, and the inline diff switch. Always
-// shown, autocomplete on or off, so the footer looks the same either way.
+// shown with a project open, autocomplete on or off, so the footer looks the
+// same either way.
 export function AutocompleteFooter() {
   const state = useAutocompleteRuntimeStore((r) => r.state)
   const enabled = useAutocompleteSettingsStore((s) => s.enabled)

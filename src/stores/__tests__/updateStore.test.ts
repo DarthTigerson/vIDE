@@ -46,7 +46,7 @@ describe('updateStore', () => {
     Object.keys(localStorageStore).forEach((k) => delete localStorageStore[k])
     outputHandler = null
     exitHandler = null
-    useUpdateStore.setState({ available: { version: '0.2.0', url: 'https://example.com', severity: 'normal' }, snoozedVersion: null, status: 'idle', stage: null, failure: null, log: [], changelog: undefined })
+    useUpdateStore.setState({ available: { version: '0.2.0', url: 'https://example.com', severity: 'normal' }, snoozedVersion: null, status: 'idle', stage: null, progress: null, failure: null, log: [], changelog: undefined })
   })
 
   it('starts with no update available and idle status', () => {
@@ -94,6 +94,18 @@ describe('updateStore', () => {
     out('some unrelated line')
     expect(useUpdateStore.getState().stage).toBe('password')
     expect(useUpdateStore.getState().log.map((l) => l.line)).toHaveLength(4)
+  })
+
+  it('tracks the download percentage without putting it in the log, and clears it on a new run', () => {
+    useUpdateStore.getState().startUpdate()
+    out('Downloading vIDE...')
+    expect(useUpdateStore.getState().progress).toBeNull()
+    out('Progress: 42%')
+    expect(useUpdateStore.getState()).toMatchObject({ stage: 'download', progress: 42 })
+    expect(useUpdateStore.getState().log.map((l) => l.line)).toEqual(['Downloading vIDE...'])
+    exitHandler!(1)
+    useUpdateStore.getState().startUpdate()
+    expect(useUpdateStore.getState().progress).toBeNull()
   })
 
   it('flips to ready on a zero exit', () => {

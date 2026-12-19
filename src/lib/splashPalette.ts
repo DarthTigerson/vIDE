@@ -1,4 +1,4 @@
-// Colours for the boot sync splash (src/components/BootSplash/SyncSplash.tsx).
+// Colours for the startup splash (src/components/BootSplash/BootSplash.tsx).
 //
 // Deliberately standalone: it must NOT import themeStore/customThemeStore.
 // Those modules read localStorage and apply the theme at import time, and the

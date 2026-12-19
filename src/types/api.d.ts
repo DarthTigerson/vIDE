@@ -74,6 +74,8 @@ export interface SessionData {
   // fallback when this is absent.
   agentSessions?: { id: string; kind: string; hue: string }[]
   windowBounds?: { x: number; y: number; width: number; height: number; maximized: boolean }
+  // Whether the side panel and the agent panel were open.
+  panels?: { side: boolean; agent: boolean }
   // The bottom terminal (stores/bottomTerminalStore.ts): switch, sides of
   // terminal ids, where each moved terminal came from, and panel height.
   bottomTerminal?: {
@@ -329,6 +331,7 @@ declare global {
       onMenuOpenSettings: (cb: () => void) => () => void
       onMenuNewFile: (cb: () => void) => () => void
       onMenuNewFolder: (cb: () => void) => () => void
+      onMenuNewBrowserTab: (cb: () => void) => () => void
       onMenuNewTerminal: (cb: () => void) => () => void
       onMenuReloadActive: (cb: () => void) => () => void
       onMenuReopenClosedTab: (cb: () => void) => () => void

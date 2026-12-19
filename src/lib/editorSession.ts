@@ -1,3 +1,4 @@
+import { create } from 'zustand'
 import type { SessionData } from '@/types/api'
 import { restoredEditorState, useEditorStore } from '@/stores/editorStore'
 import { useFileStore } from '@/stores/fileStore'
@@ -33,7 +34,8 @@ export function fileBehindTab(path: string): string | null {
 // The project whose tabs are currently in the editor because they were
 // restored (or found nothing to restore). Saving is held off until then:
 // the empty editor a project starts with must not overwrite its saved tabs.
-let restoredRoot: string | null = null
+export const useEditorSessionStore = create<{ restoredRoot: string | null }>(() => ({ restoredRoot: null }))
+const setRestoredRoot = (restoredRoot: string | null) => useEditorSessionStore.setState({ restoredRoot })
 let pending: { root: string; data: SessionData } | null = null
 let timer: ReturnType<typeof setTimeout> | undefined
 
@@ -47,7 +49,7 @@ function flush(): void {
 
 export async function restoreEditorSession(root: string, data: SessionData | null): Promise<void> {
   flush()
-  restoredRoot = null
+  setRestoredRoot(null)
   const contents: Record<string, string> = {}
   const paths = [...new Set(Object.values(data?.paneTabLists ?? {}).flat())]
   await Promise.all(paths.map(async (path) => {
@@ -71,7 +73,7 @@ export async function restoreEditorSession(root: string, data: SessionData | nul
     const state = data ? restoredEditorState(data, contents) : null
     if (state) useEditorStore.setState(state)
   }
-  restoredRoot = root
+  setRestoredRoot(root)
 }
 
 // The root and tabs are captured when the change happens, not when the
@@ -86,7 +88,7 @@ export function startEditorSessionPersistence(): () => void {
       state.activePaneId === prev.activePaneId
     ) return
     const root = useFileStore.getState().projectRoot
-    if (!root || root !== restoredRoot) return
+    if (!root || root !== useEditorSessionStore.getState().restoredRoot) return
     const { layout, paneTabs, paneTabLists, activePaneId, activeTabPath } = state
     pending = { root, data: { layout, paneTabs, paneTabLists, activePaneId, activeTabPath } }
     clearTimeout(timer)
@@ -97,6 +99,6 @@ export function startEditorSessionPersistence(): () => void {
     unsubscribe()
     window.removeEventListener('beforeunload', flush)
     flush()
-    restoredRoot = null
+    setRestoredRoot(null)
   }
 }

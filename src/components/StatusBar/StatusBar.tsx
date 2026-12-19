@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useGitStore, useRepoGitState } from '@/stores/gitStore'
+import { useFileStore } from '@/stores/fileStore'
 import { useGitReposStore } from '@/stores/gitReposStore'
 import { GitIcon } from '@/components/ActivityBar/ActivityBar'
 import { GitActionsMenu } from '@/components/Git/GitActionsMenu'
@@ -25,6 +26,7 @@ import { FooterTooltip } from './FooterTooltip'
 
 export function StatusBar() {
   useAlarmTicker()
+  const hasProject = useFileStore((s) => s.projectRoot !== null)
   const repos = useGitReposStore((s) => s.repos)
   const selectedRepo = useGitReposStore((s) => s.selectedRepo)
   const hasExplicitSelection = useGitReposStore((s) => s.hasExplicitSelection)
@@ -179,10 +181,13 @@ export function StatusBar() {
             </FooterTooltip>
           </div>
         )}
-        {/* Its panel carries the inline diff switch, autocomplete on or off. */}
-        <div className="ml-1 flex">
-          <AutocompleteFooter />
-        </div>
+        {/* Its panel carries the inline diff switch, autocomplete on or off.
+            Neither means anything without a project. */}
+        {hasProject && (
+          <div className="ml-1 flex">
+            <AutocompleteFooter />
+          </div>
+        )}
         <div className="ml-1">
           <FontSizeControl />
         </div>

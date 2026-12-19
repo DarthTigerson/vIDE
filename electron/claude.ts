@@ -28,6 +28,22 @@ const SESSION_HOOK_SETTINGS = {
   hooks: { SessionStart: [{ hooks: [{ type: 'command', command: 'cat > "$VIDE_CLAUDE_SESSION_FILE"' }] }] },
 }
 
+// Asks vIDE before every shell command whether it would open a web page outside
+// vIDE (browserGuard.ts). It goes through the running app's socket rather than
+// starting a process that loads the check each time. -f, the short timeout and
+// `|| true` make any failure allow the command.
+const BROWSER_GUARD_HOOK = {
+  PreToolUse: [{
+    matcher: 'Bash',
+    hooks: [{
+      type: 'command',
+      command:
+        'curl -sf --max-time 2 --unix-socket "$VIDE_BROWSER_SHIM_SOCK" -H "X-Vide-Window-Id: $VIDE_WINDOW_ID" ' +
+        '--data-binary @- http://vide-browser-shim/guard-command || true',
+    }],
+  }],
+}
+
 // Instance ids become filenames and session ids go into the shell command,
 // so both must be plain ids (UUIDs in practice).
 const SAFE_ID = /^[A-Za-z0-9-]+$/
@@ -170,7 +186,8 @@ export class ClaudeManager {
         selectedMode === 'attach' && sessionFile ? restoreCommand(sessionFile) : COMMANDS[selectedMode === 'attach' ? 'new' : selectedMode]
       // One --settings for everything; it is single-quoted in the shell
       // command, so nothing in it may contain an apostrophe.
-      const settings = { ...(sessionFile ? SESSION_HOOK_SETTINGS : {}), ...(rocky ? ROCKY_SETTINGS : {}) }
+      const hooks = { ...(sessionFile ? SESSION_HOOK_SETTINGS.hooks : {}), ...(shimEnv ? BROWSER_GUARD_HOOK : {}) }
+      const settings = { ...(Object.keys(hooks).length > 0 ? { hooks } : {}), ...(rocky ? ROCKY_SETTINGS : {}) }
       if (Object.keys(settings).length > 0) baseCommand += ` --settings '${JSON.stringify(settings)}'`
       if (rocky) baseCommand += ` ${ROCKY_FLAGS}`
       else if (multiRepo) baseCommand += ' --append-system-prompt "$VIDE_PATHS_PROMPT"'

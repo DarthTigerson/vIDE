@@ -6,6 +6,44 @@ REPO="DarthTigerson/vIDE"
 os="$(uname -s)"
 arch="$(uname -m)"
 
+# Downloads $1 to $2. vIDE's Update page sets VIDE_PROGRESS=1 to get
+# "Progress: N%" lines it can draw; a terminal install prints nothing extra.
+# If the size can't be read there are simply no progress lines.
+download() {
+  if [ -z "${VIDE_PROGRESS:-}" ]; then
+    curl -fsSL "$1" -o "$2"
+    return
+  fi
+
+  # The release link redirects, so the file's own length is the last one.
+  local size poller status=0
+  size="$(curl -fsSIL --max-time 10 "$1" 2>/dev/null | tr -d '\r' | awk 'tolower($1) == "content-length:" { n = $2 } END { print n }' || true)"
+  case "$size" in
+    '' | 0 | *[!0-9]*)
+      curl -fsSL "$1" -o "$2"
+      return
+      ;;
+  esac
+
+  (
+    last=-1
+    while kill -0 $$ 2>/dev/null; do
+      have="$(wc -c 2>/dev/null <"$2" || echo 0)"
+      percent=$((have * 100 / size))
+      if [ "$percent" -gt 99 ]; then percent=99; fi
+      if [ "$percent" -ne "$last" ]; then echo "Progress: $percent%"; fi
+      last=$percent
+      sleep 0.4
+    done
+  ) 2>/dev/null &
+  poller=$!
+  curl -fsSL "$1" -o "$2" || status=$?
+  kill "$poller" 2>/dev/null || true
+  wait "$poller" 2>/dev/null || true
+  if [ "$status" -ne 0 ]; then return "$status"; fi
+  echo "Progress: 100%"
+}
+
 case "$os" in
   Darwin)
     if [ "$arch" != "arm64" ]; then
@@ -19,9 +57,9 @@ case "$os" in
     trap 'rm -rf "$tmp"' EXIT
 
     echo "Downloading vIDE..."
-    curl -fsSL "$url" -o "$tmp/vIDE.zip"
+    download "$url" "$tmp/vIDE.zip"
 
-    echo "Installing to /Applications..."
+    echo "Unpacking vIDE..."
     unzip -q "$tmp/vIDE.zip" -d "$tmp"
 
     # Swap the new app into place without ever leaving /Applications without
@@ -32,6 +70,7 @@ case "$os" in
 #!/usr/bin/env bash
 set -euo pipefail
 new_app="$1"
+touch "$(dirname "$0")/approved" || true
 backup="/Applications/.vIDE.app.bak"
 rm -rf "$backup"
 if [ -e /Applications/vIDE.app ]; then
@@ -58,6 +97,7 @@ SWAP
     # this fails and exits before anything is touched, so the existing
     # install is left intact and they can retry after re-requesting admin.
     if [ -w /Applications ]; then
+      echo "Installing to /Applications..."
       "$tmp/swap.sh" "$tmp/vIDE.app"
     else
       echo "Administrator rights are required to update vIDE in /Applications."
@@ -65,7 +105,26 @@ SWAP
       # Escape for embedding in an AppleScript double-quoted string literal.
       osa_cmd="${shell_cmd//\\/\\\\}"
       osa_cmd="${osa_cmd//\"/\\\"}"
-      if ! osascript -e "do shell script \"$osa_cmd\" with administrator privileges" >/dev/null; then
+      # osascript returns only once the swap is finished, so the swap leaves a
+      # marker when it starts: that's the moment the password was accepted.
+      (
+        while kill -0 $$ 2>/dev/null; do
+          if [ -e "$tmp/approved" ]; then
+            echo "Installing to /Applications..."
+            break
+          fi
+          sleep 0.1
+        done
+      ) &
+      watcher=$!
+      approved=1
+      osascript -e "do shell script \"$osa_cmd\" with administrator privileges" >/dev/null || approved=0
+      kill "$watcher" 2>/dev/null || true
+      wait "$watcher" 2>/dev/null || true
+      if [ "$approved" -eq 0 ] && [ -e "$tmp/approved" ]; then
+        echo "vIDE couldn't be moved into /Applications." >&2
+        exit 1
+      elif [ "$approved" -eq 0 ]; then
         echo "Update cancelled: administrator rights are required." >&2
         echo "Request admin access and re-run the update." >&2
         exit 1
@@ -94,7 +153,7 @@ SWAP
     trap 'rm -rf "$tmp"' EXIT
 
     echo "Downloading vIDE..."
-    curl -fsSL "$url" -o "$tmp/vIDE.tar.gz"
+    download "$url" "$tmp/vIDE.tar.gz"
 
     echo "Installing to $install_dir..."
     rm -rf "$install_dir"

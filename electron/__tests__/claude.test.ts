@@ -434,7 +434,19 @@ describe('ClaudeManager browser-open shim env', () => {
     await handlers['claude:spawn']({ sender: win }, '/project/a', 'claude', undefined)
 
     const command = spawnMock.mock.calls[0][1][1]
-    expect(command).toBe('export PATH="/shim/bin:$PATH"; claude')
+    expect(command).toMatch(/^export PATH="\/shim\/bin:\$PATH"; claude( |$)/)
+  })
+
+  it('checks shell commands with the browser guard, next to the session hook', async () => {
+    const manager = new ClaudeManager(fakeShim())
+    manager.registerHandlers()
+    spawnMock.mockReturnValueOnce(fakePty())
+
+    await handlers['claude:spawn']({ sender: fakeWin(9) }, '/project/a', 'claude', undefined)
+
+    const settings = JSON.parse(spawnMock.mock.calls[0][1][1].match(/--settings '([^']*)'/)[1])
+    expect(settings.hooks.PreToolUse[0].matcher).toBe('Bash')
+    expect(settings.hooks.PreToolUse[0].hooks[0].command).toContain('/guard-command || true')
   })
 })
 

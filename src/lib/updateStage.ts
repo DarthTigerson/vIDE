@@ -1,8 +1,7 @@
-// Reads install.sh's own progress messages (VIDE-142). The script prints
-// stages, not a percentage, so the Update page shows where it is rather
-// than how far through.
+// Reads install.sh's own progress messages (VIDE-142): its stages, and the
+// download percentage when it could read the file's size.
 
-export type UpdateStage = 'download' | 'install' | 'password'
+export type UpdateStage = 'download' | 'unpack' | 'password' | 'install'
 
 export type UpdateFailure = 'admin-declined' | 'unsupported' | 'error'
 
@@ -11,10 +10,16 @@ export function stageFromLine(line: string): UpdateStage | null {
   const text = line.trim()
   if (/^Downloading vIDE/i.test(text)) return 'download'
   if (/Administrator rights are required/i.test(text)) return 'password'
-  // "Installing to /Applications..." — and after the password step the
-  // install carries on, so a later line from the swap counts as install.
+  if (/^Unpacking vIDE/i.test(text)) return 'unpack'
+  // Printed once the swap starts, so after the password if one was needed.
   if (/^Installing to /i.test(text)) return 'install'
   return null
+}
+
+// "Progress: 42%" → 42, or null for any other line.
+export function progressFromLine(line: string): number | null {
+  const match = line.trim().match(/^Progress: (\d{1,3})%$/)
+  return match ? Math.min(100, Number(match[1])) : null
 }
 
 export function failureFromLog(lines: string[]): UpdateFailure {

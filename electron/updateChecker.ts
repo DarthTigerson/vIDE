@@ -82,13 +82,20 @@ export class UpdateChecker {
   private interval: ReturnType<typeof setInterval> | null = null
   private lastCheckedAt: number | null = null
   private lastCheckFailed = false
+  private inFlight: Promise<UpdateInfo | null> | null = null
 
   constructor(
     private readonly currentVersion: string,
     private readonly onUpdate?: (info: UpdateInfo | null) => void
   ) {}
 
-  async check(): Promise<UpdateInfo | null> {
+  // The launch asks while start()'s own check is still running: share it.
+  check(): Promise<UpdateInfo | null> {
+    this.inFlight ??= this.fetchLatest().finally(() => { this.inFlight = null })
+    return this.inFlight
+  }
+
+  private async fetchLatest(): Promise<UpdateInfo | null> {
     try {
       const res = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=${RELEASES_PER_PAGE}`, {
         headers: { Accept: 'application/vnd.github+json' },

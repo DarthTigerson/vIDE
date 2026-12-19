@@ -48,6 +48,7 @@ const processFiles = [
   'electron/autocomplete/__tests__/llamaInstall.test.ts',
   'electron/__tests__/configRepoPush.test.ts',
   'electron/__tests__/search.test.ts',
+  'electron/__tests__/installScript.test.ts',
   'electron/__tests__/graphifyHooks.test.ts',
   'electron/__tests__/graphifyGitignore.test.ts',
   'electron/__tests__/git{Ignored,DefaultBranch,StagedDiff,DiscardAll,FetchRemote,BranchList,StatusUntracked,Blame,Commit,DiscoverRepos,GraphPaging}.test.ts',
