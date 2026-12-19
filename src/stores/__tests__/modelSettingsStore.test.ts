@@ -21,15 +21,15 @@ describe('modelSettingsStore', () => {
   it('defaults to only claude enabled on first launch (no stored preference)', async () => {
     vi.resetModules()
     const { useModelSettingsStore: freshStore } = await import('../modelSettingsStore')
-    expect(freshStore.getState().enabled).toEqual({ claude: true, bridge: false })
+    expect(freshStore.getState().enabled).toEqual({ claude: true, codex: false, bridge: false })
   })
 
   it('drops stale keys not in the current model set and forces claude on if none survive', async () => {
-    localStorageStore['vide:enabledModels'] = JSON.stringify({ claude: false, codex: true, bridge: false })
+    localStorageStore['vide:enabledModels'] = JSON.stringify({ claude: false, removed: true, bridge: false })
     vi.resetModules()
     const { useModelSettingsStore: freshStore } = await import('../modelSettingsStore')
     const enabled = freshStore.getState().enabled
-    expect(enabled).not.toHaveProperty('codex')
+    expect(enabled).not.toHaveProperty('removed')
     expect(enabled.claude).toBe(true)
   })
 

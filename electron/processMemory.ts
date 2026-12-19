@@ -45,6 +45,20 @@ export function treeRssBytes(rootPid: number, table: ProcessTable, children: Map
   return total
 }
 
+// rootPid and every process it started, directly or not.
+export async function listProcessTree(rootPid: number): Promise<Set<number>> {
+  const children = childrenByParent(await readProcessTable())
+  const tree = new Set<number>()
+  const stack = [rootPid]
+  while (stack.length > 0) {
+    const pid = stack.pop()!
+    if (tree.has(pid)) continue
+    tree.add(pid)
+    stack.push(...(children.get(pid) ?? []))
+  }
+  return tree
+}
+
 // Everything under rootPid (not rootPid itself) that is not in `excluded`.
 // An excluded pid takes its whole subtree with it: those processes are already
 // counted elsewhere. What is left is the untracked children, e.g. `git`

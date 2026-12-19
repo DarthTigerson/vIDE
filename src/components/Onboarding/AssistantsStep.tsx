@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useModelSettingsStore } from '@/stores/modelSettingsStore'
 import { Toggle } from '@/components/ui/Toggle'
 import { openUrlInBrowserTab } from '@/components/Chat/terminalLinks'
+import { CODEX_INSTALL_URL } from '@/components/Settings/CodexSettingsPage'
 import type { AssistantKind } from '@/types/api'
 
 type CliState = 'checking' | 'found' | 'missing'
@@ -18,16 +19,22 @@ const MODEL_TOGGLES: Array<{
     description: 'Claude Code CLI, run as a terminal panel.',
     cli: { bin: 'claude', installUrl: 'https://docs.claude.com/en/docs/claude-code/setup' },
   },
+  {
+    id: 'codex',
+    label: 'Codex',
+    description: 'OpenAI Codex CLI, run as a terminal panel.',
+    cli: { bin: 'codex', installUrl: CODEX_INSTALL_URL },
+  },
   { id: 'bridge', label: 'Bridge', description: 'Any OpenAI-compatible local LLM endpoint.' },
 ]
 
 export function AssistantsStep() {
   const enabledModels = useModelSettingsStore((s) => s.enabled)
   const setModelEnabled = useModelSettingsStore((s) => s.setEnabled)
-  const [cliStatus, setCliStatus] = useState<Record<string, CliState>>({ claude: 'checking' })
+  const [cliStatus, setCliStatus] = useState<Record<string, CliState>>({ claude: 'checking', codex: 'checking' })
 
   const runCliCheck = () => {
-    setCliStatus({ claude: 'checking' })
+    setCliStatus({ claude: 'checking', codex: 'checking' })
     for (const model of MODEL_TOGGLES) {
       if (!model.cli) continue
       const bin = model.cli.bin
@@ -44,8 +51,8 @@ export function AssistantsStep() {
       <div>
         <h2 className="text-sm font-semibold text-fg">Which LLM model?</h2>
         <p className="text-xs text-fg-muted mt-0.5">
-          Controls what shows up in the assistant dropdown. vIDE launches Claude as a terminal
-          process rather than bundling it, so it needs to be installed and on your PATH
+          Controls what shows up in the assistant dropdown. vIDE launches Claude and Codex as
+          terminal processes rather than bundling them, so they need to be installed and on your PATH
           separately — checked below. Change any of this anytime in Settings → Models.
         </p>
       </div>

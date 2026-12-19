@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import type { AssistantKind, SubagentInfo } from '@/types/api'
 import { hueForInstanceIndex, nextHueForInstances } from '@/lib/claudeInstanceHues'
 import { cleanSessionTitle } from '@/lib/claudeSessionName'
-import { agentModeOnLaunchFor, isBridgeLike, isClaudeLike, isTerminalKind, llamaConnectionFor } from '@/lib/agentKinds'
+import { agentModeOnLaunchFor, isBridgeLike, isCliKind, isCodexKind, isTerminalKind, llamaConnectionFor } from '@/lib/agentKinds'
 import { clearLiveTerminal } from '@/lib/liveTerminals'
 import { useBridgeStore } from './bridgeStore'
 
@@ -25,15 +25,18 @@ export interface AgentSession {
   // live terminal title in titleByInstance.
   name?: string
   // A Bridge or llama session started from the "+" menu's Rocky tab: its
-  // replies use Rocky's voice. (Claude in Rocky mode is its own kind, 'rocky'.)
+  // replies use Rocky's voice. (Claude and Codex in Rocky mode are their own
+  // kinds, ROCKY_CLI_KINDS.)
   rocky?: boolean
 }
 
 // Older name, kept so existing imports keep compiling.
 export type ClaudeInstance = AgentSession
 
+const ROCKY_CLI_KINDS: Record<string, AssistantKind> = { claude: 'rocky', codex: 'rocky-codex' }
+
 function createInstance(kind: AssistantKind, hue: string, rocky = false): AgentSession {
-  const session: AgentSession = { id: crypto.randomUUID(), kind: rocky && kind === 'claude' ? 'rocky' : kind, hue }
+  const session: AgentSession = { id: crypto.randomUUID(), kind: (rocky && ROCKY_CLI_KINDS[kind]) || kind, hue }
   if (rocky && isBridgeLike(kind)) session.rocky = true
   return session
 }
@@ -143,6 +146,16 @@ function endSession(inst: AgentSession) {
   else window.api.claudeKill(inst.id)
 }
 
+// Codex takes text and Enter arriving together for a paste and leaves the
+// command unsent, so Enter follows once that has passed.
+const CODEX_ENTER_DELAY_MS = 300
+
+function runSlashCommand(session: AgentSession, command: string) {
+  if (!isCodexKind(session.kind)) return window.api.claudeWrite(session.id, `${command}\r`)
+  window.api.claudeWrite(session.id, command)
+  setTimeout(() => window.api.claudeWrite(session.id, '\r'), CODEX_ENTER_DELAY_MS)
+}
+
 export const useClaudeStore = create<ClaudeState>((set, get) => ({
   instances: [],
   activeInstanceId: '',
@@ -240,13 +253,13 @@ export const useClaudeStore = create<ClaudeState>((set, get) => ({
   },
 
   previousSession: (cwd) => {
-    if (!isClaudeLike(selectActiveSession(get())?.kind)) return
+    if (!isCliKind(selectActiveSession(get())?.kind)) return
     set((s) => ({ restartToken: s.restartToken + 1 }))
     window.api.claudeSpawn(cwd, get().activeInstanceId, 'continue', selectActiveSession(get())?.kind)
   },
 
   resumeSession: (cwd) => {
-    if (!isClaudeLike(selectActiveSession(get())?.kind)) return
+    if (!isCliKind(selectActiveSession(get())?.kind)) return
     set((s) => ({ restartToken: s.restartToken + 1 }))
     window.api.claudeSpawn(cwd, get().activeInstanceId, 'resume', selectActiveSession(get())?.kind)
   },
@@ -301,14 +314,14 @@ export const useClaudeStore = create<ClaudeState>((set, get) => ({
   compact: () => {
     const active = selectActiveSession(get())
     if (!active) return
-    if (isClaudeLike(active.kind)) window.api.claudeWrite(active.id, '/compact\r')
+    if (isCliKind(active.kind)) runSlashCommand(active, '/compact')
     // Bridge/llama: vIDE Compacting (summary written by the session's own model).
     else if (isBridgeLike(active.kind)) void useBridgeStore.getState().compact(active.id, llamaConnectionFor(active.kind))
   },
   clearContext: () => {
     const active = selectActiveSession(get())
     if (!active) return
-    if (isClaudeLike(active.kind)) window.api.claudeWrite(active.id, '/clear\r')
+    if (isCliKind(active.kind)) runSlashCommand(active, '/clear')
     else if (isTerminalKind(active.kind)) clearLiveTerminal(active.id)
     else useBridgeStore.getState().clearConversation(active.id)
   },

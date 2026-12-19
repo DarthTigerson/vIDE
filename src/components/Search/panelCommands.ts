@@ -77,8 +77,8 @@ export function panelCommands(): Command[] {
     {
       id: 'new-agent-session',
       label: 'New Agent Session…',
-      description: 'Start a Claude, Bridge, local model or terminal session',
-      keywords: ['new', 'session', 'chat', 'assistant', 'agent', 'claude', 'bridge', 'llama', 'model', 'terminal', 'shell'],
+      description: 'Start a Claude, Codex, Bridge, local model or terminal session',
+      keywords: ['new', 'session', 'chat', 'assistant', 'agent', 'claude', 'codex', 'bridge', 'llama', 'model', 'terminal', 'shell'],
       disabledReason: () => (projectRoot() ? null : NO_PROJECT),
       pick: () => ({
         placeholder: 'Start which agent?',

@@ -1,9 +1,11 @@
 import { BrowserWindow, ipcMain } from 'electron'
 import * as pty from 'node-pty'
 import { existsSync, mkdirSync, readFileSync } from 'fs'
+import { writeFile } from 'fs/promises'
 import { join } from 'path'
 import { getMobileBroadcaster } from './mobile'
-import { ROCKY_FLAGS, ROCKY_SETTINGS, rockySpawnEnv } from './rocky'
+import { ROCKY_CODEX_FLAGS, ROCKY_FLAGS, ROCKY_SETTINGS, rockyCodexSpawnEnv, rockySpawnEnv } from './rocky'
+import { codexSessionFor } from './codexSession'
 import { SubagentTracker } from './subagents'
 import { isMultiRepoProject, MULTI_REPO_PATHS_PROMPT } from './multiRepoPaths'
 
@@ -13,6 +15,17 @@ const COMMANDS: Record<Exclude<SessionMode, 'attach'>, string> = {
   new: 'claude',
   continue: 'claude --continue',
   resume: 'claude --resume',
+}
+
+// Codex by default hands its work to a background server that outlives the
+// terminal: it would keep using memory after vIDE quits, and not have the PATH
+// that keeps links inside vIDE. Versions before that server lack the flag.
+const CODEX_FLAGS = '$(codex --help 2>/dev/null | grep -qe --no-daemon && echo --no-daemon)'
+
+const CODEX_COMMANDS: typeof COMMANDS = {
+  new: `codex ${CODEX_FLAGS}`,
+  continue: `codex resume --last ${CODEX_FLAGS}`,
+  resume: `codex resume ${CODEX_FLAGS}`,
 }
 
 const INSTALL_MESSAGE = "Install it with: npm install -g @anthropic-ai/claude-code"
@@ -69,22 +82,21 @@ const EVENT_HOOKS = {
 // so both must be plain ids (UUIDs in practice).
 const SAFE_ID = /^[A-Za-z0-9-]+$/
 
-// `claude --resume <id>` for the conversation this instance last had, or
-// plain `claude` if none was recorded or its transcript is gone (e.g. a
+// Resumes the conversation this instance last had, or starts a new one if none was recorded or its transcript is gone (e.g. a
 // /clear that never got a message, or transcript saving turned off).
-function restoreCommand(sessionFile: string): string {
+function restoreCommand(sessionFile: string, codex: boolean): string {
   try {
     const { session_id, transcript_path } = JSON.parse(readFileSync(sessionFile, 'utf8'))
     if (
       typeof session_id === 'string' && SAFE_ID.test(session_id) &&
       typeof transcript_path === 'string' && existsSync(transcript_path)
     ) {
-      return `claude --resume ${session_id}`
+      return codex ? `codex resume ${session_id} ${CODEX_FLAGS}` : `claude --resume ${session_id}`
     }
   } catch {
     // missing or unreadable record — fall through to a fresh session
   }
-  return COMMANDS.new
+  return (codex ? CODEX_COMMANDS : COMMANDS).new
 }
 
 function hasValidSize(cols: number, rows: number): boolean {
@@ -177,9 +189,13 @@ export class ClaudeManager {
   // `kind` is the renderer's AssistantKind; 'rocky' (Rocky Code, VIDE-108)
   // is the same CLI plus ROCKY_FLAGS, on every mode including restore.
   // multiRepo adds MULTI_REPO_PATHS_PROMPT, on every mode too: the CLI
-  // re-renders its system prompt from the current flags.
+  // re-renders its system prompt from the current flags. 'codex' is OpenAI's
+  // CLI: same PTY handling, but none of Claude's flags or hooks;
+  // 'rocky-codex' adds Rocky's voice to it.
   spawn(win: BrowserWindow, cwd: string, instanceId: string, mode: SessionMode = 'attach', kind?: string, multiRepo = false): void {
     const rocky = kind === 'rocky'
+    const rockyCodex = kind === 'rocky-codex'
+    const codex = kind === 'codex' || rockyCodex
     const state = this.stateFor(win.id)
     const inst = state.instances.get(instanceId) ?? newInstanceState()
     state.instances.set(instanceId, inst)
@@ -204,8 +220,6 @@ export class ClaudeManager {
       const shell = process.env.SHELL ?? '/bin/zsh'
       // Lets a login flow's `open`/`xdg-open` call route into vIDE's own
       // Browser panel (VIDE-7) instead of escaping to the OS browser.
-      // Every instance managed here is a Claude instance, so this applies
-      // unconditionally now.
       const shimEnv = this.browserBridge?.getSpawnEnv(win.id)
       // `-lic` makes this a login shell, which re-derives PATH from scratch
       // via macOS's path_helper — clobbering anything we set in `env`
@@ -216,15 +230,17 @@ export class ClaudeManager {
         this.sessionDir && SAFE_ID.test(instanceId) ? join(this.sessionDir, `${instanceId}.json`) : undefined
       // A plain attach with no live process is a restore (app relaunch or
       // switching back to this project) — pick up where the instance left off.
-      let baseCommand =
-        selectedMode === 'attach' && sessionFile ? restoreCommand(sessionFile) : COMMANDS[selectedMode === 'attach' ? 'new' : selectedMode]
+      let baseCommand = selectedMode === 'attach' && sessionFile
+        ? restoreCommand(sessionFile, codex)
+        : (codex ? CODEX_COMMANDS : COMMANDS)[selectedMode === 'attach' ? 'new' : selectedMode]
       // One --settings for everything; it is single-quoted in the shell
       // command, so nothing in it may contain an apostrophe.
       const hooks = { ...(sessionFile ? SESSION_HOOK_SETTINGS.hooks : {}), ...(shimEnv ? { ...BROWSER_GUARD_HOOK, ...EVENT_HOOKS } : {}) }
       const settings = { ...(Object.keys(hooks).length > 0 ? { hooks } : {}), ...(rocky ? ROCKY_SETTINGS : {}) }
-      if (Object.keys(settings).length > 0) baseCommand += ` --settings '${JSON.stringify(settings)}'`
+      if (!codex && Object.keys(settings).length > 0) baseCommand += ` --settings '${JSON.stringify(settings)}'`
       if (rocky) baseCommand += ` ${ROCKY_FLAGS}`
-      else if (multiRepo) baseCommand += ' --append-system-prompt "$VIDE_PATHS_PROMPT"'
+      else if (rockyCodex) baseCommand += ` ${ROCKY_CODEX_FLAGS}`
+      else if (multiRepo && !codex) baseCommand += ' --append-system-prompt "$VIDE_PATHS_PROMPT"'
       const command = shimEnv ? `export PATH="${shimEnv.VIDE_BROWSER_SHIM_BIN}:$PATH"; ${baseCommand}` : baseCommand
       const proc = pty.spawn(shell, ['-lic', command], {
         name: 'xterm-color',
@@ -237,7 +253,8 @@ export class ClaudeManager {
           ...(shimEnv ? { VIDE_INSTANCE_ID: instanceId } : {}),
           ...(sessionFile ? { VIDE_CLAUDE_SESSION_FILE: sessionFile } : {}),
           ...(rocky ? rockySpawnEnv(multiRepo ? MULTI_REPO_PATHS_PROMPT : undefined) : {}),
-          ...(!rocky && multiRepo ? { VIDE_PATHS_PROMPT: MULTI_REPO_PATHS_PROMPT } : {}),
+          ...(rockyCodex ? rockyCodexSpawnEnv(multiRepo ? MULTI_REPO_PATHS_PROMPT : undefined) : {}),
+          ...(!rocky && !codex && multiRepo ? { VIDE_PATHS_PROMPT: MULTI_REPO_PATHS_PROMPT } : {}),
         },
       })
       inst.proc = proc
@@ -257,6 +274,7 @@ export class ClaudeManager {
         clearTimeout(inst.busyTimer)
         inst.busyTimer = setTimeout(() => {
           this.setBusy(win, inst, instanceId, false)
+          if (codex && sessionFile) void this.recordCodexSession(proc.pid, sessionFile)
         }, IDLE_TIMEOUT_MS)
       })
       proc.onExit(() => {
@@ -271,9 +289,23 @@ export class ClaudeManager {
         this.setBusy(win, inst, instanceId, false)
       })
     } catch {
-      const errorMessage = `\r\nError: 'claude' not found in PATH.\r\n${INSTALL_MESSAGE}\r\n`
+      const errorMessage = codex
+        ? `\r\nError: 'codex' not found in PATH.\r\nInstall it with: npm install -g @openai/codex\r\n`
+        : `\r\nError: 'claude' not found in PATH.\r\n${INSTALL_MESSAGE}\r\n`
       if (!win.isDestroyed()) win.webContents.send('claude:data', instanceId, errorMessage)
       getMobileBroadcaster().emit('claude:data', instanceId, errorMessage)
+    }
+  }
+
+  // Codex's counterpart of Claude's SessionStart hook: same file, same shape.
+  // Checked each time the session goes quiet, as /clear and /resume move it to
+  // another conversation.
+  private async recordCodexSession(pid: number, sessionFile: string): Promise<void> {
+    try {
+      const record = await codexSessionFor(pid)
+      if (record) await writeFile(sessionFile, JSON.stringify(record))
+    } catch (err) {
+      console.error('[codex] could not record the session to restore:', err)
     }
   }
 

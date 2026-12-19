@@ -63,7 +63,7 @@ import { SessionIcon } from './components/ActivityBar/SessionIcon'
 import { SubagentIcon } from './components/ActivityBar/SubagentIcon'
 import { NewSessionMenu } from './components/ActivityBar/NewSessionMenu'
 import { ClaudeSessionContextMenu } from './components/ActivityBar/ClaudeSessionContextMenu'
-import { sessionDisplayName, terminalSessionTitle } from './lib/claudeSessionName'
+import { sessionDisplayName, codexSessionTitle, terminalSessionTitle } from './lib/claudeSessionName'
 import { SettingsPanel } from './components/Settings/SettingsPanel'
 import { GitPanel } from './components/Git/GitPanel'
 import { BranchPalette } from './components/Git/BranchPalette'
@@ -111,7 +111,7 @@ import { useNotesSettingsStore } from './stores/notesSettingsStore'
 import { useLlamaSettingsStore } from './stores/llamaSettingsStore'
 import { useLlamaModelsStore } from './stores/llamaModelsStore'
 import { useLlamaStore } from './stores/llamaStore'
-import { availableAgents, agentLabel, isClaudeLike, isLlamaKind, isTerminalKind, llamaModelId } from './lib/agentKinds'
+import { availableAgents, agentLabel, isClaudeLike, isCodexKind, isLlamaKind, isTerminalKind, llamaModelId } from './lib/agentKinds'
 import { useRunningLlamaCount } from './hooks/useRunningLlamaCount'
 import { useLlamaAvailability } from './hooks/useLlamaAvailability'
 import { AutocompleteLifecycle } from './hooks/useAutocompleteLifecycle'
@@ -257,8 +257,11 @@ export default function App() {
   const titleByInstance = useClaudeStore((s) => s.titleByInstance)
   const subagentsByInstance = useClaudeStore((s) => s.subagentsByInstance)
   const terminalIds = instances.filter((inst) => isTerminalKind(inst.kind)).map((inst) => inst.id)
+  const codexIds = instances.filter((inst) => isCodexKind(inst.kind)).map((inst) => inst.id)
   const autoTitleFor = (inst: { id: string; kind: AssistantKind }) =>
-    isTerminalKind(inst.kind) ? terminalSessionTitle(terminalIds.indexOf(inst.id)) : titleByInstance[inst.id]
+    isTerminalKind(inst.kind) ? terminalSessionTitle(terminalIds.indexOf(inst.id))
+      : isCodexKind(inst.kind) ? codexSessionTitle(titleByInstance[inst.id], projectRoot, codexIds.indexOf(inst.id))
+        : titleByInstance[inst.id]
   const agentBarCollapsed = useClaudeStore((s) => s.agentBarCollapsed)
   // 'hover' replaces the collapse toggle with icons that widen on hover.
   const agentBarHover = useGeneralSettingsStore((s) => s.agentBarMode) === 'hover'

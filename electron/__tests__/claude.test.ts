@@ -744,3 +744,41 @@ describe('ClaudeManager done signal', () => {
     expect(dones()).toBe(1)
   })
 })
+
+describe('ClaudeManager codex sessions', () => {
+  it('runs the Codex CLI without any of Claude\'s flags, on every mode', () => {
+    const manager = new ClaudeManager({ getSpawnEnv: () => ({ VIDE_BROWSER_SHIM_BIN: '/bin-dir' }) })
+    const win = fakeWin(1)
+    const commandFor = (mode: 'new' | 'continue' | 'resume') => {
+      spawnMock.mockReset()
+      spawnMock.mockReturnValue(fakePty())
+      manager.spawn(win as any, '/proj', 'c1', mode, 'codex', true)
+      return spawnMock.mock.calls[0][1][1] as string
+    }
+    expect(commandFor('new')).toMatch(/^export PATH="\/bin-dir:\$PATH"; codex \$\(/)
+    expect(commandFor('continue')).toContain('codex resume --last ')
+    expect(commandFor('resume')).toContain('codex resume $(')
+    for (const mode of ['new', 'continue', 'resume'] as const) {
+      expect(commandFor(mode)).not.toMatch(/claude|--settings|--append-system-prompt/)
+      expect(commandFor(mode)).toContain('--no-daemon')
+    }
+  })
+
+  it("gives Rocky Codex Rocky's voice on every mode, and nothing of Claude's", () => {
+    const manager = new ClaudeManager()
+    for (const mode of ['new', 'continue', 'resume', 'attach'] as const) {
+      spawnMock.mockReset()
+      spawnMock.mockReturnValue(fakePty())
+      manager.spawn(fakeWin(1) as any, '/proj', `rc-${mode}`, mode, 'rocky-codex', true)
+      const [, args, options] = spawnMock.mock.calls[0]
+      expect(args[1]).toMatch(/^codex .*-c "\$VIDE_ROCKY_CODEX_CONFIG"$/)
+      expect(args[1]).not.toMatch(/claude|--settings|--model/)
+      const config = options.env.VIDE_ROCKY_CODEX_CONFIG as string
+      expect(config).toMatch(/^developer_instructions="/)
+      const prompt = JSON.parse(config.slice(config.indexOf('=') + 1))
+      expect(prompt).toContain('You are Rocky Codex')
+      expect(prompt).toContain('full absolute path')
+      expect(prompt).not.toContain('DELEGATION')
+    }
+  })
+})
