@@ -711,6 +711,7 @@ function EditorPane({ paneId }: { paneId: string }) {
           x={editorContextMenu.x}
           y={editorContextMenu.y}
           editor={editorRef.current}
+          getText={() => (editorRef.current && activeTab ? editorSelectionForAssistant(editorRef.current, activeTab.path, projectRoot) : null)}
           onClose={() => setEditorContextMenu(null)}
         />
       )}
@@ -858,7 +859,7 @@ function EditorPane({ paneId }: { paneId: string }) {
           <div className="relative h-full overflow-hidden">
             <EditorFindBox paneId={paneId} editor={findEditor} />
             {inlineEdit && <InlineEdit view={inlineEdit} />}
-            {selectionBar && selectionBarEnabled && findEditor && (
+            {selectionBar && selectionBarEnabled && !inlineEdit && findEditor && (
               <SelectionBar
                 anchor={selectionBar}
                 getText={() => editorSelectionForAssistant(findEditor, activeTab.path, projectRoot)}

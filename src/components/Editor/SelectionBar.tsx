@@ -1,23 +1,21 @@
 import type { ReactNode } from 'react'
-import { selectActiveSession, useClaudeStore } from '@/stores/claudeStore'
-import { useLlamaModelsStore } from '@/stores/llamaModelsStore'
-import { agentLabel, isTerminalKind } from '@/lib/agentKinds'
-import { useInlineEditSettingsStore } from '@/stores/inlineEditSettingsStore'
-import { useActiveModelBusy } from '@/lib/modelBusy'
+import { useClaudeStore } from '@/stores/claudeStore'
 import { SessionIcon } from '@/components/ActivityBar/SessionIcon'
+import { useSelectionActions } from './useSelectionActions'
 import { BAR_HEIGHT, placeSelectionBar, type SelectionBarAnchor } from './selectionBarAnchor'
 
-const TOOLTIP_ROOM = 30
+export const TOOLTIP_ROOM = 30
 
 // Matches the classes below: 30px buttons, 2px gaps, 3px padding and a border.
 function barWidth(buttons: number, divider: boolean): number {
   return buttons * 30 + (buttons - 1) * 2 + (divider ? 5 : 0) + 8
 }
 
-function BarButton({ label, disabled, tooltipBelow, onClick, children }: {
+function BarButton({ label, disabled, tooltipBelow, wide, onClick, children }: {
   label: string
   disabled?: boolean
   tooltipBelow: boolean
+  wide?: boolean
   onClick: () => void
   children: ReactNode
 }) {
@@ -27,13 +25,14 @@ function BarButton({ label, disabled, tooltipBelow, onClick, children }: {
       aria-label={label}
       aria-disabled={disabled || undefined}
       onClick={() => { if (!disabled) onClick() }}
-      className={['group relative flex h-[28px] w-[30px] items-center justify-center rounded-sm text-fg-muted', disabled ? 'cursor-default' : 'hover:bg-white/5 hover:text-fg'].join(' ')}
+      className={['group relative flex items-center justify-center rounded-sm text-fg-muted', wide ? 'h-8 flex-1' : 'h-[28px] w-[30px]', disabled ? 'cursor-default' : 'hover:bg-white/5 hover:text-fg'].join(' ')}
     >
       <span className={['flex', disabled ? 'opacity-35' : ''].join(' ')}>{children}</span>
       <span
         className={[
-          'pointer-events-none absolute right-0 whitespace-nowrap rounded-sm bg-black/90 px-2 py-1 text-xs text-gray-200 opacity-0 transition-opacity duration-100 delay-150 group-hover:opacity-100',
+          'pointer-events-none absolute z-10 whitespace-nowrap rounded-sm bg-black/90 px-2 py-1 text-xs text-gray-200 opacity-0 transition-opacity duration-100 delay-150 group-hover:opacity-100',
           tooltipBelow ? 'top-full mt-2' : 'bottom-full mb-2',
+          wide ? 'left-1/2 -translate-x-1/2' : 'right-0',
         ].join(' ')}
       >
         {label}
@@ -42,30 +41,63 @@ function BarButton({ label, disabled, tooltipBelow, onClick, children }: {
   )
 }
 
-// The icons over a mouse selection. `getText` is read on click, so the code
-// sent is whatever is highlighted at that moment.
-// Inline Edit is its own Claude request, so it works whatever the session does.
-export function SelectionBar({ anchor, getText, inlineEditTooLong, onInlineEdit, onDone }: {
+// Send, Inline Edit and Explain as icons, in the selection bar and on top of the
+// right-click menu. `getText` is read on click, so the code sent is whatever is
+// highlighted at that moment.
+export function SelectionActionButtons({ getText, nothingSelected, inlineEditTooLong, tooltipBelow, wide, onInlineEdit, onDone }: {
+  getText: () => string | null
+  nothingSelected?: boolean
+  inlineEditTooLong: boolean
+  tooltipBelow: boolean
+  // Shares the full width out equally between the icons.
+  wide?: boolean
+  onInlineEdit: () => void
+  onDone: () => void
+}) {
+  const { session, sendLabel, canInlineEdit, canExplain, busy } = useSelectionActions()
+  const layout = { tooltipBelow, wide }
+  const run = (send: (text: string) => void) => () => {
+    const text = getText()
+    if (text) send(text)
+    onDone()
+  }
+
+  return (
+    <>
+      {session && sendLabel && (
+        <BarButton label={sendLabel} disabled={nothingSelected} {...layout} onClick={run(useClaudeStore.getState().sendSelection)}>
+          <SessionIcon session={session} still />
+        </BarButton>
+      )}
+      {canInlineEdit && (
+        <BarButton label="Inline Edit" disabled={inlineEditTooLong} {...layout} onClick={() => { onInlineEdit(); onDone() }}>
+          <InlineEditIcon />
+        </BarButton>
+      )}
+      {canExplain && (
+        <>
+          {/* Takes no width of its own when wide, so the icons stay evenly spaced. */}
+          <span className={['h-4 w-px bg-border', wide ? '-mr-px' : 'mx-px'].join(' ')} />
+          <BarButton label="Explain" disabled={nothingSelected || busy} {...layout} onClick={run(useClaudeStore.getState().explainSelection)}>
+            <ExplainIcon />
+          </BarButton>
+        </>
+      )}
+    </>
+  )
+}
+
+export function SelectionBar({ anchor, ...actions }: {
   anchor: SelectionBarAnchor
   getText: () => string | null
   inlineEditTooLong: boolean
   onInlineEdit: () => void
   onDone: () => void
 }) {
-  const session = useClaudeStore(selectActiveSession)
-  const llamaModels = useLlamaModelsStore((s) => s.models)
-  const busy = useActiveModelBusy()
-  const canInlineEdit = useInlineEditSettingsStore((s) => s.enabled)
+  const { session, canInlineEdit, canExplain } = useSelectionActions()
   if (!session && !canInlineEdit) return null
 
-  const canExplain = !!session && !isTerminalKind(session.kind)
   const { top, right } = placeSelectionBar(anchor, barWidth([session, canInlineEdit, canExplain].filter(Boolean).length, canExplain))
-  const tooltipBelow = top < TOOLTIP_ROOM
-  const run = (send: (text: string) => void) => () => {
-    const text = getText()
-    if (text) send(text)
-    onDone()
-  }
 
   return (
     <div
@@ -76,24 +108,7 @@ export function SelectionBar({ anchor, getText, inlineEditTooLong, onInlineEdit,
       className="absolute z-20 flex -translate-x-full items-center gap-0.5 rounded-sm border border-border bg-popover p-[3px] shadow-lg shadow-black/40"
       style={{ top, left: right, height: BAR_HEIGHT }}
     >
-      {session && (
-        <BarButton label={`Send to ${agentLabel(session.kind, llamaModels)}`} tooltipBelow={tooltipBelow} onClick={run(useClaudeStore.getState().sendSelection)}>
-          <SessionIcon session={session} still />
-        </BarButton>
-      )}
-      {canInlineEdit && (
-        <BarButton label="Inline Edit" disabled={inlineEditTooLong} tooltipBelow={tooltipBelow} onClick={() => { onInlineEdit(); onDone() }}>
-          <InlineEditIcon />
-        </BarButton>
-      )}
-      {canExplain && (
-        <>
-          <span className="mx-px h-4 w-px bg-border" />
-          <BarButton label="Explain" disabled={busy} tooltipBelow={tooltipBelow} onClick={run(useClaudeStore.getState().explainSelection)}>
-            <ExplainIcon />
-          </BarButton>
-        </>
-      )}
+      <SelectionActionButtons {...actions} tooltipBelow={top < TOOLTIP_ROOM} />
     </div>
   )
 }

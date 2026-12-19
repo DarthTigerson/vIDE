@@ -5,6 +5,9 @@ import { clampToViewport } from '@/components/ui/clampToViewport'
 import { isMac } from '@/lib/platform'
 import { ShortcutKeys } from '@/components/ui/ShortcutKeys'
 import { useCoverNativeViews } from '@/lib/nativeViewCover'
+import { isSelectionTooLongForInlineEdit, openInlineEdit } from '@/lib/inlineEditMonaco'
+import { SelectionActionButtons, TOOLTIP_ROOM } from './SelectionBar'
+import { useSelectionActions } from './useSelectionActions'
 
 const CHANGE_ALL_HINT = isMac ? '⌘F2' : 'Ctrl+F2'
 
@@ -29,6 +32,8 @@ interface Props {
   x: number
   y: number
   editor: Monaco.editor.IStandaloneCodeEditor
+  // The highlighted code with its place in the file, null when there is none.
+  getText: () => string | null
   onClose: () => void
 }
 
@@ -40,7 +45,8 @@ interface Props {
 // `MenuRegistry.appendMenuItem`, no matching remove) without reaching into
 // undocumented internals, and owning the menu ourselves makes future
 // changes here a normal React change instead of another internals dig.
-export function EditorContextMenu({ x, y, editor, onClose }: Props) {
+export function EditorContextMenu({ x, y, editor, getText, onClose }: Props) {
+  const { session, canInlineEdit } = useSelectionActions()
   useCoverNativeViews()
   const menuRef = useRef<HTMLDivElement>(null)
 
@@ -77,6 +83,22 @@ export function EditorContextMenu({ x, y, editor, onClose }: Props) {
       style={{ left: x, top: y }}
       onClick={(e) => e.stopPropagation()}
     >
+      {(session || canInlineEdit) && (
+        <>
+          <div role="toolbar" aria-label="Selection actions" className="flex items-center">
+            <SelectionActionButtons
+              getText={getText}
+              nothingSelected={getText() === null}
+              inlineEditTooLong={isSelectionTooLongForInlineEdit(editor)}
+              tooltipBelow={y < TOOLTIP_ROOM}
+              wide
+              onInlineEdit={() => openInlineEdit(editor)}
+              onDone={onClose}
+            />
+          </div>
+          <MenuDivider />
+        </>
+      )}
       <MenuButton
         label="Change All Occurrences"
         hint={CHANGE_ALL_HINT}
