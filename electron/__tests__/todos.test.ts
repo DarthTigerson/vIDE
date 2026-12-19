@@ -117,8 +117,10 @@ describe('todos', () => {
 
       const restored = await handlers['todos:restoreProject']({}, project.id)
 
-      expect(restored).toEqual({ ...project, trashedAt: null })
-      expect(await handlers['todos:listProjects']()).toEqual([{ ...project, trashedAt: null }])
+      // Restoring is a change too, so it gets a newer updatedAt for vIDE Sync.
+      const expected = { ...project, trashedAt: null, updatedAt: expect.any(Number) }
+      expect(restored).toEqual(expected)
+      expect(await handlers['todos:listProjects']()).toEqual([expected])
     })
 
     it('trashProject and restoreProject throw for an unknown project', async () => {

@@ -303,21 +303,22 @@ describe('AppHost', () => {
     expect(await host.uninstall('hello')).toEqual({ ok: false, error: 'disk' })
   })
 
-  const SPAWNER = "exports.activate = function (v) { v.app.handle('go', (p, ctx) => { global.__kill = []; for (const w of [1, undefined]) { const c = v.process.spawn('node', ['-e', 'setInterval(()=>{},1000)'], { onExit: (code) => global.__kill.push(code) }, { windowId: w }) } return true }) }"
+  const SPAWNER = "exports.activate = function (v) { v.app.handle('go', (p, ctx) => { global.__kill = []; global.__up = 0; for (const w of [1, undefined]) { const c = v.process.spawn('node', ['-e', 'console.log(1);setInterval(()=>{},1000)'], { onStdout: () => { global.__up++ }, onExit: (code) => global.__kill.push(code) }, { windowId: w }) } return true }) }"
 
-  it('disposeWindow kills children of that window; uninstall kills the rest', async () => {
+  const killed = (n: number) => vi.waitFor(() => expect((globalThis as any).__kill).toHaveLength(n))
+
+  it('disposeWindow kills children of that window, even ones still starting; uninstall kills the rest', async () => {
     installFixture('sp', '1.0.0', SPAWNER)
     writeInstalled(dir, [record('sp')])
     const host = make()
     await host.start()
     await host.call('sp', 'go', null, 1)
-    await new Promise((r) => setTimeout(r, 300))
     host.disposeWindow(1)
-    await new Promise((r) => setTimeout(r, 300))
-    expect((globalThis as any).__kill).toHaveLength(1)
+    await killed(1)
+    await new Promise((r) => setTimeout(r, 100))
+    expect((globalThis as any).__kill).toHaveLength(1) // and not the other one
     await host.uninstall('sp')
-    await new Promise((r) => setTimeout(r, 300))
-    expect((globalThis as any).__kill).toHaveLength(2)
+    await killed(2)
   })
 
   it('disabling kills the processes the app started', async () => {
@@ -326,10 +327,9 @@ describe('AppHost', () => {
     const host = make()
     await host.start()
     await host.call('sp', 'go', null, 1)
-    await new Promise((r) => setTimeout(r, 300))
+    await vi.waitFor(() => expect((globalThis as any).__up).toBe(2))
     await host.setEnabled('sp', false)
-    await new Promise((r) => setTimeout(r, 300))
-    expect((globalThis as any).__kill).toHaveLength(2)
+    await killed(2)
   })
 
   it('reloading a dev folder deactivates the old module', async () => {

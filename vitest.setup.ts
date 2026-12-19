@@ -1,4 +1,19 @@
 import '@testing-library/jest-dom/vitest'
+import { vi } from 'vitest'
+
+// Waiting for something gives up after 1s by default, which a busy machine
+// overruns. Waits end as soon as they succeed, so this only slows failures.
+// Keep it under testTimeout (vitest.config.ts), or the real error is lost.
+const WAIT_MS = 10_000
+const { waitFor, waitUntil } = vi
+const withTimeout = (options?: number | { timeout?: number; interval?: number }) =>
+  typeof options === 'number' ? options : { timeout: WAIT_MS, ...options }
+vi.waitFor = (callback, options) => waitFor(callback, withTimeout(options))
+vi.waitUntil = (callback, options) => waitUntil(callback, withTimeout(options))
+if (typeof window !== 'undefined') {
+  const { configure } = await import('@testing-library/react')
+  configure({ asyncUtilTimeout: WAIT_MS })
+}
 
 if (typeof window !== 'undefined' && !(window as any).ResizeObserver) {
   ;(window as any).ResizeObserver = class {
