@@ -1,17 +1,17 @@
-import { useClaudeStore, type AgentSession } from '@/stores/claudeStore'
+import type { AgentSession } from '@/stores/claudeStore'
 import { useBridgeStore } from '@/stores/bridgeStore'
 import { isCodexKind, isLlamaKind, isRockyCliKind, isTerminalKind } from '@/lib/agentKinds'
+import { pickCodexGif } from '@/assets/codexGifs'
 import { pickRockyGif } from '@/assets/rockyGifs'
 import { ClaudeStatusIcon } from './ClaudeStatusIcon'
 import { BridgeIcon, CodexIcon, LlamaIcon, RockyIcon, TerminalIcon } from './ActivityBar'
 
 // Shape says what kind of agent a session is; the hue tells sessions apart.
-// Claude and Rocky busy state comes from the PTY (ClaudeStatusIcon, each with
-// its own working gifs), and so does Codex's, whose icon pulses instead;
-// Bridge/llama sessions are busy while their conversation is streaming.
+// Claude, Rocky and Codex busy state comes from the PTY (ClaudeStatusIcon, each
+// with its own working gifs); Bridge/llama sessions are busy while their
+// conversation is streaming.
 export function SessionIcon({ session }: { session: AgentSession }) {
   const streaming = useBridgeStore((s) => s.conversations[session.id]?.streaming ?? false)
-  const busy = useClaudeStore((s) => s.busyByInstance[session.id] ?? false)
   if (session.kind === 'claude') return <ClaudeStatusIcon instanceId={session.id} color={session.hue} />
   if (isRockyCliKind(session.kind)) {
     return (
@@ -24,7 +24,15 @@ export function SessionIcon({ session }: { session: AgentSession }) {
     )
   }
   if (isCodexKind(session.kind)) {
-    return <span className={['flex', busy ? 'animate-pulse' : ''].join(' ')} style={{ color: session.hue }}><CodexIcon /></span>
+    return (
+      <ClaudeStatusIcon
+        instanceId={session.id}
+        color={session.hue}
+        pickGif={pickCodexGif}
+        idleIcon={<span className="flex" style={{ color: session.hue }}><CodexIcon /></span>}
+        alt="Codex is working"
+      />
+    )
   }
   if (isTerminalKind(session.kind)) return <span className="flex" style={{ color: session.hue }}><TerminalIcon /></span>
   return (
