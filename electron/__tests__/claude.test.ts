@@ -226,7 +226,7 @@ describe('ClaudeManager busy detection', () => {
   it('output with no recent input write marks busy immediately', async () => {
     const { win, proc } = await spawnClaude()
     proc.emitData('generating a response...')
-    expect(busyCalls(win)).toEqual([['claude:busy', 'claude', true, 1]])
+    expect(busyCalls(win)).toEqual([['claude:busy', 'claude', true]])
   })
 
   it('output arriving within ECHO_WINDOW_MS of our own write is treated as an echo, not busy', async () => {
@@ -244,7 +244,7 @@ describe('ClaudeManager busy detection', () => {
     vi.advanceTimersByTime(ECHO_WINDOW_MS + 50)
     proc.emitData('some real output')
 
-    expect(busyCalls(win)).toEqual([['claude:busy', 'claude', true, 1]])
+    expect(busyCalls(win)).toEqual([['claude:busy', 'claude', true]])
   })
 
   it('busy clears itself IDLE_TIMEOUT_MS after the last non-echo output', async () => {
@@ -253,8 +253,8 @@ describe('ClaudeManager busy detection', () => {
     vi.advanceTimersByTime(IDLE_TIMEOUT_MS)
 
     expect(busyCalls(win)).toEqual([
-      ['claude:busy', 'claude', true, 1],
-      ['claude:busy', 'claude', false, 1],
+      ['claude:busy', 'claude', true],
+      ['claude:busy', 'claude', false],
     ])
   })
 
@@ -265,12 +265,12 @@ describe('ClaudeManager busy detection', () => {
     proc.emitData('chunk 2') // resets the countdown
     vi.advanceTimersByTime(300) // past chunk 1's original deadline, not chunk 2's
 
-    expect(busyCalls(win)).toEqual([['claude:busy', 'claude', true, 1]])
+    expect(busyCalls(win)).toEqual([['claude:busy', 'claude', true]])
 
     vi.advanceTimersByTime(IDLE_TIMEOUT_MS)
     expect(busyCalls(win)).toEqual([
-      ['claude:busy', 'claude', true, 1],
-      ['claude:busy', 'claude', false, 2],
+      ['claude:busy', 'claude', true],
+      ['claude:busy', 'claude', false],
     ])
   })
 
@@ -280,7 +280,7 @@ describe('ClaudeManager busy detection', () => {
     vi.advanceTimersByTime(100)
     proc.emitData('chunk 2')
 
-    expect(busyCalls(win)).toEqual([['claude:busy', 'claude', true, 1]])
+    expect(busyCalls(win)).toEqual([['claude:busy', 'claude', true]])
   })
 
   it('process exit clears busy', async () => {
@@ -289,41 +289,20 @@ describe('ClaudeManager busy detection', () => {
     proc.emitExit()
 
     expect(busyCalls(win)).toEqual([
-      ['claude:busy', 'claude', true, 1],
-      ['claude:busy', 'claude', false, 1],
+      ['claude:busy', 'claude', true],
+      ['claude:busy', 'claude', false],
     ])
   })
 
-  it('reports how many non-echo chunks arrived over the whole episode on the busy=false event', async () => {
-    const { win, proc } = await spawnClaude()
-    proc.emitData('chunk 1')
-    vi.advanceTimersByTime(200)
-    proc.emitData('chunk 2')
-    vi.advanceTimersByTime(200)
-    proc.emitData('chunk 3')
-    vi.advanceTimersByTime(IDLE_TIMEOUT_MS)
-
-    expect(busyCalls(win)).toEqual([
-      ['claude:busy', 'claude', true, 1],
-      ['claude:busy', 'claude', false, 3],
-    ])
-  })
-
-  it('resets the chunk count for a fresh episode after going idle', async () => {
-    const { win, proc } = await spawnClaude()
-    proc.emitData('chunk 1')
-    proc.emitData('chunk 2')
-    vi.advanceTimersByTime(IDLE_TIMEOUT_MS) // first episode goes idle: 2 chunks
-
-    proc.emitData('chunk 3') // second episode starts fresh
-    vi.advanceTimersByTime(IDLE_TIMEOUT_MS)
-
-    expect(busyCalls(win)).toEqual([
-      ['claude:busy', 'claude', true, 1],
-      ['claude:busy', 'claude', false, 2],
-      ['claude:busy', 'claude', true, 1],
-      ['claude:busy', 'claude', false, 1],
-    ])
+  it('stays busy while the user types during a run, though their echoes hide the output', async () => {
+    const { win, proc, writeHandler } = await spawnClaude()
+    proc.emitData('working')
+    for (let t = 0; t < IDLE_TIMEOUT_MS * 2; t += 150) {
+      writeHandler({ sender: win }, 'claude', 'a')
+      vi.advanceTimersByTime(150)
+      proc.emitData('a + spinner')
+    }
+    expect(busyCalls(win)).toEqual([['claude:busy', 'claude', true]])
   })
 
   it('tracks busy independently for two concurrent instances in the same window', async () => {
@@ -336,20 +315,20 @@ describe('ClaudeManager busy detection', () => {
     await spawnHandler({ sender: win }, '/project/a', 'instance-b', undefined)
 
     procA.emitData('a is generating')
-    expect(busyCalls(win)).toEqual([['claude:busy', 'instance-a', true, 1]])
+    expect(busyCalls(win)).toEqual([['claude:busy', 'instance-a', true]])
 
     procB.emitData('b is generating')
     expect(busyCalls(win)).toEqual([
-      ['claude:busy', 'instance-a', true, 1],
-      ['claude:busy', 'instance-b', true, 1],
+      ['claude:busy', 'instance-a', true],
+      ['claude:busy', 'instance-b', true],
     ])
 
     vi.advanceTimersByTime(IDLE_TIMEOUT_MS)
     expect(busyCalls(win)).toEqual([
-      ['claude:busy', 'instance-a', true, 1],
-      ['claude:busy', 'instance-b', true, 1],
-      ['claude:busy', 'instance-a', false, 1],
-      ['claude:busy', 'instance-b', false, 1],
+      ['claude:busy', 'instance-a', true],
+      ['claude:busy', 'instance-b', true],
+      ['claude:busy', 'instance-a', false],
+      ['claude:busy', 'instance-b', false],
     ])
   })
 })
@@ -689,13 +668,79 @@ describe('ClaudeManager subagents', () => {
     expect(spawnMock.mock.calls[0][2].env.VIDE_INSTANCE_ID).toBe('inst-1')
 
     const body = JSON.stringify({ hook_event_name: 'SubagentStart', agent_id: 'a1', agent_type: 'Explore' })
-    void routes['/subagent-event'](1, body, 'other')
+    void routes['/claude-event'](1, body, 'other')
     expect(win.webContents.send).not.toHaveBeenCalled()
-    void routes['/subagent-event'](1, body, 'inst-1')
+    void routes['/claude-event'](1, body, 'inst-1')
     expect(win.webContents.send).toHaveBeenLastCalledWith('claude:subagents', 'inst-1', [
       { id: 'a1', type: 'Explore', description: '', status: 'running' },
     ])
     proc.emitExit()
     expect(win.webContents.send).toHaveBeenCalledWith('claude:subagents', 'inst-1', [])
+  })
+})
+
+describe('ClaudeManager done signal', () => {
+  beforeEach(() => { vi.useFakeTimers(); spawnMock.mockReset() })
+  afterEach(() => vi.useRealTimers())
+
+  function session() {
+    const proc = fakePty()
+    spawnMock.mockReturnValue(proc)
+    let route: (windowId: number, body: string, instanceId?: string) => Promise<unknown>
+    const manager = new ClaudeManager({ getSpawnEnv: () => ({}), registerRoute: (_url, handler) => { route = handler } })
+    manager.registerHandlers()
+    const win = fakeWin(1)
+    manager.spawn(win as any, '/proj', 'i1')
+    const hook = (hook_event_name: string, extra = {}) => void route(1, JSON.stringify({ hook_event_name, ...extra }), 'i1')
+    const dones = () => win.webContents.send.mock.calls.filter((c: unknown[]) => c[0] === 'claude:done').length
+    const output = () => { proc.emitData('x'); proc.emitData('y') }
+    const settle = () => vi.advanceTimersByTime(IDLE_TIMEOUT_MS)
+    return { proc, hook, dones, output, settle }
+  }
+
+  it('stays silent for output that is not a turn: launch banner, resize repaint', () => {
+    const { output, settle, dones } = session()
+    output(); settle(); output(); settle()
+    expect(dones()).toBe(0)
+  })
+
+  it('fires once per turn, after the output settles', () => {
+    const { hook, output, settle, dones } = session()
+    output(); hook('Stop', { background_tasks: [] })
+    expect(dones()).toBe(0)
+    settle()
+    expect(dones()).toBe(1)
+    output(); settle()
+    expect(dones()).toBe(1)
+  })
+
+  it('fires right away when the output had already settled', () => {
+    const { hook, dones } = session()
+    hook('Stop')
+    expect(dones()).toBe(1)
+  })
+
+  it('fires once when a Stop hook sends Claude back to work', () => {
+    const { hook, output, settle, dones } = session()
+    output(); hook('Stop'); vi.advanceTimersByTime(500)
+    output(); vi.advanceTimersByTime(1000); output(); hook('Stop')
+    settle()
+    expect(dones()).toBe(1)
+  })
+
+  it('waits for subagents, but not for a background shell', () => {
+    const { hook, dones } = session()
+    hook('Stop', { background_tasks: [{ id: 'a', type: 'subagent', status: 'running' }] })
+    expect(dones()).toBe(0)
+    hook('Stop', { background_tasks: [{ id: 'b', type: 'shell', status: 'running' }] })
+    expect(dones()).toBe(1)
+  })
+
+  it('fires for a permission prompt, not for quitting', () => {
+    const { proc, hook, output, dones } = session()
+    hook('Notification')
+    expect(dones()).toBe(1)
+    output(); hook('Stop'); proc.emitExit()
+    expect(dones()).toBe(1)
   })
 })

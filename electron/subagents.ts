@@ -3,7 +3,7 @@ import { readFile } from 'fs/promises'
 // Subagents a Claude session has running, for the nested rows under it in the
 // agent bar. A subagent has no process of its own (it lives inside the parent
 // `claude`), so this is driven by the CLI's SubagentStart/SubagentStop hooks
-// (see SUBAGENT_HOOKS in claude.ts).
+// (see EVENT_HOOKS in claude.ts).
 export interface SubagentInfo {
   id: string
   type: string

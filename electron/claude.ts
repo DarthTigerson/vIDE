@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync } from 'fs'
 import { join } from 'path'
 import { getMobileBroadcaster } from './mobile'
 import { ROCKY_FLAGS, ROCKY_SETTINGS, rockySpawnEnv } from './rocky'
-import { SubagentTracker, type SubagentInfo } from './subagents'
+import { SubagentTracker } from './subagents'
 import { isMultiRepoProject, MULTI_REPO_PATHS_PROMPT } from './multiRepoPaths'
 
 type SessionMode = 'attach' | 'new' | 'continue' | 'resume'
@@ -45,18 +45,25 @@ const BROWSER_GUARD_HOOK = {
   }],
 }
 
-// Reports subagents starting and finishing, for their rows in the agent bar
-// (subagents.ts). Stop is there to clear agents that were interrupted. The
-// response is discarded: a hook's stdout would be read as an instruction.
-const SUBAGENT_HOOK = [{
+// What Claude itself says is happening: subagents starting and finishing (their
+// rows in the agent bar, subagents.ts), turns ending, and permission prompts
+// (the done sound, handleHookEvent). The response is discarded: a hook's
+// stdout would be read as an instruction.
+const EVENT_HOOK = {
   hooks: [{
     type: 'command',
     command:
       'curl -sf -o /dev/null --max-time 2 --unix-socket "$VIDE_BROWSER_SHIM_SOCK" -H "X-Vide-Window-Id: $VIDE_WINDOW_ID" ' +
-      '-H "X-Vide-Instance-Id: $VIDE_INSTANCE_ID" --data-binary @- http://vide-browser-shim/subagent-event || true',
+      '-H "X-Vide-Instance-Id: $VIDE_INSTANCE_ID" --data-binary @- http://vide-browser-shim/claude-event || true',
   }],
-}]
-const SUBAGENT_HOOKS = { SubagentStart: SUBAGENT_HOOK, SubagentStop: SUBAGENT_HOOK, Stop: SUBAGENT_HOOK }
+}
+const EVENT_HOOKS = {
+  SubagentStart: [EVENT_HOOK],
+  SubagentStop: [EVENT_HOOK],
+  Stop: [EVENT_HOOK],
+  StopFailure: [EVENT_HOOK],
+  Notification: [{ matcher: 'permission_prompt', ...EVENT_HOOK }],
+}
 
 // Instance ids become filenames and session ids go into the shell command,
 // so both must be plain ids (UUIDs in practice).
@@ -103,19 +110,16 @@ interface InstanceState {
   lastInputAt: number
   busy: boolean
   busyTimer?: NodeJS.Timeout
-  // Non-echo output chunks seen since this instance went busy — reset each
-  // time a fresh episode starts. A single incidental redraw (a resize
-  // repaint, say) is ~1 chunk; real generation streams many. Reported
-  // alongside the busy=false event so consumers (the completion-sound
-  // wiring in App.tsx) can tell genuine turns from output blips without
-  // relying on timing, which can't reliably distinguish the two (VIDE-59).
-  busyChunkCount: number
+  // Claude reported its turn over; the done sound follows once its output
+  // settles (see handleHookEvent).
+  turnEnded: boolean
   // Last size the renderer asked for. claude:spawn awaits a multi-repo check
   // before creating the PTY, and the renderer's first fit + resize lands
   // during that wait with no process to apply it to; the PTY is spawned at
   // this size instead of 80x24 so the CLI never draws for the wrong width.
   size?: { cols: number; rows: number }
   subagents?: SubagentTracker
+  sendDone?: () => void
 }
 
 interface WindowState {
@@ -128,7 +132,7 @@ interface BrowserBridgeLike {
 }
 
 function newInstanceState(): InstanceState {
-  return { lastInputAt: 0, busy: false, busyChunkCount: 0 }
+  return { lastInputAt: 0, busy: false, turnEnded: false }
 }
 
 export class ClaudeManager {
@@ -141,8 +145,9 @@ export class ClaudeManager {
   }
 
   registerHandlers(): void {
-    this.browserBridge?.registerRoute?.('/subagent-event', async (windowId, body, instanceId) => {
-      if (instanceId) this.byWindow.get(windowId)?.instances.get(instanceId)?.subagents?.handleEvent(body)
+    this.browserBridge?.registerRoute?.('/claude-event', async (windowId, body, instanceId) => {
+      const inst = instanceId ? this.byWindow.get(windowId)?.instances.get(instanceId) : undefined
+      if (inst) this.handleHookEvent(inst, body)
       return {}
     })
 
@@ -183,7 +188,7 @@ export class ClaudeManager {
     const attachingToSameCwd = inst.proc && inst.cwd === cwd
     if (selectedMode === 'attach' && attachingToSameCwd) {
       // The renderer may have reloaded and lost its copy.
-      if (inst.subagents?.list().length) this.sendSubagents(win, instanceId, inst.subagents.list())
+      if (inst.subagents?.list().length) this.send(win, 'claude:subagents', instanceId, inst.subagents.list())
       return
     }
 
@@ -191,7 +196,9 @@ export class ClaudeManager {
     inst.proc = undefined
     inst.cwd = undefined
     inst.subagents?.clear()
-    inst.subagents = new SubagentTracker((agents) => this.sendSubagents(win, instanceId, agents))
+    inst.subagents = new SubagentTracker((agents) => this.send(win, 'claude:subagents', instanceId, agents))
+    inst.turnEnded = false
+    inst.sendDone = () => this.send(win, 'claude:done', instanceId)
 
     try {
       const shell = process.env.SHELL ?? '/bin/zsh'
@@ -213,7 +220,7 @@ export class ClaudeManager {
         selectedMode === 'attach' && sessionFile ? restoreCommand(sessionFile) : COMMANDS[selectedMode === 'attach' ? 'new' : selectedMode]
       // One --settings for everything; it is single-quoted in the shell
       // command, so nothing in it may contain an apostrophe.
-      const hooks = { ...(sessionFile ? SESSION_HOOK_SETTINGS.hooks : {}), ...(shimEnv ? { ...BROWSER_GUARD_HOOK, ...SUBAGENT_HOOKS } : {}) }
+      const hooks = { ...(sessionFile ? SESSION_HOOK_SETTINGS.hooks : {}), ...(shimEnv ? { ...BROWSER_GUARD_HOOK, ...EVENT_HOOKS } : {}) }
       const settings = { ...(Object.keys(hooks).length > 0 ? { hooks } : {}), ...(rocky ? ROCKY_SETTINGS : {}) }
       if (Object.keys(settings).length > 0) baseCommand += ` --settings '${JSON.stringify(settings)}'`
       if (rocky) baseCommand += ` ${ROCKY_FLAGS}`
@@ -241,10 +248,10 @@ export class ClaudeManager {
 
         const now = Date.now()
         const sinceInput = now - inst.lastInputAt
-        if (sinceInput <= ECHO_WINDOW_MS) return // likely an echo of our own input, not real activity
-
-        if (!inst.busy) inst.busyChunkCount = 0
-        inst.busyChunkCount += 1
+        // Likely an echo of our own input, so it can't start a busy episode.
+        // It does extend one: typing a follow-up while Claude works hides the
+        // real output, and must not make it look finished.
+        if (sinceInput <= ECHO_WINDOW_MS && !inst.busy) return
 
         this.setBusy(win, inst, instanceId, true)
         clearTimeout(inst.busyTimer)
@@ -260,6 +267,7 @@ export class ClaudeManager {
         }
         clearTimeout(inst.busyTimer)
         inst.busyTimer = undefined
+        inst.turnEnded = false // quitting isn't finishing
         this.setBusy(win, inst, instanceId, false)
       })
     } catch {
@@ -295,16 +303,49 @@ export class ClaudeManager {
     state.instances.delete(instanceId)
   }
 
+  // Busy is only a guess from output timing (a launch banner or a resize
+  // repaint looks the same as a reply), fine for the icon but not for a sound.
+  // The sound needs Claude's own Stop event.
+  private handleHookEvent(inst: InstanceState, body: string): void {
+    inst.subagents?.handleEvent(body)
+    let event: { hook_event_name?: string; background_tasks?: { type?: string; status?: string }[] } | null
+    try {
+      event = JSON.parse(body)
+    } catch {
+      return
+    }
+    switch (event?.hook_event_name) {
+      case 'Notification': // a permission prompt (see the matcher)
+        inst.sendDone?.()
+        return
+      case 'Stop':
+      case 'StopFailure': {
+        // With subagents still out, Claude carries on when they report back.
+        const tasks = Array.isArray(event.background_tasks) ? event.background_tasks : []
+        inst.turnEnded = !tasks.some((task) => task?.type === 'subagent' && task.status === 'running')
+        // Otherwise wait for the output to settle: another Stop hook may send
+        // Claude back to work, or a queued prompt may start right away.
+        if (!inst.busy) this.settleTurn(inst)
+      }
+    }
+  }
+
+  private settleTurn(inst: InstanceState): void {
+    if (!inst.turnEnded) return
+    inst.turnEnded = false
+    inst.sendDone?.()
+  }
+
   private setBusy(win: BrowserWindow, inst: InstanceState, instanceId: string, busy: boolean): void {
     if (inst.busy === busy) return
     inst.busy = busy
-    if (!win.isDestroyed()) win.webContents.send('claude:busy', instanceId, busy, inst.busyChunkCount)
-    getMobileBroadcaster().emit('claude:busy', instanceId, busy, inst.busyChunkCount)
+    this.send(win, 'claude:busy', instanceId, busy)
+    if (!busy) this.settleTurn(inst)
   }
 
-  private sendSubagents(win: BrowserWindow, instanceId: string, agents: SubagentInfo[]): void {
-    if (!win.isDestroyed()) win.webContents.send('claude:subagents', instanceId, agents)
-    getMobileBroadcaster().emit('claude:subagents', instanceId, agents)
+  private send(win: BrowserWindow, channel: string, instanceId: string, ...args: unknown[]): void {
+    if (!win.isDestroyed()) win.webContents.send(channel, instanceId, ...args)
+    getMobileBroadcaster().emit(channel, instanceId, ...args)
   }
 
   // Every live Claude PTY, for the RAM panel's per-session rows

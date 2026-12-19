@@ -664,24 +664,13 @@ export default function App() {
     useClaudeStore.getState().setSubagents(instanceId, agents)
   }), [])
 
-  useEffect(() => {
-    return window.api.onClaudeBusy((instanceId, busy, chunkCount) => {
-      const wasBusy = useClaudeStore.getState().busyByInstance[instanceId] ?? false
-      useClaudeStore.getState().setBusy(instanceId, busy)
-      // Falling edge only (busy -> idle) — that's "this instance finished a
-      // turn". Fires for every stacked instance, not just the active one —
-      // a background session finishing is exactly the kind of thing worth a
-      // sound for. Gated on chunkCount rather than how long the episode
-      // ran: electron/claude.ts's busy signal fires on any non-echo PTY
-      // output, so a single incidental redraw (e.g. a resize repaint) is
-      // indistinguishable from a short real reply by *duration* alone —
-      // both settle idle after the same fixed timeout. Chunk count isn't: a
-      // one-off redraw is ~1 output write, while even a brief streamed
-      // reply is several, so requiring more than one reliably separates the
-      // two without risking silence on genuinely fast replies.
-      if (wasBusy && !busy && chunkCount > 1) soundFor('done')
-    })
-  }, [])
+  useEffect(() => window.api.onClaudeBusy((instanceId, busy) => {
+    useClaudeStore.getState().setBusy(instanceId, busy)
+  }), [])
+
+  // Every session, not just the active one: a background session finishing is
+  // exactly the kind of thing worth a sound.
+  useEffect(() => window.api.onClaudeDone(() => soundFor('done')), [])
 
   useEffect(() => {
     // Catches file changes made outside the app's own UI — Finder, an

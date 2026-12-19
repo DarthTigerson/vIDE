@@ -51,7 +51,7 @@ export function SoundsSettingsPage() {
         </div>
 
         <SoundBlock event="notification" title="Notifications" description="When something new arrives at the bell." />
-        <SoundBlock event="done" title="Claude finishes" description="When Claude Code finishes a reply, in any session." />
+        <SoundBlock event="done" title="Claude finishes" description="When Claude Code finishes a reply or asks for permission, in any session." />
       </div>
     </div>
   )

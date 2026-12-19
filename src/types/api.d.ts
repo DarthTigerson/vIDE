@@ -327,7 +327,9 @@ declare global {
       claudeKill: (instanceId: string) => void
       onClaudeData: (cb: (instanceId: string, data: string) => void) => () => void
       onClaudeSubagents: (cb: (instanceId: string, agents: SubagentInfo[]) => void) => () => void
-      onClaudeBusy: (cb: (instanceId: string, busy: boolean, chunkCount: number) => void) => () => void
+      onClaudeBusy: (cb: (instanceId: string, busy: boolean) => void) => () => void
+      // Claude finished its turn, or is waiting on a permission prompt.
+      onClaudeDone: (cb: (instanceId: string) => void) => () => void
       onBrowserOpenExternalUrl: (cb: (url: string) => void) => () => void
       onOpenClaudeBrowserTab: (cb: (url: string) => void) => () => void
 
