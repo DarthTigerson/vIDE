@@ -5,7 +5,8 @@ import { useInlineEditSettingsStore } from '@/stores/inlineEditSettingsStore'
 
 describe('openInlineEdit', () => {
   const target = { startLineNumber: 1, startColumn: 1, endLineNumber: 3, endColumn: 2 }
-  const editorWith = (length: number) => ({ getSelection: () => target, getModel: () => ({ getValueLengthInRange: () => length }) }) as any
+  const editorWith = (length: number, selection = target) =>
+    ({ getSelection: () => selection, getModel: () => ({ getValueLengthInRange: () => length, getLineMaxColumn: () => 2 }) }) as any
   beforeEach(() => {
     useInlineEditStore.getState().reset()
     useInlineEditSettingsStore.setState({ enabled: true })
@@ -16,6 +17,16 @@ describe('openInlineEdit', () => {
     openInlineEdit(editor)
     expect(useInlineEditStore.getState()).toMatchObject({ status: 'prompting', owner: editor, target })
     expect(isSelectionTooLongForInlineEdit(editor)).toBe(false)
+  })
+
+  it('takes whole lines when several are selected, and exactly what is selected in one', () => {
+    const opened = (selection: typeof target) => {
+      openInlineEdit(editorWith(10, selection))
+      return useInlineEditStore.getState().target
+    }
+    expect(opened({ ...target, startColumn: 2, endColumn: 1 })).toEqual({ ...target, endLineNumber: 2 })
+    const within = { startLineNumber: 4, startColumn: 3, endLineNumber: 4, endColumn: 6 }
+    expect(opened(within)).toEqual(within)
   })
 
   it('says why instead when there is too much code', () => {

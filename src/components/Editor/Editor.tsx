@@ -28,7 +28,7 @@ import { useGitStore } from '@/stores/gitStore'
 import { useEditorSettingsStore } from '@/stores/editorSettingsStore'
 import { useClaudeStore } from '@/stores/claudeStore'
 import { registerAutocompleteProvider } from '@/lib/monacoAutocomplete'
-import { isSelectionTooLongForInlineEdit, openInlineEdit, registerInlineEditCommands } from '@/lib/inlineEditMonaco'
+import { isSelectionTooLongForInlineEdit, openInlineEdit, registerInlineEditCommands, type InlineEditView } from '@/lib/inlineEditMonaco'
 import { registerLspProviders } from '@/lib/lspClient'
 import { registerModelPath } from '@/lib/lspModelRegistry'
 import { editorSelectionForAssistant, toRelativePath } from '@/lib/sendSelectionToAssistant'
@@ -43,6 +43,7 @@ import { TabBar } from './TabBar'
 import { EditorBreadcrumb } from './EditorBreadcrumb'
 import { EditorContextMenu } from './EditorContextMenu'
 import { SelectionBar } from './SelectionBar'
+import { InlineEdit } from './InlineEdit'
 import { attachSelectionBar, type SelectionBarAnchor } from './selectionBarAnchor'
 import { PaneDropZoneOverlay, useCoverNativeViewsWhileDragging } from './PaneDropZoneOverlay'
 import { EmptyEditorBackground } from './EmptyEditorBackground'
@@ -439,6 +440,7 @@ function EditorPane({ paneId }: { paneId: string }) {
   const selectedRepo = useGitReposStore((s) => s.selectedRepo)
   const [diffContent, setDiffContent] = useState<GitDiffContent | null>(null)
   const [editorContextMenu, setEditorContextMenu] = useState<{ x: number; y: number } | null>(null)
+  const [inlineEdit, setInlineEdit] = useState<InlineEditView | null>(null)
   const [selectionBar, setSelectionBar] = useState<SelectionBarAnchor | null>(null)
   const selectionBarEnabled = useEditorSettingsStore((s) => s.selectionBarEnabled)
   const editorRef = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null)
@@ -855,6 +857,7 @@ function EditorPane({ paneId }: { paneId: string }) {
         ) : (
           <div className="relative h-full overflow-hidden">
             <EditorFindBox paneId={paneId} editor={findEditor} />
+            {inlineEdit && <InlineEdit view={inlineEdit} />}
             {selectionBar && selectionBarEnabled && findEditor && (
               <SelectionBar
                 anchor={selectionBar}
@@ -899,7 +902,7 @@ function EditorPane({ paneId }: { paneId: string }) {
                 })
                 attachSelectionBar(editor, setSelectionBar)
                 registerAutocompleteProvider(monaco)
-                registerInlineEditCommands(editor, monaco)
+                registerInlineEditCommands(editor, monaco, setInlineEdit)
                 registerLspProviders(monaco)
                 const model = editor.getModel()
                 if (model) registerModelPath(model, activeTab.path)

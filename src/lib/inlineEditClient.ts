@@ -30,7 +30,7 @@ export function startInlineEdit(params: {
   model: string
 }): void {
   const requestId = generateRequestId()
-  useInlineEditStore.getState().startGenerating(requestId)
+  useInlineEditStore.getState().startGenerating(requestId, params.instruction)
   window.api.inlineEditStart({
     requestId,
     prefix: params.prefix,
@@ -44,7 +44,7 @@ export function startInlineEdit(params: {
 
 export function cancelInlineEdit(): void {
   window.api.inlineEditCancel()
-  useInlineEditStore.getState().reset()
+  useInlineEditStore.getState().backToReview()
 }
 
 export function _resetInlineEditClientForTesting(): void {
