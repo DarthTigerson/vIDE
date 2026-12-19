@@ -695,7 +695,8 @@ describe('ClaudeManager done signal', () => {
     const dones = () => win.webContents.send.mock.calls.filter((c: unknown[]) => c[0] === 'claude:done').length
     const output = () => { proc.emitData('x'); proc.emitData('y') }
     const settle = () => vi.advanceTimersByTime(IDLE_TIMEOUT_MS)
-    return { proc, hook, dones, output, settle }
+    const approvals = () => win.webContents.send.mock.calls.filter((c: unknown[]) => c[0] === 'claude:approval').length
+    return { proc, hook, dones, approvals, output, settle }
   }
 
   it('stays silent for output that is not a turn: launch banner, resize repaint', () => {
@@ -736,12 +737,12 @@ describe('ClaudeManager done signal', () => {
     expect(dones()).toBe(1)
   })
 
-  it('fires for a permission prompt, not for quitting', () => {
-    const { proc, hook, output, dones } = session()
+  it('tells a permission prompt apart from a finished turn, and is silent for quitting', () => {
+    const { proc, hook, output, dones, approvals } = session()
     hook('Notification')
-    expect(dones()).toBe(1)
+    expect([approvals(), dones()]).toEqual([1, 0])
     output(); hook('Stop'); proc.emitExit()
-    expect(dones()).toBe(1)
+    expect([approvals(), dones()]).toEqual([1, 0])
   })
 })
 
@@ -782,18 +783,22 @@ describe('ClaudeManager codex sessions', () => {
     }
   })
 
-  it('sends done on a Codex notification, not on other output or from a Claude session', () => {
+  it('sends done and approval on Codex notifications, not on other output or from a Claude session', () => {
     const manager = new ClaudeManager()
     const win = fakeWin(1)
-    const dones = () => win.webContents.send.mock.calls.filter((c: unknown[]) => c[0] === 'claude:done')
+    const events = () => win.webContents.send.mock.calls.filter((c: unknown[]) => c[0] === 'claude:done' || c[0] === 'claude:approval')
     for (const kind of ['codex', 'rocky-codex', 'claude']) {
       let onData: (data: string) => void = () => {}
       spawnMock.mockReset()
       spawnMock.mockReturnValue({ ...fakePty(), onData: (cb: typeof onData) => { onData = cb } })
       manager.spawn(win as any, '/proj', kind, 'new', kind)
       onData('working\x07')
+      onData('\x1b]9;Approval requested: ls\x07')
       onData('\x1b]9;all done\x07')
     }
-    expect(dones()).toEqual([['claude:done', 'codex'], ['claude:done', 'rocky-codex']])
+    expect(events()).toEqual([
+      ['claude:approval', 'codex'], ['claude:done', 'codex'],
+      ['claude:approval', 'rocky-codex'], ['claude:done', 'rocky-codex'],
+    ])
   })
 })

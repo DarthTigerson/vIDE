@@ -674,6 +674,7 @@ export default function App() {
   // Every session, not just the active one: a background session finishing is
   // exactly the kind of thing worth a sound.
   useEffect(() => window.api.onClaudeDone(() => soundFor('done')), [])
+  useEffect(() => window.api.onClaudeApproval(() => soundFor('approval')), [])
 
   useEffect(() => {
     // Catches file changes made outside the app's own UI — Finder, an
@@ -1429,7 +1430,7 @@ export default function App() {
               },
             ],
             [
-              ...(soundsEnabled.done || soundsEnabled.notification ? [{
+              ...(Object.values(soundsEnabled).some(Boolean) ? [{
                 id: 'mute-sounds',
                 icon: soundsMuted
                   ? <span className="text-accent"><MutedSpeakerIcon /></span>

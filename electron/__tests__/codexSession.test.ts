@@ -64,14 +64,23 @@ describe('createNotificationScanner', () => {
   it('finds a notification once, wherever the output is cut', () => {
     for (let cut = 0; cut <= NOTE.length; cut++) {
       const scan = createNotificationScanner()
-      const hits = [`text${NOTE.slice(0, cut)}`, `${NOTE.slice(cut)}more`, 'after'].filter(scan)
-      expect(hits, `cut at ${cut}`).toHaveLength(1)
+      const hits = [`text${NOTE.slice(0, cut)}`, `${NOTE.slice(cut)}more`, 'after'].map(scan).filter(Boolean)
+      expect(hits, `cut at ${cut}`).toEqual(['approval'])
     }
-    expect(createNotificationScanner()('\x1b]9;done\x1b\\')).toBe(true)
+    expect(createNotificationScanner()('\x1b]9;done\x1b\\')).toBe('done')
+  })
+
+  it.each([
+    ['Approval requested: touch a', 'approval'],
+    ['Codex wants to edit 2 files', 'approval'],
+    ['Approval requested by github', 'approval'],
+    ['Fixed the approval requested dialog', 'done'],
+  ])('reads "%s" as %s', (message, expected) => {
+    expect(createNotificationScanner()(`\x1b]9;${message}\x07`)).toBe(expected)
   })
 
   it('ignores titles, colours and bells', () => {
     const scan = createNotificationScanner()
-    expect(['\x1b]0;vIDE\x07', '\x1b[32mok\x1b[0m', '\x07', '\x1b]99;x\x07', '\x1b]', '0;t\x07'].some(scan)).toBe(false)
+    expect(['\x1b]0;vIDE\x07', '\x1b[32mok\x1b[0m', '\x07', '\x1b]99;x\x07', '\x1b]', '0;t\x07'].map(scan).filter(Boolean)).toEqual([])
   })
 })

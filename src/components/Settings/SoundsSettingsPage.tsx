@@ -51,7 +51,8 @@ export function SoundsSettingsPage() {
         </div>
 
         <SoundBlock event="notification" title="Notifications" description="When something new arrives at the bell." />
-        <SoundBlock event="done" title="Agent finishes" description="When Claude Code or Codex finishes a reply or asks for permission, in any session." />
+        <SoundBlock event="done" title="Agent finishes" description="When Claude Code or Codex finishes a reply, in any session." />
+        <SoundBlock event="approval" title="Agent needs approval" description="When Claude Code or Codex waits for your permission, in any session." />
       </div>
     </div>
   )

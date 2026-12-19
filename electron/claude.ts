@@ -132,6 +132,7 @@ interface InstanceState {
   size?: { cols: number; rows: number }
   subagents?: SubagentTracker
   sendDone?: () => void
+  sendApproval?: () => void
 }
 
 interface WindowState {
@@ -215,6 +216,7 @@ export class ClaudeManager {
     inst.subagents = new SubagentTracker((agents) => this.send(win, 'claude:subagents', instanceId, agents))
     inst.turnEnded = false
     inst.sendDone = () => this.send(win, 'claude:done', instanceId)
+    inst.sendApproval = () => this.send(win, 'claude:approval', instanceId)
 
     try {
       const shell = process.env.SHELL ?? '/bin/zsh'
@@ -261,7 +263,9 @@ export class ClaudeManager {
       inst.cwd = cwd
       const notified = codex ? createNotificationScanner() : undefined
       proc.onData((data) => {
-        if (notified?.(data)) inst.sendDone?.()
+        const event = notified?.(data)
+        if (event === 'approval') inst.sendApproval?.()
+        else if (event === 'done') inst.sendDone?.()
         if (!win.isDestroyed()) win.webContents.send('claude:data', instanceId, data)
         getMobileBroadcaster().emit('claude:data', instanceId, data)
 
@@ -350,7 +354,7 @@ export class ClaudeManager {
     }
     switch (event?.hook_event_name) {
       case 'Notification': // a permission prompt (see the matcher)
-        inst.sendDone?.()
+        inst.sendApproval?.()
         return
       case 'Stop':
       case 'StopFailure': {

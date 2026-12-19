@@ -26,21 +26,27 @@ export const CODEX_NOTIFY_FLAGS = [
   `-c 'tui.notification_condition="always"'`,
 ].join(' ')
 
-const NOTIFICATION = /\x1b\]9;[^\x07\x1b]*(?:\x07|\x1b\\)/g
+const NOTIFICATION = /\x1b\]9;([^\x07\x1b]*)(?:\x07|\x1b\\)/g
+// Codex's wording for a command, a file edit and an MCP tool. A finished turn
+// sends the start of its reply instead.
+const APPROVAL = /^(?:Approval requested(?::| by )|Codex wants to edit )/
 // A notification cut off by the end of a chunk, down to its first byte.
 const UNFINISHED = /\x1b(?:\](?:9(?:;[^\x07\x1b]*\x1b?)?)?)?$/
 const MAX_UNFINISHED = 4096
 
-// Feed it a session's output chunk by chunk; true when one completes a
-// notification.
-export function createNotificationScanner(): (chunk: string) => boolean {
+export type CodexNotification = 'approval' | 'done'
+
+// Feed it a session's output chunk by chunk; returns the notification a chunk
+// completes, an approval before a finished turn if there are several.
+export function createNotificationScanner(): (chunk: string) => CodexNotification | null {
   let rest = ''
   return (chunk) => {
     const text = rest + chunk
-    const found = text.match(NOTIFICATION) !== null
+    const messages = [...text.matchAll(NOTIFICATION)].map((m) => m[1])
     rest = UNFINISHED.exec(text)?.[0] ?? ''
     if (rest.length > MAX_UNFINISHED) rest = ''
-    return found
+    if (messages.length === 0) return null
+    return messages.some((message) => APPROVAL.test(message)) ? 'approval' : 'done'
   }
 }
 

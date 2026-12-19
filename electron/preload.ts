@@ -147,6 +147,11 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.on('claude:done', handler)
     return () => ipcRenderer.removeListener('claude:done', handler)
   },
+  onClaudeApproval: (cb: (instanceId: string) => void) => {
+    const handler = (_: unknown, instanceId: string) => cb(instanceId)
+    ipcRenderer.on('claude:approval', handler)
+    return () => ipcRenderer.removeListener('claude:approval', handler)
+  },
   onBrowserOpenExternalUrl: (cb: (url: string) => void) => {
     const handler = (_: Electron.IpcRendererEvent, url: string) => cb(url)
     ipcRenderer.on('browser:open-external-url', handler)

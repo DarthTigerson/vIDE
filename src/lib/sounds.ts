@@ -1,8 +1,9 @@
 // vIDE's own sounds, made by code instead of shipped as recordings. Each is
 // recorded the first time it is played and kept from then on.
 
-// 'done': Claude finished a reply. 'notification': something new at the bell.
-export type SoundEvent = 'done' | 'notification'
+// 'done': an agent finished a reply. 'approval': an agent waits for a yes or no.
+// 'notification': something new at the bell.
+export type SoundEvent = 'done' | 'approval' | 'notification'
 
 type Instrument = (ctx: BaseAudioContext, out: AudioNode) => void
 
@@ -108,10 +109,16 @@ function hum(ctx: BaseAudioContext, out: AudioNode, at: number, pitch: number, s
 
 export const DEFAULT_SOUND_ID = 'wood'
 
+// The approval sounds all ask the same way: the same note twice, then a step up
+// that is left hanging. 'done' climbs to a close instead.
 export const SOUNDS: Sound[] = [
   {
     id: 'wood', label: 'Wood', room: 0.1,
     play: {
+      approval: (ctx, out) => ([[0, 659.3], [0.12, 659.3], [0.3, 880]] as const).forEach(([at, pitch], i) => {
+        knock(ctx, out, at, 0.22)
+        note(ctx, out, at, pitch, WOOD, { gain: 0.85, pan: (i - 1) * 0.2 })
+      }),
       notification: (ctx, out) => {
         knock(ctx, out, 0, 0.25)
         note(ctx, out, 0, 587.3, WOOD)
@@ -126,6 +133,11 @@ export const SOUNDS: Sound[] = [
   {
     id: 'glass', label: 'Glass', room: 0.22,
     play: {
+      approval: (ctx, out) => {
+        note(ctx, out, 0, 1174.7, GLASS, { gain: 0.6 })
+        note(ctx, out, 0.14, 1174.7, GLASS, { gain: 0.6 })
+        note(ctx, out, 0.34, 1568, GLASS, { gain: 0.75 })
+      },
       notification: (ctx, out) => note(ctx, out, 0, 1318.5, GLASS, { gain: 0.8 }),
       done: (ctx, out) => {
         note(ctx, out, 0, 880, GLASS, { gain: 0.8, pan: -0.2 })
@@ -136,6 +148,11 @@ export const SOUNDS: Sound[] = [
   {
     id: 'felt', label: 'Felt', room: 0.28,
     play: {
+      approval: (ctx, out) => {
+        note(ctx, out, 0, 440, FELT, { attack: 0.008, gain: 0.7 })
+        note(ctx, out, 0.17, 440, FELT, { attack: 0.008, gain: 0.7 })
+        note(ctx, out, 0.4, 587.3, FELT, { attack: 0.008, gain: 0.8 })
+      },
       notification: (ctx, out) => {
         note(ctx, out, 0, 392, FELT, { attack: 0.008 })
         note(ctx, out, 0.015, 587.3, FELT, { attack: 0.008, gain: 0.5 })
@@ -151,6 +168,11 @@ export const SOUNDS: Sound[] = [
     // Three quick notes for the three arms of the emblem, then its core.
     id: 'hex', label: 'Hex', room: 0.16,
     play: {
+      approval: (ctx, out) => {
+        note(ctx, out, 0, 987.8, CHIP, { gain: 0.65, pan: -0.3 })
+        note(ctx, out, 0.1, 987.8, CHIP, { gain: 0.65, pan: 0.3 })
+        note(ctx, out, 0.26, 1318.5, CORE, { gain: 0.6, attack: 0.004 })
+      },
       notification: (ctx, out) => {
         note(ctx, out, 0, 987.8, CHIP, { gain: 0.7, pan: -0.2 })
         note(ctx, out, 0.07, 1480, CHIP, { gain: 0.7, pan: 0.2 })
@@ -167,6 +189,11 @@ export const SOUNDS: Sound[] = [
     // Lands and bounces, like the app bar's icons when a project opens.
     id: 'drop', label: 'Drop', room: 0.08,
     play: {
+      approval: (ctx, out) => {
+        note(ctx, out, 0, 554.4, DROP, { glide: 0.5 })
+        note(ctx, out, 0.13, 554.4, DROP, { glide: 0.5 })
+        note(ctx, out, 0.32, 740, DROP, { glide: 0.35 })
+      },
       notification: (ctx, out) => {
         note(ctx, out, 0, 620, DROP, { glide: 0.5 })
         note(ctx, out, 0.11, 820, DROP, { glide: 0.6, gain: 0.45 })
@@ -180,6 +207,12 @@ export const SOUNDS: Sound[] = [
   {
     id: 'eridian', label: 'Eridian', room: 0.24,
     play: {
+      approval: (ctx, out) => {
+        for (const at of [0, 0.2]) {
+          [293.7, 440].forEach((pitch, i) => hum(ctx, out, at, pitch, 0.18, 0.3, (i - 0.5) * 0.6))
+        }
+        ;[392, 587.3].forEach((pitch, i) => hum(ctx, out, 0.44, pitch, 0.5, 0.3, (i - 0.5) * 0.6))
+      },
       notification: (ctx, out) =>
         [293.7, 440, 554.4].forEach((pitch, i) => hum(ctx, out, 0, pitch, 0.42, 0.3, (i - 1) * 0.4)),
       done: (ctx, out) => {

@@ -207,6 +207,7 @@ export function createMobileApi(wsUrl: string): Window['api'] {
     onClaudeData: on('claude:data'),
     onClaudeBusy: on('claude:busy'),
     onClaudeDone: on('claude:done'),
+    onClaudeApproval: on('claude:approval'),
     onClaudeSubagents: on('claude:subagents'),
 
     // system — mirrors electron/mobileRelay/channels/systemChannels.ts
