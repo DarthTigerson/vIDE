@@ -82,6 +82,19 @@ describe('EmptyEditorHome with a project', () => {
     await waitFor(() => expect(useEditorStore.getState().activeTabPath).toBe(`${ROOT}/README.md`))
   })
 
+  it('shows only files or only sites', async () => {
+    withProject([file(`${ROOT}/a.ts`, 0), { kind: 'page', url: 'https://example.com/x', title: 'Example', closedAt: 0 }])
+    render(<EmptyEditorHome onNewBrowser={vi.fn()} />)
+    await screen.findByText('a.ts')
+    expect(screen.getByRole('radio', { name: 'All' })).toBeChecked()
+    fireEvent.click(screen.getByRole('radio', { name: 'Sites' }))
+    expect(screen.getByText('Example')).toBeInTheDocument()
+    expect(screen.queryByText('a.ts')).toBeNull()
+    fireEvent.click(screen.getByRole('radio', { name: 'Files' }))
+    expect(screen.getByText('a.ts')).toBeInTheDocument()
+    expect(screen.queryByText('Example')).toBeNull()
+  })
+
   it('opens the file or page that is clicked', async () => {
     withProject([file(`${ROOT}/a.ts`, 0), { kind: 'page', url: 'https://example.com/x', title: 'Example', closedAt: 0 }])
     render(<EmptyEditorHome onNewBrowser={vi.fn()} />)
@@ -126,6 +139,7 @@ describe('EmptyEditorHome without a project', () => {
     expect(await screen.findByRole('heading', { name: 'No project open' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Open project' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'File' })).toBeNull()
+    expect(screen.queryByRole('radiogroup')).toBeNull()
     fireEvent.click(screen.getByText('two'))
     await waitFor(() => expect(openRecentProject).toHaveBeenCalledWith('/Users/me/Code/two'))
   })

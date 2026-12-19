@@ -9,6 +9,7 @@ import {
   DEFAULT_STORE_FILTERS, filterLanguageServers, forVide, filterStoreApps, mergeStoreItems, sortStoreApps, isDefaultStoreFilters, storeFilterCounts,
   type StoreFilters, type Category, type Maker,
 } from '@/lib/storeFilter'
+import { useTypeToSearch } from '@/hooks/useTypeToSearch'
 import { StoreAppRow } from './StoreAppRow'
 import { LanguageServerRow } from './LanguageServerRow'
 import { isInstalled as isServerInstalled, subscribeLspEvents, useLspStatusStore } from '@/stores/lspStatusStore'
@@ -39,6 +40,8 @@ export function StorePage() {
   const presetCategory = useStoreStore((s) => s.presetCategory)
   const [show, setShow] = useState<'all' | 'installed' | 'updates'>('all')
   const rootRef = useRef<HTMLDivElement>(null)
+  const searchRef = useRef<HTMLInputElement>(null)
+  useTypeToSearch(rootRef, searchRef)
   const [narrow, setNarrow] = useState(false)
   const [filtersOpen, setFiltersOpen] = useState(false)
   const filtersRef = useRef<HTMLDivElement>(null)
@@ -178,6 +181,7 @@ export function StorePage() {
               <circle cx="10.5" cy="10.5" r="6.5" /><path d="M15.5 15.5L20.5 20.5" />
             </svg>
             <input
+              ref={searchRef}
               aria-label="Search the store"
               placeholder="Search the store"
               value={filters.query}

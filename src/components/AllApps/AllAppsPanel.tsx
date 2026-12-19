@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { APP_DRAG_MIME, hasBadge } from '@/components/ActivityBar/ActivityBar'
 import { panelDropTargetClass } from '@/components/ui/panelDrop'
 import { notifySettingChanged } from '@/lib/notifySettingChanged'
@@ -7,6 +7,7 @@ import { useEditorStore } from '@/stores/editorStore'
 import { STORE_TAB_PATH } from '@/components/Settings/paths'
 import { ConfirmActionModal } from '@/components/Git/ConfirmActionModal'
 import { usePeekEventStore } from '@/stores/peekEventStore'
+import { useTypeToSearch } from '@/hooks/useTypeToSearch'
 import { AllAppsContextMenu } from './AllAppsContextMenu'
 
 export interface AllAppsEntry {
@@ -83,6 +84,9 @@ export function AllAppsPanel({ apps, disabledApps = [], open, onPlace, onUnfavor
   onPlace: (id: string, beforeId: string | null) => void
   onUnfavorite: (id: string) => void
 }) {
+  const areaRef = useRef<HTMLDivElement>(null)
+  const searchRef = useRef<HTMLInputElement>(null)
+  useTypeToSearch(areaRef, searchRef)
   const [query, setQuery] = useState('')
   const [dropZone, setDropZone] = useState<DropZone | null>(null)
   const [viewMode, setViewModeState] = useState<ViewMode>(loadViewMode)
@@ -306,6 +310,7 @@ export function AllAppsPanel({ apps, disabledApps = [], open, onPlace, onUnfavor
 
   return (
     <div
+      ref={areaRef}
       className="h-full flex flex-col bg-sidebar border-r border-border overflow-hidden"
       onDragOver={(e) => {
         if (!e.dataTransfer.types.includes(APP_DRAG_MIME)) return
@@ -330,6 +335,7 @@ export function AllAppsPanel({ apps, disabledApps = [], open, onPlace, onUnfavor
       <div className="px-3 py-2 border-b border-border shrink-0">
         <div className="relative">
           <input
+            ref={searchRef}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search apps"

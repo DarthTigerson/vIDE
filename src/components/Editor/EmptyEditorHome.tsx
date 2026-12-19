@@ -8,12 +8,14 @@ import { useEditorSessionStore } from '@/lib/editorSession'
 import { openFile } from '@/lib/openFile'
 import { isMac } from '@/lib/platform'
 import { openUrlInBrowserTab } from '@/components/Chat/terminalLinks'
+import { useTypeToSearch } from '@/hooks/useTypeToSearch'
 import { BrowserIcon } from '@/components/ActivityBar/ActivityBar'
 import { BrowserTabIcon, FileIcon, FolderIcon } from '@/components/Sidebar/FileIcon'
 import { formatRelativeTime } from '@/components/Browser/formatRelativeTime'
 
 interface Row {
   id: string
+  site?: boolean
   icon: ReactNode
   name: string
   detail: string
@@ -47,7 +49,7 @@ function closedRow(item: ClosedItem, root: string): Row {
   if (item.kind === 'page') {
     const host = hostOf(item.url)
     const name = item.title || host
-    return { id: item.url, icon: <BrowserTabIcon />, name, detail: name === host ? '' : host, at: item.closedAt, open: () => openUrlInBrowserTab(item.url) }
+    return { id: item.url, site: true, icon: <BrowserTabIcon />, name, detail: name === host ? '' : host, at: item.closedAt, open: () => openUrlInBrowserTab(item.url) }
   }
   const name = basename(item.path)
   const dir = dirname(item.path)
@@ -88,6 +90,13 @@ async function loadRows(root: string | null, closed: ClosedItem[]): Promise<Row[
 
 const NONE: ClosedItem[] = []
 
+type Filter = 'all' | 'files' | 'sites'
+const FILTERS: { id: Filter; label: string; icon: ReactNode }[] = [
+  { id: 'all', label: 'All', icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><path d="M4 6h16M4 12h16M4 18h16" /></svg> },
+  { id: 'files', label: 'Files', icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round"><path d="M6 3h8l5 5v13H6V3Z" /><path d="M14 3v5h5" /></svg> },
+  { id: 'sites', label: 'Sites', icon: <BrowserIcon /> },
+]
+
 // Fills the editor area while no tab is open, growing with it (cqw/cqh, @5xl): start something, or pick up what
 // was closed last. With no project open it lists recent projects instead.
 export function EmptyEditorHome({ onNewBrowser }: { onNewBrowser: () => void }) {
@@ -99,7 +108,11 @@ export function EmptyEditorHome({ onNewBrowser }: { onNewBrowser: () => void }) 
   const [rows, setRows] = useState<Row[] | null>(null)
   const [opening, setOpening] = useState<string | null>(null)
   const [query, setQuery] = useState('')
+  const [filter, setFilter] = useState<Filter>('all')
   const listRef = useRef<HTMLDivElement>(null)
+  const homeRef = useRef<HTMLDivElement>(null)
+  const searchRef = useRef<HTMLInputElement>(null)
+  useTypeToSearch(homeRef, searchRef)
 
   useEffect(() => {
     let current = true
@@ -108,8 +121,8 @@ export function EmptyEditorHome({ onNewBrowser }: { onNewBrowser: () => void }) 
     return () => { current = false }
   }, [projectRoot, closed])
 
-  useEffect(() => { setQuery('') }, [projectRoot])
-  useEffect(() => { if (listRef.current) listRef.current.scrollTop = 0 }, [query])
+  useEffect(() => { setQuery(''); setFilter('all') }, [projectRoot])
+  useEffect(() => { if (listRef.current) listRef.current.scrollTop = 0 }, [query, filter])
 
   // Keeps the ages right while the page just sits there.
   const [, tick] = useState(0)
@@ -131,12 +144,13 @@ export function EmptyEditorHome({ onNewBrowser }: { onNewBrowser: () => void }) 
   }
 
   const needle = query.trim().toLowerCase()
-  const shown = needle ? rows.filter((row) => `${row.name} ${row.detail}`.toLowerCase().includes(needle)) : rows
+  const shown = rows.filter((row) =>
+    (filter === 'all' || (filter === 'sites') === !!row.site) && `${row.name} ${row.detail}`.toLowerCase().includes(needle))
   const searchLabel = projectRoot ? 'Search closed files and pages' : 'Search projects'
 
   const key = (mac: string, other: string) => (isMac ? mac : other)
   return (
-    <div className="absolute inset-0 overflow-y-auto flex p-4 [container-type:size]">
+    <div ref={homeRef} className="absolute inset-0 overflow-y-auto flex p-4 [container-type:size]">
       <div data-editor-home className={['m-auto w-full max-w-[clamp(30rem,38cqw,46rem)]', overPicture ? 'rounded-md border border-border bg-popover p-3.5 @5xl:p-5' : ''].join(' ')}>
         <div className="mb-2 flex flex-wrap items-center justify-end gap-x-2 border-b border-border pb-2 pl-2">
           <h2 className="min-w-0 grow basis-full truncate @sm:basis-0 text-sm @5xl:text-base font-semibold text-fg">
@@ -148,29 +162,52 @@ export function EmptyEditorHome({ onNewBrowser }: { onNewBrowser: () => void }) 
           <HeadingButton label="Browser" icon={<BrowserIcon />} title={`New browser tab (${key('⇧⌘B', 'Ctrl+Shift+B')})`} onClick={onNewBrowser} />
         </div>
         {rows.length > 0 && (
-          <div className="mb-2 flex h-7 @5xl:h-8 items-center gap-2 rounded-sm border border-border bg-bg pl-2 pr-1 text-fg-subtle focus-within:ring-1 focus-within:ring-accent/70">
-            <svg className="size-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" /></svg>
-            <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.nativeEvent.isComposing) return
-                if (e.key === 'Escape') setQuery('')
-                if (e.key === 'Enter' && needle && shown[0]) void openRow(shown[0])
-              }}
-              placeholder={searchLabel}
-              aria-label={searchLabel}
-              className="min-w-0 flex-1 bg-transparent text-xs @5xl:text-sm text-fg outline-none placeholder:text-fg-subtle"
-            />
-            {query && (
-              <button
-                type="button"
-                aria-label="Clear search"
-                onClick={() => setQuery('')}
-                className="flex size-5 shrink-0 items-center justify-center rounded-sm hover:bg-white/10 hover:text-fg"
-              >
-                ×
-              </button>
+          <div className="mb-2 flex gap-2">
+            <div className="flex h-7 @5xl:h-8 min-w-0 flex-1 items-center gap-2 rounded-sm border border-border bg-bg pl-2 pr-1 text-fg-subtle focus-within:ring-1 focus-within:ring-accent/70">
+              <svg className="size-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" /></svg>
+              <input
+                ref={searchRef}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing) return
+                  if (e.key === 'Escape') setQuery('')
+                  if (e.key === 'Enter' && needle && shown[0]) void openRow(shown[0])
+                }}
+                placeholder={searchLabel}
+                aria-label={searchLabel}
+                className="min-w-0 flex-1 bg-transparent text-xs @5xl:text-sm text-fg outline-none placeholder:text-fg-subtle"
+              />
+              {query && (
+                <button
+                  type="button"
+                  aria-label="Clear search"
+                  onClick={() => setQuery('')}
+                  className="flex size-5 shrink-0 items-center justify-center rounded-sm hover:bg-white/10 hover:text-fg"
+                >
+                  ×
+                </button>
+              )}
+            </div>
+            {projectRoot && (
+              <div role="radiogroup" aria-label="Show" className="flex h-7 @5xl:h-8 shrink-0 items-center gap-0.5 rounded-sm border border-border bg-bg px-0.5">
+                {FILTERS.map(({ id, label, icon }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    role="radio"
+                    aria-checked={filter === id}
+                    aria-label={label}
+                    title={label}
+                    onClick={() => setFilter(id)}
+                    className={`flex h-[calc(100%-4px)] items-center rounded-[3px] px-2 outline-none transition-colors focus-visible:ring-1 focus-visible:ring-accent/70 [&>svg]:size-[0.9375rem] ${
+                      filter === id ? 'bg-white/10 text-fg' : 'text-fg-subtle hover:bg-white/5 hover:text-fg'
+                    }`}
+                  >
+                    {icon}
+                  </button>
+                ))}
+              </div>
             )}
           </div>
         )}

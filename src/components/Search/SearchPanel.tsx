@@ -1,5 +1,6 @@
 import { openFile as openFileByRoute } from '@/lib/openFile'
 import { useEffect, useRef, useState } from 'react'
+import { useTypeToSearch } from '@/hooks/useTypeToSearch'
 import type { KeyboardEvent, MouseEvent } from 'react'
 import type { SearchHit } from '../../../electron/searchTypes'
 import { useFileStore } from '@/stores/fileStore'
@@ -309,7 +310,9 @@ export function SearchPanel() {
     useGlobalSearchStore.getState().removeFile(path)
     await useFileStore.getState().refreshTree()
   }
+  const areaRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
+  useTypeToSearch(areaRef, inputRef)
   const listRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -393,7 +396,7 @@ export function SearchPanel() {
   }
 
   return (
-    <div className="relative flex h-full flex-col overflow-hidden border-r border-border bg-sidebar">
+    <div ref={areaRef} className="relative flex h-full flex-col overflow-hidden border-r border-border bg-sidebar">
       <div className="flex h-9 shrink-0 items-center justify-between border-b border-border px-3">
         <span className="text-xs font-semibold uppercase tracking-wider text-fg-muted">Search</span>
         {canRefresh && (
