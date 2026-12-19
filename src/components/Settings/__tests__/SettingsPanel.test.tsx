@@ -8,7 +8,7 @@ import { usePeekEventStore } from '@/stores/peekEventStore'
 import { useAppContribStore } from '@/apps/appContribStore'
 import type { AppInfo, StoreListing } from '@/types/api'
 import {
-  GENERAL_SETTINGS_TAB_PATH, DISPLAY_TAB_PATH, EDITOR_SETTINGS_TAB_PATH, GIT_SETTINGS_TAB_PATH,
+  GENERAL_SETTINGS_TAB_PATH, DISPLAY_TAB_PATH, SOUNDS_SETTINGS_TAB_PATH, EDITOR_SETTINGS_TAB_PATH, GIT_SETTINGS_TAB_PATH,
   BROWSER_SETTINGS_TAB_PATH, CLAUDE_SETTINGS_TAB_PATH, BRIDGE_SETTINGS_TAB_PATH, GRAPHIFY_SETTINGS_TAB_PATH,
   MOBILE_SETTINGS_TAB_PATH, NOTES_SETTINGS_TAB_PATH,
   TODO_SETTINGS_TAB_PATH, LLAMA_SETTINGS_TAB_PATH, FILE_TREE_SETTINGS_TAB_PATH,
@@ -19,6 +19,7 @@ const ITEMS: { label: string; path: string }[] = [
   { label: 'General', path: GENERAL_SETTINGS_TAB_PATH },
   { label: 'Editor', path: EDITOR_SETTINGS_TAB_PATH },
   { label: 'Display', path: DISPLAY_TAB_PATH },
+  { label: 'Sounds', path: SOUNDS_SETTINGS_TAB_PATH },
   { label: 'Site Tree', path: FILE_TREE_SETTINGS_TAB_PATH },
   { label: 'Claude', path: CLAUDE_SETTINGS_TAB_PATH },
   { label: 'Bridge', path: BRIDGE_SETTINGS_TAB_PATH },

@@ -12,6 +12,9 @@ import { useNotificationArrivalStore } from '@/stores/notificationArrivalStore'
 import { USAGE_GRAPH_TAB_PATH } from '@/components/Settings/paths'
 import { usePeekEventStore } from '@/stores/peekEventStore'
 
+const { soundFor } = vi.hoisted(() => ({ soundFor: vi.fn() }))
+vi.mock('@/stores/soundSettingsStore', () => ({ soundFor }))
+
 function resetStores() {
   useUsageAlertStore.setState({ alerts: [] })
   useUpdateStore.setState({ available: null, status: 'idle', snoozedVersion: null })
@@ -43,6 +46,22 @@ const llamaOff = () => {
 
 const update = (severity: 'normal' | 'urgent') =>
   useUpdateStore.setState({ available: { version: '0.4.0', url: 'x', severity }, status: 'idle' })
+
+describe('NotificationPeek sound', () => {
+  beforeEach(() => { soundFor.mockClear() })
+
+  it('sounds once for a new notification, not for one-off events or with the panel open', () => {
+    render(<NotificationPeek />)
+    act(() => { usePeekEventStore.getState().show('Switched to repo') })
+    expect(soundFor).not.toHaveBeenCalled()
+    act(llamaOff)
+    expect(soundFor).toHaveBeenCalledExactlyOnceWith('notification')
+    act(() => { vi.advanceTimersByTime(PEEK_MS + 1000) })
+    act(() => { useNotificationPanelStore.setState({ open: true }) })
+    act(() => { update('normal') })
+    expect(soundFor).toHaveBeenCalledOnce()
+  })
+})
 
 describe('NotificationPeek pinned update', () => {
   it('keeps a pinned update past the countdown, with no drain line', () => {

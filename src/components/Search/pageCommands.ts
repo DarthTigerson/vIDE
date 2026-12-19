@@ -8,6 +8,7 @@ import {
   GIT_BRANCH_DIFF_TAB_PATH,
   GENERAL_SETTINGS_TAB_PATH,
   DISPLAY_TAB_PATH,
+  SOUNDS_SETTINGS_TAB_PATH,
   FILE_TREE_SETTINGS_TAB_PATH,
   ABOUT_SETTINGS_TAB_PATH,
   EDITOR_SETTINGS_TAB_PATH,
@@ -46,6 +47,7 @@ export interface SettingsPage {
 // pageCommands.test.ts fails if a page is added there and not here.
 export const SETTINGS_PAGES: SettingsPage[] = [
   { id: 'settings-display', label: 'Settings: Display', path: DISPLAY_TAB_PATH, description: 'Theme, panel style', keywords: ['theme', 'appearance', 'colour', 'color'] },
+  { id: 'settings-sounds', label: 'Settings: Sounds', path: SOUNDS_SETTINGS_TAB_PATH, description: 'Notifications, Claude finishes, volume', keywords: ['sound', 'audio', 'volume', 'mute', 'done', 'notification', 'chime'] },
   { id: 'settings-file-tree', label: 'Settings: Site Tree', path: FILE_TREE_SETTINGS_TAB_PATH, description: 'Git status letters and colours', keywords: ['file tree', 'explorer', 'git', 'status', 'badge', 'decorations'] },
   { id: 'settings-about', label: 'Settings: About', path: ABOUT_SETTINGS_TAB_PATH, description: 'Version, updates, release notes', keywords: ['version', 'update', 'check', 'changelog', 'release', 'notes'] },
   { id: 'settings-editor', label: 'Settings: Editor', path: EDITOR_SETTINGS_TAB_PATH, description: 'Font size, auto-save, autocomplete', keywords: ['font', 'autosave', 'editor', 'autocomplete'] },

@@ -24,7 +24,8 @@ const api = {
 ;(window as unknown as { api: typeof api }).api = api
 
 const { openTab } = vi.hoisted(() => ({ openTab: vi.fn() }))
-vi.mock('@/stores/editorStore', () => ({
+vi.mock('@/stores/editorStore', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/stores/editorStore')>()),
   useEditorStore: Object.assign(
     (sel: (s: { openTab: typeof openTab }) => unknown) => sel({ openTab }),
     { getState: () => ({ openTab }) },

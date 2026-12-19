@@ -79,6 +79,7 @@ import {
   DISPLAY_TAB_PATH,
   EDITOR_SETTINGS_TAB_PATH,
   GIT_SETTINGS_TAB_PATH,
+  SOUNDS_SETTINGS_TAB_PATH,
   FILE_TREE_SETTINGS_TAB_PATH,
   ABOUT_SETTINGS_TAB_PATH,
   BROWSER_SETTINGS_TAB_PATH,
@@ -98,6 +99,7 @@ import { BrowserTab } from '@/components/Browser/BrowserTab'
 import { DisplayPage } from '@/components/Settings/DisplayPage'
 import { GitSettingsPage } from '@/components/Settings/GitSettingsPage'
 import { EditorSettingsPage } from '@/components/Settings/EditorSettingsPage'
+import { SoundsSettingsPage } from '@/components/Settings/SoundsSettingsPage'
 import { FileTreeSettingsPage } from '@/components/Settings/FileTreeSettingsPage'
 import { AboutSettingsPage } from '@/components/Settings/AboutSettingsPage'
 import { BrowserSettingsPage } from '@/components/Settings/BrowserSettingsPage'
@@ -717,6 +719,8 @@ function EditorPane({ paneId }: { paneId: string }) {
             <GitSettingsPage />
           ) : activeTab.path === EDITOR_SETTINGS_TAB_PATH ? (
             <EditorSettingsPage />
+          ) : activeTab.path === SOUNDS_SETTINGS_TAB_PATH ? (
+            <SoundsSettingsPage />
           ) : activeTab.path === FILE_TREE_SETTINGS_TAB_PATH ? (
             <FileTreeSettingsPage />
           ) : activeTab.path === ABOUT_SETTINGS_TAB_PATH ? (
