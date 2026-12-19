@@ -1,4 +1,6 @@
 import React from 'react'
+import { flushSync } from 'react-dom'
+import { resizeBar } from '@/lib/panelMotion'
 import rockyIcon from '@/assets/rockyIcon.png'
 import { gifHueRotationDeg } from '@/lib/claudeInstanceHues'
 
@@ -177,7 +179,8 @@ function ActivityBarButton({ item, showAccent, side, dense, wide, dropMarker, dr
       {showLabel && (
         <span
           className={[
-            'min-w-0 truncate text-left text-xs',
+            // No ellipsis coming and going while the bar changes size.
+            'min-w-0 truncate text-left text-xs in-data-resizing:text-clip',
             item.active ? 'text-fg' : 'text-fg-muted group-hover:text-fg',
           ].join(' ')}
         >
@@ -274,14 +277,33 @@ export function ActivityBar({ side, groups, bottomGroups, showAccent = true, den
   // An inline rename only renders in the wide bar, so keep it open while one
   // is in progress even if the pointer leaves.
   const renaming = [...groups, ...(bottomGroups ?? [])].some((group) => group.some((item) => item.rename))
-  const showWide = wide || (expandOnHover && (hovered || renaming))
+  const wantWide = wide || (expandOnHover && (hovered || renaming))
+  const resizable = expandOnHover || !!edgeToggle
+  // Names stay until the bar has finished narrowing.
+  const [narrowing, setNarrowing] = React.useState(false)
+  const showWide = wantWide || narrowing
+  const barRef = React.useRef<HTMLDivElement>(null)
+  const last = React.useRef(wantWide)
+  React.useLayoutEffect(() => {
+    if (last.current === wantWide) return
+    last.current = wantWide
+    if (!resizable || !barRef.current) return
+    setNarrowing(!wantWide)
+    resizeBar(barRef.current, side, wantWide, !expandOnHover, (ranOut) => {
+      if (last.current) return
+      // At once when it ran out, or the bar would flash wide again.
+      if (ranOut) flushSync(() => setNarrowing(false))
+      else setNarrowing(false)
+    })
+  }, [wantWide, resizable, side, expandOnHover])
   const bar = (
     <div
+      ref={barRef}
       className={[
         'app-frame relative flex flex-col shrink-0 bg-sidebar py-1',
         showWide ? 'w-40 items-stretch' : 'w-12 items-center',
         side === 'left' ? 'border-r border-border' : 'border-l border-border',
-        expandOnHover ? 'h-full' : '',
+        resizable ? 'h-full' : '',
         expandOnHover && showWide ? 'shadow-lg shadow-black/40' : '',
       ].join(' ')}
     >
@@ -291,19 +313,21 @@ export function ActivityBar({ side, groups, bottomGroups, showAccent = true, den
           <ItemGroups groups={bottomGroups} side={side} showAccent={showAccent} dense={dense} wide={showWide} />
         </div>
       )}
-      {edgeToggle && <EdgeTab side={side} expanded={showWide} toggle={edgeToggle} />}
+      {edgeToggle && <EdgeTab side={side} expanded={wantWide} toggle={edgeToggle} />}
     </div>
   )
-  if (!expandOnHover) return bar
-  // Hover mode reserves only the icon column; the widened bar floats over the
-  // neighbouring panel instead of resizing it (which would reflow the terminal).
+  if (!resizable) return bar
+  // The room the bar takes is apart from the bar itself, which moves to its new
+  // size over it. Hover mode reserves only the icon column; the widened bar
+  // floats over the neighbouring panel instead of resizing it (which would
+  // reflow the terminal).
   return (
     <div
-      className="relative w-12 shrink-0"
+      className={['relative shrink-0', wide ? 'w-40' : 'w-12'].join(' ')}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
     >
-      <div className={['absolute inset-y-0 z-40 flex', side === 'left' ? 'left-0' : 'right-0'].join(' ')}>
+      <div className={['absolute inset-y-0 flex', expandOnHover ? 'z-40' : '', side === 'left' ? 'left-0' : 'right-0'].join(' ')}>
         {bar}
       </div>
     </div>

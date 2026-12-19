@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { MouseEvent, ReactNode } from 'react'
 import * as monaco from 'monaco-editor'
 import { Group, Panel, Separator, type Layout, type LayoutChangedMeta, type PanelImperativeHandle } from 'react-resizable-panels'
@@ -410,6 +410,13 @@ export default function App() {
     observer.observe(el)
     return () => observer.disconnect()
   }, [mirrored, projectRoot])
+
+  // The agent bar changing size: measured before the next paint, or the panels
+  // would be drawn (and the terminals resized) at in-between widths first.
+  useLayoutEffect(() => {
+    const el = document.getElementById(MAIN_PANEL_GROUP_ID)
+    if (el) setGroupPx(el.getBoundingClientRect().width)
+  }, [agentBarCollapsed, agentBarHover])
 
   // Keep each open panel at its rem width as the window or text size changes.
   useEffect(() => {

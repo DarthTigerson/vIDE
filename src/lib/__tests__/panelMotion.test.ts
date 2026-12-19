@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { moveSidePanel, PANEL_MS, slideBottomPanel } from '../panelMotion'
+import { moveSidePanel, PANEL_MS, resizeBar, slideBottomPanel } from '../panelMotion'
 import { useBottomTerminalStore } from '@/stores/bottomTerminalStore'
 import { useEditorStore } from '@/stores/editorStore'
 import { buildTerminalPath } from '@/components/Settings/paths'
@@ -138,6 +138,45 @@ describe('moveSidePanel', () => {
     vi.runAllTimers()
     expect(size.sidebar).toBe(0)
     expect(animated).toHaveLength(0)
+  })
+})
+
+describe('resizeBar', () => {
+  const bar = () => {
+    const el = document.createElement('div')
+    el.getBoundingClientRect = () => ({ left: 840, top: 0, width: 160, height: 500 }) as DOMRect
+    document.documentElement.style.fontSize = '16px'
+    return el
+  }
+
+  it('moves the agent panel along without resizing it, and the editor makes room', () => {
+    size.chat = 200
+    const el = bar()
+    const done = vi.fn()
+    resizeBar(el, 'right', true, true, done)
+    vi.advanceTimersByTime(20)
+    expect(animated.find((a) => a.el === el)!.frames.map((f) => f.width)).toEqual(['48px', '160px'])
+    expect(moves('chat')!.map((f) => f.transform)).toEqual(['translateX(112px)', 'translateX(0px)'])
+    expect(surface('chat').style.width).toBe('200px')
+    expect(surface('editor').style.width).toBe('912px')
+    vi.advanceTimersByTime(PANEL_MS)
+    expect(done).toHaveBeenCalledExactlyOnceWith(true)
+    expect(surface('chat').style.cssText + surface('editor').style.cssText).toBe('')
+  })
+
+  it('only moves the bar when it floats over the panels', () => {
+    size.chat = 200
+    const el = bar()
+    resizeBar(el, 'right', false, false, vi.fn())
+    vi.advanceTimersByTime(20)
+    expect(animated.map((a) => a.el)).toEqual([el])
+  })
+
+  it('is done at once without motion', () => {
+    reduced = true
+    const done = vi.fn()
+    resizeBar(bar(), 'right', false, true, done)
+    expect(done).toHaveBeenCalledExactlyOnceWith(false)
   })
 })
 

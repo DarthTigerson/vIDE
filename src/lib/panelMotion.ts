@@ -137,6 +137,10 @@ function pushEditor(motion: Motion, surfaces: HTMLElement[], side: 'left' | 'rig
   }
 }
 
+const editorSurfaces = () => ['editor', 'bottom-terminal']
+  .map((part) => surfaceOf(document.getElementById(part)))
+  .filter((el) => el !== null)
+
 // Opens or closes a side panel; `apply` changes the layout.
 export function moveSidePanel(id: 'sidebar' | 'chat', open: boolean, apply: () => void): void {
   const panel = document.getElementById(id)
@@ -155,9 +159,6 @@ export function moveSidePanel(id: 'sidebar' | 'chat', open: boolean, apply: () =
   const sideOf = (rect: DOMRect): 'left' | 'right' =>
     rect.left < (center?.getBoundingClientRect().left ?? 0) ? 'left' : 'right'
   const withBrowserPage = showsBrowserPage()
-  const editorSurfaces = () => ['editor', 'bottom-terminal']
-    .map((part) => surfaceOf(document.getElementById(part)))
-    .filter((el) => el !== null)
 
   if (open) {
     const surfaces = withBrowserPage ? [] : editorSurfaces()
@@ -227,6 +228,48 @@ function addCopy(motion: Motion, copy: HTMLElement, rect: DOMRect) {
   document.querySelector('.isolate')?.append(copy)
   motion.cleanup(() => copy.remove())
   motion.hold(copy, rect)
+}
+
+// The agent bar widening to show names, or narrowing to icons. `bar` is at its
+// wide size for the whole motion, beside the layout's edge on `side`. With
+// `pushes` the layout has made or taken back the room by now, and the panels
+// next to the bar move with it; otherwise it only floats over them. `done`
+// is told whether the motion ran out, rather than being interrupted.
+export function resizeBar(bar: HTMLElement, side: 'left' | 'right', wide: boolean, pushes: boolean, done: (ranOut: boolean) => void): void {
+  const from = current?.id === 'bar' ? current.at : wide ? 0 : 1
+  current?.end('bar')
+  if (!canAnimate()) return done(false)
+  const motion = new Motion('bar', wide, from, (by) => done(by === undefined))
+  motion.runNextFrame(() => {
+    const full = bar.getBoundingClientRect().width
+    const icons = 3 * parseFloat(getComputedStyle(document.documentElement).fontSize) // w-12
+    const extra = full - icons
+    bar.dataset.resizing = ''
+    motion.cleanup(() => { delete bar.dataset.resizing })
+    motion.play(bar, (o) => ({ width: `${icons + extra * o}px` }))
+    if (!pushes || showsBrowserPage()) return
+
+    const chat = document.getElementById('chat')
+    if (chat && chat.getBoundingClientRect().width >= 1) {
+      // From where the layout has it now, which is its place at the end.
+      const along = (o: number) => ({ transform: towards(opposite[side], extra * (wide ? o - 1 : o)) })
+      const divider = side === 'left' ? chat.nextElementSibling : chat.previousElementSibling
+      const surface = surfaceOf(chat)
+      // Same size, but held: its panel would cut off what is moved out of it.
+      if (surface) motion.hold(surface, surface.getBoundingClientRect())
+      motion.play(surface, along)
+      if (divider?.matches('[data-separator]')) motion.play(divider, along)
+    }
+    const surfaces = editorSurfaces()
+    if (wide) {
+      const rects = surfaces.map((el) => el.getBoundingClientRect())
+      surfaces.forEach((el, i) => {
+        const { left, top, width, height } = rects[i]
+        motion.hold(el, new DOMRect(side === 'left' ? left - extra : left, top, width + extra, height))
+      })
+    }
+    pushEditor(motion, surfaces, side, extra)
+  })
 }
 
 // The bottom terminal comes and goes in one of two ways. A terminal that
