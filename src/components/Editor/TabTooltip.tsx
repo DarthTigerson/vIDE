@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { useCoverNativeViews } from '@/lib/nativeViewCover'
+import { overlapsBrowserPage, useCoverNativeViews } from '@/lib/nativeViewCover'
 
 // Hover label for an editor tab, in vIDE's popover style rather than the
 // native `title` bubble: a panel dropping from the tab bar's bottom edge,
@@ -8,9 +8,10 @@ import { useCoverNativeViews } from '@/lib/nativeViewCover'
 // <body> with fixed positioning because the tab strip scrolls horizontally
 // (overflow-x-auto), which would clip an absolutely positioned child. It drops
 // over the pane below, which may be a browser tab (a native view drawn above
-// the DOM), so it covers native views while shown.
+// the DOM), so it covers native views while it's over one.
 export function TabTooltip({ label, anchor }: { label: string; anchor: DOMRect }) {
-  useCoverNativeViews()
+  const [overPage, setOverPage] = useState(false)
+  useCoverNativeViews(overPage, true)
   const ref = useRef<HTMLDivElement>(null)
   const [left, setLeft] = useState(anchor.left)
   const [shown, setShown] = useState(false)
@@ -19,7 +20,9 @@ export function TabTooltip({ label, anchor }: { label: string; anchor: DOMRect }
     const width = ref.current?.offsetWidth ?? 0
     const margin = 4
     const max = window.innerWidth - width - margin
-    setLeft(Math.max(margin, Math.min(anchor.left, max)))
+    const x = Math.max(margin, Math.min(anchor.left, max))
+    setLeft(x)
+    setOverPage(overlapsBrowserPage(x, anchor.bottom, width, ref.current?.offsetHeight ?? 0))
     // Next frame, so the fade/slide transition runs from its start state.
     const id = requestAnimationFrame(() => setShown(true))
     return () => cancelAnimationFrame(id)

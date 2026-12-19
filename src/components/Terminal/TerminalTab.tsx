@@ -31,11 +31,8 @@ function editorTabStillOpen(terminalId: string): boolean {
     || useBottomTerminalStore.getState().has(terminalId)
 }
 
+import { fitTerminal } from '@/lib/fitTerminal'
 import { pendingTerminalCommands } from '@/lib/pendingTerminalCommands'
-
-function hasValidSize(cols: number, rows: number): boolean {
-  return cols > 0 && rows > 0
-}
 
 export function TerminalTab({ terminalId, isStillOpen }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
@@ -67,7 +64,7 @@ export function TerminalTab({ terminalId, isStillOpen }: Props) {
       // Reattach existing terminal to the new container — preserves all scrollback
       container.innerHTML = ''
       container.appendChild(instance.xterm.element)
-      instance.fit.fit()
+      fitTerminal(instance)
       instance.xterm.focus()
     } else {
       // First time: create a fresh terminal and PTY
@@ -90,7 +87,7 @@ export function TerminalTab({ terminalId, isStillOpen }: Props) {
       xterm.loadAddon(fit)
       container.innerHTML = ''
       xterm.open(container)
-      fit.fit()
+      fitTerminal({ xterm, fit })
       xterm.focus()
 
       instance = { xterm, fit }
@@ -120,8 +117,7 @@ export function TerminalTab({ terminalId, isStillOpen }: Props) {
     })
 
     const observer = new ResizeObserver(() => {
-      fit.fit()
-      if (hasValidSize(xterm.cols, xterm.rows)) {
+      if (fitTerminal({ xterm, fit })) {
         window.api.termResize(terminalId, xterm.cols, xterm.rows)
       }
     })
@@ -153,12 +149,11 @@ export function TerminalTab({ terminalId, isStillOpen }: Props) {
     if (!instanceRef.current) return
     const { xterm, fit } = instanceRef.current
     xterm.options.fontSize = effectiveFontSize
-    fit.fit()
     // A font-size change resizes the cell grid (more/fewer cols and rows fit
     // the same pixel area). Without relaying that to the PTY, the shell keeps
     // rendering for its old dimensions until some other resize happens to
     // sync it — producing a visibly broken TUI layout for full-screen apps.
-    if (hasValidSize(xterm.cols, xterm.rows)) {
+    if (fitTerminal({ xterm, fit })) {
       window.api.termResize(terminalId, xterm.cols, xterm.rows)
     }
   }, [effectiveFontSize, terminalId])
@@ -167,8 +162,7 @@ export function TerminalTab({ terminalId, isStillOpen }: Props) {
     if (!instanceRef.current) return
     const { xterm, fit } = instanceRef.current
     xterm.options.fontFamily = font
-    fit.fit()
-    if (hasValidSize(xterm.cols, xterm.rows)) {
+    if (fitTerminal({ xterm, fit })) {
       window.api.termResize(terminalId, xterm.cols, xterm.rows)
     }
   }, [font, terminalId])

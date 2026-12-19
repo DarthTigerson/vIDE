@@ -371,6 +371,7 @@ contextBridge.exposeInMainWorld('api', {
   browserViewSetVisible: (id: string, visible: boolean) =>
     ipcRenderer.invoke('browserView:setVisible', id, visible),
   browserViewCapture: (id: string) => ipcRenderer.invoke('browserView:capture', id),
+  browserViewSaveScreenshot: (id: string) => ipcRenderer.invoke('browserView:saveScreenshot', id),
   browserViewNavigate: (id: string, url: string) => ipcRenderer.invoke('browserView:navigate', id, url),
   browserViewGoBack: (id: string) => ipcRenderer.invoke('browserView:goBack', id),
   browserViewGoForward: (id: string) => ipcRenderer.invoke('browserView:goForward', id),

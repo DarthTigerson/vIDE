@@ -41,6 +41,18 @@ const jsdomFiles = [
   'src/components/Editor/__tests__/currentLineBlame.test.ts',
 ]
 
+// Files that run real git/ripgrep processes. With every worker busy those
+// processes starve and the tests hit their timeouts, so they run after the
+// rest, a few at a time.
+const processFiles = [
+  'electron/autocomplete/__tests__/llamaInstall.test.ts',
+  'electron/__tests__/configRepoPush.test.ts',
+  'electron/__tests__/search.test.ts',
+  'electron/__tests__/graphifyHooks.test.ts',
+  'electron/__tests__/graphifyGitignore.test.ts',
+  'electron/__tests__/git{Ignored,DefaultBranch,StagedDiff,DiscardAll,FetchRemote,BranchList,StatusUntracked,Blame,Commit,DiscoverRepos,GraphPaging}.test.ts',
+]
+
 export default defineConfig({
   plugins: [react()],
   resolve: {
@@ -56,7 +68,11 @@ export default defineConfig({
     projects: [
       {
         extends: true,
-        test: { name: 'node', environment: 'node', include, exclude: jsdomFiles }
+        test: { name: 'node', environment: 'node', include, exclude: [...jsdomFiles, ...processFiles] }
+      },
+      {
+        extends: true,
+        test: { name: 'process', environment: 'node', include: processFiles, maxWorkers: 3, sequence: { groupOrder: 1 } }
       },
       {
         extends: true,

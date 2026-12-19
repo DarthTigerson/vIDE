@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import type { KeyboardEvent } from 'react'
 import { Terminal as XTerm } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
+import { fitTerminal } from '@/lib/fitTerminal'
 import '@xterm/xterm/css/xterm.css'
 import { useRepoGitLogText } from '@/stores/gitLogStore'
 import { useGitReposStore } from '@/stores/gitReposStore'
@@ -11,10 +12,6 @@ import { useDisplayStore } from '@/stores/displayStore'
 import { useFontSizeStore } from '@/stores/fontSizeStore'
 import { useInstanceFontSizeStore } from '@/stores/instanceFontSizeStore'
 import { GIT_LOG_TAB_PATH } from '@/components/Settings/paths'
-
-function hasValidSize(cols: number, rows: number): boolean {
-  return cols > 0 && rows > 0
-}
 
 // Read-only: git commands run headless (see gitStore.ts), this just mirrors
 // their output. Unlike TerminalTab there's no PTY to write keystrokes into,
@@ -52,15 +49,14 @@ export function GitLogView() {
     const fit = new FitAddon()
     xterm.loadAddon(fit)
     xterm.open(container)
-    fit.fit()
+    fitTerminal({ xterm, fit })
 
     xtermRef.current = xterm
     fitRef.current = fit
     writtenLenRef.current = 0
 
     const observer = new ResizeObserver(() => {
-      fit.fit()
-      if (hasValidSize(xterm.cols, xterm.rows)) window.api.gitLogResize(xterm.cols, xterm.rows)
+      if (fitTerminal({ xterm, fit })) window.api.gitLogResize(xterm.cols, xterm.rows)
     })
     observer.observe(container)
 
@@ -110,8 +106,7 @@ export function GitLogView() {
   useEffect(() => {
     if (!xtermRef.current || !fitRef.current) return
     xtermRef.current.options.fontSize = effectiveFontSize
-    fitRef.current.fit()
-    if (hasValidSize(xtermRef.current.cols, xtermRef.current.rows)) {
+    if (fitTerminal({ xterm: xtermRef.current, fit: fitRef.current })) {
       window.api.gitLogResize(xtermRef.current.cols, xtermRef.current.rows)
     }
   }, [effectiveFontSize])
@@ -119,8 +114,7 @@ export function GitLogView() {
   useEffect(() => {
     if (!xtermRef.current || !fitRef.current) return
     xtermRef.current.options.fontFamily = font
-    fitRef.current.fit()
-    if (hasValidSize(xtermRef.current.cols, xtermRef.current.rows)) {
+    if (fitTerminal({ xterm: xtermRef.current, fit: fitRef.current })) {
       window.api.gitLogResize(xtermRef.current.cols, xtermRef.current.rows)
     }
   }, [font])

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Terminal as XTerm } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
+import { fitTerminal } from '@/lib/fitTerminal'
 import '@xterm/xterm/css/xterm.css'
 import { useThemeStore } from '@/stores/themeStore'
 import { useCustomThemeStore, effectiveXtermTheme } from '@/stores/customThemeStore'
@@ -71,12 +72,12 @@ export function StreamTerminal({ start, streamKey, zoomKey = 'stream-terminal', 
     const fit = new FitAddon()
     xterm.loadAddon(fit)
     xterm.open(container)
-    fit.fit()
+    fitTerminal({ xterm, fit })
     xterm.write('\x1b[?25l') // read-only: no cursor
     xterm.attachCustomKeyEventHandler(createTerminalKeyHandler(zoomKey, xterm))
     instanceRef.current = { xterm, fit }
 
-    const observer = new ResizeObserver(() => fit.fit())
+    const observer = new ResizeObserver(() => fitTerminal({ xterm, fit }))
     observer.observe(container)
     const stop = startRef.current((chunk) => {
       setHasOutput(true)
@@ -100,14 +101,14 @@ export function StreamTerminal({ start, streamKey, zoomKey = 'stream-terminal', 
     if (!instanceRef.current) return
     const { xterm, fit } = instanceRef.current
     xterm.options.fontSize = effectiveFontSize
-    fit.fit()
+    fitTerminal({ xterm, fit })
   }, [effectiveFontSize])
 
   useEffect(() => {
     if (!instanceRef.current) return
     const { xterm, fit } = instanceRef.current
     xterm.options.fontFamily = font
-    fit.fit()
+    fitTerminal({ xterm, fit })
   }, [font])
 
   return (

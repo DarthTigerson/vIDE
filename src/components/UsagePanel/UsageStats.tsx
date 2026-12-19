@@ -2,6 +2,7 @@ import { formatBurnRate, formatCountdown, formatResetTime, formatSpend, formatSp
 import { computePace, projectAtReset, type PaceStatus } from './pace'
 import { useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { overlapsBrowserPage, useCoverNativeViews } from '@/lib/nativeViewCover'
 import { clampToViewport } from '../ui/clampToViewport'
 
 const HATCH = 'repeating-linear-gradient(-45deg, rgb(var(--color-accent) / 0.18) 0 4px, transparent 4px 8px)'
@@ -25,16 +26,21 @@ const PART_SWATCH: Record<PacePart, ReactNode> = {
 // Small pill naming the hovered part of a pace bar and its value. Portaled to
 // <body> with fixed positioning so the resizable panel groups around the
 // usage panel can't clip it; centred over the hovered part, just above the
-// bar, and clamped to the viewport.
+// bar, and clamped to the viewport. In a narrow panel it can reach over a
+// browser tab next door, so it covers native views while it does.
 function PaceTip({ part, value, x, y }: { part: PacePart; value: number; x: number; y: number }) {
   const ref = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null)
+  const [overPage, setOverPage] = useState(false)
+  useCoverNativeViews(overPage, true)
 
   useLayoutEffect(() => {
     const el = ref.current
     if (!el) return
     const { width, height } = el.getBoundingClientRect()
-    setPos(clampToViewport(x - width / 2, y - height - 8, width, height, 8))
+    const next = clampToViewport(x - width / 2, y - height - 8, width, height, 8)
+    setPos(next)
+    setOverPage(overlapsBrowserPage(next.x, next.y, width, height))
   }, [x, y, part])
 
   return createPortal(

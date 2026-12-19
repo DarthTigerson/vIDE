@@ -1,7 +1,10 @@
-import { useNativeViewCoverStore } from '@/lib/nativeViewCover'
+import { BROWSER_PAGE_ATTR, useNativeViewCoverStore } from '@/lib/nativeViewCover'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useBrowserStore } from '@/stores/browserStore'
 import { useEditorStore } from '@/stores/editorStore'
+import { selectActiveSession, useClaudeStore } from '@/stores/claudeStore'
+import { useDisplayStore } from '@/stores/displayStore'
+import { isClaudeLike } from '@/lib/agentKinds'
 import { buildBrowserPath } from '@/components/Settings/paths'
 import { normalizeUrlInput } from './urlBar'
 import { zoomLevelToPercent } from './zoomLevel'
@@ -12,6 +15,7 @@ import { useBrowserClosedTabsStore } from '@/stores/browserClosedTabsStore'
 import { useBrowserFavoritesStore } from '@/stores/browserFavoritesStore'
 import { BrowserLandingPage } from './BrowserLandingPage'
 import { StarIcon } from './StarIcon'
+import { SendScreenshotIcon } from './SendScreenshotIcon'
 import { ClearBrowsingDataModal } from './ClearBrowsingDataModal'
 import { useCoverNativeViews } from '@/lib/nativeViewCover'
 import { usePeekEventStore } from '@/stores/peekEventStore'
@@ -35,6 +39,17 @@ const liveBrowserViews = new Set<string>()
 // one MCP session can fire dozens of did-navigate events and would otherwise
 // flush the user's own list.
 const CLAUDE_BROWSER_ID = 'claude-controlled'
+
+const SNAPSHOT_LINGER_MS = 200
+const SNAPSHOT_RETRY_MS = 300
+
+// Decoded before it's shown, so the <img> paints at once instead of leaving
+// the pane empty for a few frames after the native view hides.
+async function decodeImage(src: string): Promise<void> {
+  const img = new Image()
+  img.src = src
+  await img.decode?.().catch(() => {})
+}
 
 function boundsEqual(a: DOMRect, b: DOMRect | null): boolean {
   return !!b && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height
@@ -261,34 +276,51 @@ export function BrowserTab({ browserId }: Props) {
       s.branchPaletteOpen
   )
   const coveredByPopup = useNativeViewCoverStore((s) => s.count > 0)
+  const coverRequired = useNativeViewCoverStore((s) => s.required > 0) || anyOverlayOpen
   const covered = anyOverlayOpen || coveredByPopup
   const pageShown = !!url && !loadError
+  const pageLoading = tabState?.isLoading ?? false
   // While covered, a still snapshot of the page stands in for the native view
   // (see lib/nativeViewCover.ts), so the popup appears over the page rather
-  // than over a blank pane. The snapshot is taken first, then the view hides;
-  // if the popup closes before the snapshot arrives, nothing is hidden.
+  // than over a blank pane. The snapshot is put in place first, then the view
+  // hides; if the popup closes before the snapshot arrives, nothing is hidden.
   const [snapshot, setSnapshot] = useState<string | null>(null)
   useEffect(() => {
     // Also hides the native view whenever the tab has no url — the landing
     // page (shown by the JSX below in that case) needs the view out of the
     // way, same as goHome() relies on this effect rather than calling
     // setVisible itself.
-    if (!pageShown || !covered) {
+    if (!pageShown) {
       setSnapshot(null)
-      window.api.browserViewSetVisible(browserId, pageShown)
+      window.api.browserViewSetVisible(browserId, false)
       return
     }
+    if (!covered) {
+      window.api.browserViewSetVisible(browserId, true)
+      // The view draws above the snapshot, so leave that in place until the
+      // view has had time to paint; dropping it now flashes an empty pane.
+      const timer = setTimeout(() => setSnapshot(null), SNAPSHOT_LINGER_MS)
+      return () => clearTimeout(timer)
+    }
     let cancelled = false
-    const capture = window.api.browserViewCapture?.(browserId) ?? Promise.resolve(null)
-    capture
-      .catch(() => null)
-      .then((dataUrl) => {
-        if (cancelled) return
-        setSnapshot(dataUrl)
-        window.api.browserViewSetVisible(browserId, false)
-      })
-    return () => { cancelled = true }
-  }, [browserId, pageShown, covered])
+    let retry: ReturnType<typeof setTimeout> | undefined
+    const swap = async () => {
+      const dataUrl = await Promise.resolve(window.api.browserViewCapture?.(browserId)).catch(() => null)
+      if (dataUrl) await decodeImage(dataUrl)
+      if (cancelled) return
+      if (dataUrl) setSnapshot(dataUrl)
+      if (dataUrl || coverRequired) window.api.browserViewSetVisible(browserId, false)
+      // Nothing to capture: the page hasn't painted yet (a tab that was just
+      // opened). Keep trying, or the pane stays blank while the popup is up.
+      if (!dataUrl) retry = setTimeout(swap, SNAPSHOT_RETRY_MS)
+    }
+    void swap()
+    return () => {
+      cancelled = true
+      clearTimeout(retry)
+    }
+    // pageLoading: take a fresh snapshot when a page finishes loading while covered.
+  }, [browserId, pageShown, covered, coverRequired, pageLoading])
 
   useEffect(() => {
     if (!menuOpen) return
@@ -455,6 +487,24 @@ export function BrowserTab({ browserId }: Props) {
     window.api.browserViewSetMobileMode(browserId, true, getMobileDevice(deviceId))
   }
 
+  // The active session stays active while the panel is collapsed, and
+  // sendSelection opens the panel, so both cases go to the right place. Only
+  // Claude Code takes images: Bridge chats and plain terminals don't.
+  const canSendScreenshot = useClaudeStore((s) => isClaudeLike(selectActiveSession(s)?.kind)) && pageShown
+  const modelPanelSide = useDisplayStore((s) => (s.navbarPosition === 'right' ? 'left' : 'right'))
+
+  async function sendScreenshot() {
+    const path = await window.api.browserViewSaveScreenshot(browserId).catch(() => null)
+    if (!path) {
+      usePeekEventStore.getState().show("Couldn't capture this page", 'browser')
+      return
+    }
+    // The session may have been closed or switched during the capture.
+    if (!isClaudeLike(selectActiveSession(useClaudeStore.getState())?.kind)) return
+    // Claude Code turns a pasted image path into an attached image.
+    useClaudeStore.getState().sendSelection(path)
+  }
+
   async function clearOne(kind: 'cache' | 'cookies' | 'history') {
     setOpenDropdown(null)
     if (kind === 'cache') await window.api.browserViewClearCache(browserId)
@@ -546,6 +596,16 @@ export function BrowserTab({ browserId }: Props) {
             <StarIcon filled={isFavorite} />
           </button>
         )}
+        <button
+          type="button"
+          aria-label="Send screenshot to model"
+          title="Send screenshot to model"
+          disabled={!canSendScreenshot}
+          onClick={sendScreenshot}
+          className="flex h-6 w-6 items-center justify-center rounded-sm text-fg-muted hover:text-fg hover:bg-white/5 disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-fg-muted"
+        >
+          <SendScreenshotIcon toward={modelPanelSide} />
+        </button>
         <button
           ref={toggleButtonRef}
           type="button"
@@ -779,7 +839,7 @@ export function BrowserTab({ browserId }: Props) {
       </>
       )}
       <div className="relative flex-1 min-h-0">
-        <div ref={containerRef} className="h-full w-full" />
+        <div ref={containerRef} {...{ [BROWSER_PAGE_ATTR]: '' }} className="h-full w-full" />
         {snapshot && (
           <img
             data-browser-snapshot=""

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { collectPaneIds, useEditorStore, type EditorSplitDirection, type SplitPlacement } from '@/stores/editorStore'
 import { useTabDragStore } from '@/stores/tabDragStore'
 import { computeDropZone, type DropZone } from './dropZone'
@@ -26,7 +26,19 @@ const HIGHLIGHT_CLASS_FOR_ZONE: Record<DropZone, string> = {
 // being dragged, cover them (they show a snapshot) like any open popup.
 // Called once, by Editor, rather than per pane.
 export function useCoverNativeViewsWhileDragging(): void {
-  useCoverNativeViews(useTabDragStore((s) => s.dragging !== null || s.draggingFile !== null))
+  const active = useTabDragStore((s) => s.dragging !== null || s.draggingFile !== null)
+  useCoverNativeViews(active)
+  // dragend never fires if the dragged row or tab was unmounted mid-drag, which
+  // would leave every browser page covered for good. The browser sends no
+  // pointer moves during a drag, so one with no button held means it's over.
+  useEffect(() => {
+    if (!active) return
+    const onMove = (e: PointerEvent) => {
+      if (e.buttons === 0) useTabDragStore.getState().endDrag()
+    }
+    window.addEventListener('pointermove', onMove)
+    return () => window.removeEventListener('pointermove', onMove)
+  }, [active])
 }
 
 // Drops a file dragged from the file tree. A file already open in some pane

@@ -212,4 +212,14 @@ describe('PaneDropZoneOverlay', () => {
     expect(useNativeViewCoverStore.getState().count).toBe(1)
     act(() => useTabDragStore.getState().endDrag())
   })
+
+  it('uncovers browser pages when a drag ended without a dragend event', () => {
+    renderHook(() => useCoverNativeViewsWhileDragging())
+    act(() => useTabDragStore.getState().startFileDrag('/a.ts'))
+    const move = (buttons: number) => act(() => { window.dispatchEvent(new MouseEvent('pointermove', { buttons })) })
+    move(1)
+    expect(useNativeViewCoverStore.getState().count).toBe(1)
+    move(0)
+    expect(useNativeViewCoverStore.getState().count).toBe(0)
+  })
 })

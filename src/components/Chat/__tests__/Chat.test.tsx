@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, cleanup, waitFor, act, screen } from '@testing-library/react'
+import { FitAddon } from '@xterm/addon-fit'
 import { Chat } from '../Chat'
 
 // The panels fetch usage over IPC; only whether Chat mounts them matters here.
@@ -15,7 +16,17 @@ import { useLlamaModelsStore, defaultLlamaModelConfig } from '@/stores/llamaMode
 
 const TEST_INSTANCE_ID = 'test-instance-1'
 
+// jsdom has no layout. Mimic the one fact the fit code relies on: an element
+// has a width unless something above it is display:none.
+let panelWidth = 400
 beforeEach(() => {
+  panelWidth = 400
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) {
+    for (let el: HTMLElement | null = this; el; el = el.parentElement) {
+      if (el.style.display === 'none') return 0
+    }
+    return panelWidth
+  })
   ;(global as any).window.api = {
     ...(global as any).window.api,
     claudeSpawn: vi.fn(),
@@ -43,6 +54,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  vi.restoreAllMocks()
   useFileStore.setState({ projectRoot: null })
   useInstanceFontSizeStore.getState().resetAll()
 })
@@ -196,6 +208,48 @@ describe('Chat (claude terminal)', () => {
     act(() => { useInstanceFontSizeStore.getState().decrease(TEST_INSTANCE_ID) })
 
     expect(resizeMock).toHaveBeenCalledWith(TEST_INSTANCE_ID, expect.any(Number), expect.any(Number))
+  })
+
+  it('measures a background session against the real panel, not its hidden host', async () => {
+    useClaudeStore.setState({
+      instances: [
+        { id: TEST_INSTANCE_ID, kind: 'claude', hue: '#D97757' },
+        { id: 'background', kind: 'claude', hue: '#D97757' },
+      ],
+    })
+    const hiddenDuringFit: boolean[] = []
+    vi.spyOn(FitAddon.prototype, 'fit').mockImplementation(function (this: any) {
+      hiddenDuringFit.push(this._terminal.element.parentElement.style.display === 'none')
+    })
+    const { container } = render(<Chat />)
+    act(() => useFontSizeStore.getState().increase())
+
+    expect(hiddenDuringFit.length).toBeGreaterThan(0)
+    expect(hiddenDuringFit).not.toContain(true)
+    expect((window.api as any).claudeResize).toHaveBeenCalledWith('background', expect.any(Number), expect.any(Number))
+    const hosts = [...container.querySelectorAll<HTMLElement>('.xterm')].map((el) => el.parentElement!.style.display)
+    expect(hosts).toEqual(['block', 'none'])
+  })
+
+  it('never resizes the PTY while the panel is collapsed', async () => {
+    panelWidth = 0
+    render(<Chat />)
+    act(() => useFontSizeStore.getState().increase())
+    await new Promise((r) => requestAnimationFrame(r))
+    expect((window.api as any).claudeResize).not.toHaveBeenCalled()
+  })
+
+  it('never resizes the PTY while a Bridge session hides the Claude terminals', async () => {
+    useClaudeStore.setState({
+      instances: [
+        { id: TEST_INSTANCE_ID, kind: 'claude', hue: '#D97757' },
+        { id: 'bridge-1', kind: 'bridge', hue: '#D97757' },
+      ],
+      activeInstanceId: 'bridge-1',
+    })
+    render(<Chat />)
+    act(() => useFontSizeStore.getState().increase())
+    expect((window.api as any).claudeResize).not.toHaveBeenCalled()
   })
 
   it('mounts and spawns a terminal for every instance in the list, not just the active one', async () => {

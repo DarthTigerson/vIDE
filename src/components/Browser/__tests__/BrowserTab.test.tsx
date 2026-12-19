@@ -4,6 +4,9 @@ import { render, cleanup, fireEvent, act, waitFor } from '@testing-library/react
 import { BrowserTab } from '../BrowserTab'
 import { useBrowserStore } from '@/stores/browserStore'
 import { useEditorStore } from '@/stores/editorStore'
+import { useClaudeStore } from '@/stores/claudeStore'
+import { useDisplayStore } from '@/stores/displayStore'
+import { usePeekEventStore } from '@/stores/peekEventStore'
 import { useBrowserFavoritesStore } from '@/stores/browserFavoritesStore'
 import { useBrowserRecentStore } from '@/stores/browserRecentStore'
 import { useBrowserClosedTabsStore } from '@/stores/browserClosedTabsStore'
@@ -21,6 +24,7 @@ function mockWindowApi() {
     browserViewCreate: vi.fn().mockResolvedValue(101),
     browserViewSetVisible: vi.fn(),
     browserViewCapture: vi.fn().mockResolvedValue('data:image/png;base64,AAA'),
+    browserViewSaveScreenshot: vi.fn().mockResolvedValue('/tmp/shot.png'),
     browserViewSetBounds: vi.fn(),
     browserViewNavigate: vi.fn(),
     browserViewGoBack: vi.fn(),
@@ -49,7 +53,7 @@ beforeEach(() => {
   useBrowserFavoritesStore.setState({ favorites: {} })
   useBrowserRecentStore.setState({ entries: [] })
   useBrowserClosedTabsStore.setState({ entries: [] })
-  useNativeViewCoverStore.setState({ count: 0 })
+  useNativeViewCoverStore.setState({ count: 0, required: 0 })
 })
 
 afterEach(() => {
@@ -271,7 +275,26 @@ describe('BrowserTab — popups over the page', () => {
 
     act(() => release())
     expect(window.api.browserViewSetVisible).toHaveBeenLastCalledWith('tab-cover', true)
-    expect(container.querySelector('img[data-browser-snapshot]')).toBeNull()
+    // Lingers behind the view while that repaints, then goes.
+    expect(container.querySelector('img[data-browser-snapshot]')).not.toBeNull()
+    await waitFor(() => expect(container.querySelector('img[data-browser-snapshot]')).toBeNull())
+  })
+
+  it('keeps trying for a snapshot when the page has not painted yet', async () => {
+    ;(window.api.browserViewCapture as any).mockResolvedValueOnce(null)
+    useBrowserStore.getState().ensureTab('tab-new', 'https://example.com')
+    const { container } = render(<BrowserTab browserId="tab-new" />)
+    act(() => { useNativeViewCoverStore.getState().cover() })
+    await waitFor(() => expect(container.querySelector('img[data-browser-snapshot]')).not.toBeNull())
+  })
+
+  it('a hover tooltip never blanks a page that has no snapshot', async () => {
+    ;(window.api.browserViewCapture as any).mockResolvedValue(null)
+    useBrowserStore.getState().ensureTab('tab-tip', 'https://example.com')
+    render(<BrowserTab browserId="tab-tip" />)
+    act(() => { useNativeViewCoverStore.getState().cover(true) })
+    await waitFor(() => expect((window.api.browserViewCapture as any).mock.calls.length).toBeGreaterThan(1))
+    expect(window.api.browserViewSetVisible).not.toHaveBeenCalledWith('tab-tip', false)
   })
 
   it('still hides the page when the snapshot fails', async () => {
@@ -293,6 +316,58 @@ describe('BrowserTab — popups over the page', () => {
     act(() => release())
     await act(async () => { resolveCapture('data:image/png;base64,BBB') })
     expect(window.api.browserViewSetVisible).toHaveBeenLastCalledWith('tab-race', true)
+  })
+})
+
+describe('BrowserTab — send screenshot to model', () => {
+  function setup(kind: string | null, { url = 'https://example.com', chatVisible = true } = {}) {
+    useClaudeStore.setState({
+      instances: kind ? [{ id: 's1', kind, hue: '#D97757' } as any] : [],
+      activeInstanceId: kind ? 's1' : '',
+      chatVisible,
+      pendingInjection: null,
+    })
+    if (url) useBrowserStore.getState().ensureTab('tab-shot', url)
+    return render(<BrowserTab browserId="tab-shot" />).getByLabelText('Send screenshot to model') as HTMLButtonElement
+  }
+
+  it.each([['open', true], ['collapsed', false]])('puts the image path in the active session with the panel %s', async (_l, chatVisible) => {
+    const button = setup('claude', { chatVisible })
+    fireEvent.click(button)
+    await waitFor(() => expect(useClaudeStore.getState().pendingInjection).toBe('/tmp/shot.png'))
+    expect(window.api.browserViewSaveScreenshot).toHaveBeenCalledWith('tab-shot')
+    expect(useClaudeStore.getState().chatVisible).toBe(true)
+  })
+
+  it.each([null, 'bridge', 'terminal'])('is disabled when the active session is %s', (kind) => {
+    expect(setup(kind).disabled).toBe(true)
+  })
+
+  it('is disabled on the landing page and on a page that failed to load', () => {
+    expect(setup('claude', { url: '' }).disabled).toBe(true)
+    cleanup()
+    const button = setup('rocky')
+    expect(button.disabled).toBe(false)
+    act(() => lastEventCallback!('tab-shot', { type: 'did-fail-load', errorDescription: 'ERR' }))
+    expect(button.disabled).toBe(true)
+  })
+
+  it('says so when the page cannot be captured, and leaves the panel alone', async () => {
+    ;(window.api.browserViewSaveScreenshot as any).mockRejectedValueOnce(new Error('UnknownVizError'))
+    const show = vi.spyOn(usePeekEventStore.getState(), 'show')
+    fireEvent.click(setup('claude', { chatVisible: false }))
+    await waitFor(() => expect(show).toHaveBeenCalledWith("Couldn't capture this page", 'browser'))
+    expect(useClaudeStore.getState().pendingInjection).toBeNull()
+    expect(useClaudeStore.getState().chatVisible).toBe(false)
+  })
+
+  it('points the arrow at the side the model panel is on', () => {
+    useDisplayStore.setState({ navbarPosition: 'left' })
+    const button = setup('claude')
+    expect(button.querySelector('[data-toward]')).toHaveAttribute('data-toward', 'right')
+    act(() => useDisplayStore.setState({ navbarPosition: 'right' }))
+    expect(button.querySelector('[data-toward]')).toHaveAttribute('data-toward', 'left')
+    act(() => useDisplayStore.setState({ navbarPosition: 'left' }))
   })
 })
 

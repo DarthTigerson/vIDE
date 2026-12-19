@@ -570,3 +570,43 @@ describe('BrowserViewManager find in page', () => {
     expect(win.webContents.send).not.toHaveBeenCalled()
   })
 })
+
+describe('BrowserViewManager page failures', () => {
+  function setup(winId: number) {
+    const manager = new BrowserViewManager()
+    manager.registerHandlers()
+    const win = fakeWin(winId)
+    handlers['browserView:create']({ sender: win }, 'tab-1', 'https://example.com')
+    const view = vi.mocked(WebContentsView).mock.results.at(-1)!.value as any
+    const fire = (event: string, ...args: any[]) =>
+      view.webContents.on.mock.calls.filter((c: any[]) => c[0] === event).forEach((c: any[]) => c[1]({}, ...args))
+    const show = (visible: boolean) => handlers['browserView:setVisible']({ sender: win }, 'tab-1', visible)
+    const failures = () => win.webContents.send.mock.calls.filter((c: any[]) => c[2]?.type === 'did-fail-load')
+    return { fire, show, failures, view }
+  }
+
+  it('backs pages with white, so one that sets no background keeps its black text readable', () => {
+    expect(setup(69).view.setBackgroundColor).toHaveBeenLastCalledWith('#ffffff')
+  })
+
+  it('reports a crashed page as a load failure, but not a clean exit', () => {
+    const { fire, failures } = setup(70)
+    fire('render-process-gone', { reason: 'clean-exit' })
+    expect(failures()).toHaveLength(0)
+    fire('render-process-gone', { reason: 'crashed' })
+    expect(failures()).toHaveLength(1)
+  })
+
+  it('repeats a failure that happened in the background when the tab is shown, until it reloads', () => {
+    const { fire, show, failures } = setup(71)
+    show(false)
+    fire('did-fail-load', -105, 'ERR_NAME_NOT_RESOLVED', 'https://example.com', true)
+    show(true)
+    expect(failures()).toHaveLength(2)
+
+    show(false)
+    fire('did-start-loading')
+    show(true)
+    expect(failures()).toHaveLength(2)
+  })
+})

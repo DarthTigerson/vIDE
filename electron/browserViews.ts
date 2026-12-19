@@ -1,5 +1,6 @@
 import { BrowserWindow, WebContentsView, ipcMain, session } from 'electron'
 import { X509Certificate } from 'crypto'
+import { saveBrowserScreenshot } from './browserScreenshots'
 
 // Guest pages share this dedicated partition with each other (so cookies/logins
 // persist across browser tabs like normal browser tabs would) but NOT with the
@@ -109,6 +110,10 @@ function formatAccessibilityTree(nodes: AXNode[]): string {
 interface Entry {
   view: WebContentsView
   attached: boolean
+  // Why the page can't be shown, until it starts loading again. Kept here
+  // because only a mounted BrowserTab listens for events: a page that fails
+  // while its tab is in the background is reported when the tab is shown.
+  loadError: string | null
   mobileMode: boolean
   consoleLogs: string[]
   networkLog: NetworkLogEntry[]
@@ -180,6 +185,14 @@ export class BrowserViewManager {
       if (!view) return null
       const image = await view.webContents.capturePage()
       return image.isEmpty() ? null : image.toDataURL()
+    })
+    // The visible part of the page as a png file, for a Claude session's
+    // prompt. null when there's nothing to capture.
+    ipcMain.handle('browserView:saveScreenshot', async (event, id: string) => {
+      const view = this.get(this.winIdOf(event), id)
+      if (!view) return null
+      const image = await view.webContents.capturePage()
+      return image.isEmpty() ? null : saveBrowserScreenshot(image.toPNG())
     })
     ipcMain.handle('browserView:zoomOut', (event, id: string) => {
       const winId = this.winIdOf(event)
@@ -260,10 +273,13 @@ export class BrowserViewManager {
   }
 
   private register(win: BrowserWindow, id: string, view: WebContentsView): void {
-    view.setBackgroundColor('#1e1e1e')
+    // White like any browser, not the app's dark colour: this shows through
+    // every page that sets no background of its own, and those pages' default
+    // black text on a near-black backdrop reads as a blank page.
+    view.setBackgroundColor('#ffffff')
     this.wireEvents(win, id, view)
     win.contentView.addChildView(view)
-    this.entriesFor(win.id).set(id, { view, attached: true, mobileMode: false, consoleLogs: [], networkLog: [] })
+    this.entriesFor(win.id).set(id, { view, attached: true, loadError: null, mobileMode: false, consoleLogs: [], networkLog: [] })
     if (id === CLAUDE_TAB_ID) this.attachNetworkDebugger(win.id, id, view.webContents)
   }
 
@@ -321,7 +337,11 @@ export class BrowserViewManager {
       this.sendEvent(win, id, { type: 'closed-by-page' })
     })
 
-    wc.on('did-start-loading', () => this.sendEvent(win, id, { type: 'did-start-loading' }))
+    wc.on('did-start-loading', () => {
+      const entry = this.viewsByWindow.get(win.id)?.get(id)
+      if (entry) entry.loadError = null
+      this.sendEvent(win, id, { type: 'did-start-loading' })
+    })
     wc.on('did-stop-loading', () =>
       this.sendEvent(win, id, {
         type: 'did-stop-loading',
@@ -368,7 +388,13 @@ export class BrowserViewManager {
     wc.on('did-fail-load', (_e, errorCode, errorDescription, _validatedUrl, isMainFrame) => {
       // -3 is ERR_ABORTED, fired on normal navigation interruption (e.g. redirects) — not a real failure
       if (!isMainFrame || errorCode === -3) return
-      this.sendEvent(win, id, { type: 'did-fail-load', errorDescription })
+      this.failLoad(win, id, errorDescription)
+    })
+    // A crashed page leaves only the view's background colour. Show the same
+    // error + Retry as a failed load; Retry's reload() starts a new process.
+    wc.on('render-process-gone', (_e, details) => {
+      if (details.reason === 'clean-exit') return
+      this.failLoad(win, id, `The page stopped working (${details.reason}).`)
     })
     wc.on('dom-ready', () => {
       this.sendEvent(win, id, { type: 'dom-ready', webContentsId: wc.id })
@@ -418,6 +444,13 @@ export class BrowserViewManager {
         wc.reload()
       }
     })
+  }
+
+  private failLoad(win: BrowserWindow, id: string, errorDescription: string): void {
+    const entry = this.viewsByWindow.get(win.id)?.get(id)
+    if (!entry) return
+    entry.loadError = errorDescription
+    this.sendEvent(win, id, { type: 'did-fail-load', errorDescription })
   }
 
   private setZoom(winId: number, id: string, level: number): void {
@@ -470,6 +503,7 @@ export class BrowserViewManager {
     if (visible && !entry.attached) {
       win.contentView.addChildView(entry.view)
       entry.attached = true
+      if (entry.loadError) this.sendEvent(win, id, { type: 'did-fail-load', errorDescription: entry.loadError })
     } else if (!visible && entry.attached) {
       win.contentView.removeChildView(entry.view)
       entry.attached = false
