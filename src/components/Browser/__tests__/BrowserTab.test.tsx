@@ -49,7 +49,7 @@ beforeEach(() => {
   useBrowserFavoritesStore.setState({ favorites: {} })
   useBrowserRecentStore.setState({ entries: [] })
   useBrowserClosedTabsStore.setState({ entries: [] })
-  useNativeViewCoverStore.setState({ count: 0 })
+  useNativeViewCoverStore.setState({ count: 0, required: 0 })
 })
 
 afterEach(() => {
@@ -271,7 +271,26 @@ describe('BrowserTab — popups over the page', () => {
 
     act(() => release())
     expect(window.api.browserViewSetVisible).toHaveBeenLastCalledWith('tab-cover', true)
-    expect(container.querySelector('img[data-browser-snapshot]')).toBeNull()
+    // Lingers behind the view while that repaints, then goes.
+    expect(container.querySelector('img[data-browser-snapshot]')).not.toBeNull()
+    await waitFor(() => expect(container.querySelector('img[data-browser-snapshot]')).toBeNull())
+  })
+
+  it('keeps trying for a snapshot when the page has not painted yet', async () => {
+    ;(window.api.browserViewCapture as any).mockResolvedValueOnce(null)
+    useBrowserStore.getState().ensureTab('tab-new', 'https://example.com')
+    const { container } = render(<BrowserTab browserId="tab-new" />)
+    act(() => { useNativeViewCoverStore.getState().cover() })
+    await waitFor(() => expect(container.querySelector('img[data-browser-snapshot]')).not.toBeNull())
+  })
+
+  it('a hover tooltip never blanks a page that has no snapshot', async () => {
+    ;(window.api.browserViewCapture as any).mockResolvedValue(null)
+    useBrowserStore.getState().ensureTab('tab-tip', 'https://example.com')
+    render(<BrowserTab browserId="tab-tip" />)
+    act(() => { useNativeViewCoverStore.getState().cover(true) })
+    await waitFor(() => expect((window.api.browserViewCapture as any).mock.calls.length).toBeGreaterThan(1))
+    expect(window.api.browserViewSetVisible).not.toHaveBeenCalledWith('tab-tip', false)
   })
 
   it('still hides the page when the snapshot fails', async () => {

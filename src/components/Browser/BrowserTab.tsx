@@ -1,4 +1,4 @@
-import { useNativeViewCoverStore } from '@/lib/nativeViewCover'
+import { BROWSER_PAGE_ATTR, useNativeViewCoverStore } from '@/lib/nativeViewCover'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useBrowserStore } from '@/stores/browserStore'
 import { useEditorStore } from '@/stores/editorStore'
@@ -35,6 +35,17 @@ const liveBrowserViews = new Set<string>()
 // one MCP session can fire dozens of did-navigate events and would otherwise
 // flush the user's own list.
 const CLAUDE_BROWSER_ID = 'claude-controlled'
+
+const SNAPSHOT_LINGER_MS = 200
+const SNAPSHOT_RETRY_MS = 300
+
+// Decoded before it's shown, so the <img> paints at once instead of leaving
+// the pane empty for a few frames after the native view hides.
+async function decodeImage(src: string): Promise<void> {
+  const img = new Image()
+  img.src = src
+  await img.decode?.().catch(() => {})
+}
 
 function boundsEqual(a: DOMRect, b: DOMRect | null): boolean {
   return !!b && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height
@@ -261,34 +272,51 @@ export function BrowserTab({ browserId }: Props) {
       s.branchPaletteOpen
   )
   const coveredByPopup = useNativeViewCoverStore((s) => s.count > 0)
+  const coverRequired = useNativeViewCoverStore((s) => s.required > 0) || anyOverlayOpen
   const covered = anyOverlayOpen || coveredByPopup
   const pageShown = !!url && !loadError
+  const pageLoading = tabState?.isLoading ?? false
   // While covered, a still snapshot of the page stands in for the native view
   // (see lib/nativeViewCover.ts), so the popup appears over the page rather
-  // than over a blank pane. The snapshot is taken first, then the view hides;
-  // if the popup closes before the snapshot arrives, nothing is hidden.
+  // than over a blank pane. The snapshot is put in place first, then the view
+  // hides; if the popup closes before the snapshot arrives, nothing is hidden.
   const [snapshot, setSnapshot] = useState<string | null>(null)
   useEffect(() => {
     // Also hides the native view whenever the tab has no url — the landing
     // page (shown by the JSX below in that case) needs the view out of the
     // way, same as goHome() relies on this effect rather than calling
     // setVisible itself.
-    if (!pageShown || !covered) {
+    if (!pageShown) {
       setSnapshot(null)
-      window.api.browserViewSetVisible(browserId, pageShown)
+      window.api.browserViewSetVisible(browserId, false)
       return
     }
+    if (!covered) {
+      window.api.browserViewSetVisible(browserId, true)
+      // The view draws above the snapshot, so leave that in place until the
+      // view has had time to paint; dropping it now flashes an empty pane.
+      const timer = setTimeout(() => setSnapshot(null), SNAPSHOT_LINGER_MS)
+      return () => clearTimeout(timer)
+    }
     let cancelled = false
-    const capture = window.api.browserViewCapture?.(browserId) ?? Promise.resolve(null)
-    capture
-      .catch(() => null)
-      .then((dataUrl) => {
-        if (cancelled) return
-        setSnapshot(dataUrl)
-        window.api.browserViewSetVisible(browserId, false)
-      })
-    return () => { cancelled = true }
-  }, [browserId, pageShown, covered])
+    let retry: ReturnType<typeof setTimeout> | undefined
+    const swap = async () => {
+      const dataUrl = await Promise.resolve(window.api.browserViewCapture?.(browserId)).catch(() => null)
+      if (dataUrl) await decodeImage(dataUrl)
+      if (cancelled) return
+      if (dataUrl) setSnapshot(dataUrl)
+      if (dataUrl || coverRequired) window.api.browserViewSetVisible(browserId, false)
+      // Nothing to capture: the page hasn't painted yet (a tab that was just
+      // opened). Keep trying, or the pane stays blank while the popup is up.
+      if (!dataUrl) retry = setTimeout(swap, SNAPSHOT_RETRY_MS)
+    }
+    void swap()
+    return () => {
+      cancelled = true
+      clearTimeout(retry)
+    }
+    // pageLoading: take a fresh snapshot when a page finishes loading while covered.
+  }, [browserId, pageShown, covered, coverRequired, pageLoading])
 
   useEffect(() => {
     if (!menuOpen) return
@@ -779,7 +807,7 @@ export function BrowserTab({ browserId }: Props) {
       </>
       )}
       <div className="relative flex-1 min-h-0">
-        <div ref={containerRef} className="h-full w-full" />
+        <div ref={containerRef} {...{ [BROWSER_PAGE_ATTR]: '' }} className="h-full w-full" />
         {snapshot && (
           <img
             data-browser-snapshot=""
