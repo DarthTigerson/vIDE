@@ -99,6 +99,19 @@ describe('showBootSplash', () => {
     expect(splash()).toHaveAttribute('data-opening', 'true')
   })
 
+  it.each([[true, 'unfold'], [false, 'true']])('fades out only over a project that unfolds (%s)', async (unfolds, opening) => {
+    vi.stubGlobal('DOMRect', class { constructor(public left: number, public top: number, public width: number, public height: number) {} })
+    const handle = showBootSplash({ sync: false, palette: TEAL })
+    const unfold = vi.fn().mockResolvedValue(unfolds)
+    void handle.open(unfold)
+    await vi.advanceTimersByTimeAsync(CONNECT_MS - 20)
+    expect(unfold).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(40)
+    expect(splash()).toHaveAttribute('data-opening', opening)
+    await vi.runAllTimersAsync()
+    expect(splash()).toBeNull()
+  })
+
   it('does not wait for an animation that is not playing when reduced motion is on', async () => {
     vi.stubGlobal('matchMedia', () => ({ matches: true }))
     const handle = showBootSplash({ sync: false, palette: TEAL })

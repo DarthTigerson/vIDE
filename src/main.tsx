@@ -53,6 +53,9 @@ const requiredVersion =
 // Committed before the splash opens, or it would uncover an empty window.
 const mount = (view: React.ReactNode) => flushSync(() => root.render(<React.StrictMode>{view}</React.StrictMode>))
 
+let unfold: ((from: DOMRect) => Promise<boolean>) | undefined
+let uncoverNativeViews: (() => void) | undefined
+
 try {
   if (requiredVersion) {
     const { SyncIncompatibleWall } = await import('./components/BootSplash/SyncIncompatibleWall')
@@ -76,6 +79,13 @@ try {
     // A right-click anywhere closes open popup menus, like a left-click does.
     installCloseMenusOnRightClick()
 
+    if (import.meta.env.VITE_MOBILE_CLIENT !== 'true') {
+      unfold = (await import('./lib/projectOpenTransition')).unfoldFromSplash
+      // A restored browser tab would be drawn over the splash and the opening.
+      const { useNativeViewCoverStore } = await import('./lib/nativeViewCover')
+      uncoverNativeViews = useNativeViewCoverStore.getState().cover()
+    }
+
     mount(<App />)
 
     // Store apps: import each installed app's renderer half once App is mounted.
@@ -89,5 +99,5 @@ try {
   }
 } finally {
   // Even if loading failed, so the splash never hides what went wrong.
-  void splash.open()
+  void splash.open(unfold).finally(() => uncoverNativeViews?.())
 }

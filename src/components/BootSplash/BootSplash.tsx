@@ -7,7 +7,7 @@ import './BootSplash.css'
 
 // The startup splash, shown on every launch: the emblem and one line saying
 // what vIDE is doing. It lies over the app, which loads underneath, and
-// scrolls up to uncover it.
+// scrolls up to uncover it, or fades as the project unfolds from its emblem.
 //
 // Runs before any store or theme exists, so colours come from palettes passed
 // in (lib/splashPalette.ts) and never from the app's theme variables.
@@ -17,6 +17,9 @@ export const CONNECT_MS = 620
 // Longest time an available update is kept on screen so it can be read.
 export const UPDATE_READ_MS = 1000
 const OPEN_MS = 400
+const UNFOLD_MS = 420
+// Room around the emblem and text for the outline the project unfolds from.
+const OUTLINE_GAP = 28
 const ARM_MS = 260
 const ARM_STAGGER_MS = 120
 
@@ -29,7 +32,7 @@ export interface BootSplashProps {
   settings: 'waiting' | 'synced' | 'failed'
   // The newer version, once one is known.
   update: string | null
-  opening: boolean
+  opening: boolean | 'unfold'
   // Colours until settings land, and after. The same without sync.
   before: SplashPalette
   after: SplashPalette
@@ -117,7 +120,9 @@ export interface BootSplashHandle {
   // Resolves once the emblem is complete and nothing is moving.
   settled: () => Promise<void>
   // Uncovers the app, after anything still worth reading, and removes itself.
-  open: () => Promise<void>
+  // `unfold` may start the app's own opening, from the rectangle given; it
+  // resolves to false when there is none, and the splash scrolls away.
+  open: (unfold?: (from: DOMRect) => Promise<boolean>) => Promise<void>
 }
 
 export function showBootSplash({ sync, palette }: { sync: boolean; palette: SplashPalette }): BootSplashHandle {
@@ -147,11 +152,17 @@ export function showBootSplash({ sync, palette }: { sync: boolean; palette: Spla
       readUntil = performance.now() + UPDATE_READ_MS
     },
     settled,
-    async open() {
+    async open(unfold) {
       await settled()
       await wait(readUntil - performance.now())
-      render({ opening: true })
-      await wait(OPEN_MS)
+      let unfolding = false
+      if (unfold && !reducedMotion()) {
+        const row = host.querySelector('.boot-splash__row')!.getBoundingClientRect()
+        const from = new DOMRect(row.left - OUTLINE_GAP, row.top - OUTLINE_GAP, row.width + 2 * OUTLINE_GAP, row.height + 2 * OUTLINE_GAP)
+        unfolding = await unfold(from).catch(() => false)
+      }
+      render({ opening: unfolding ? 'unfold' : true })
+      await wait(unfolding ? UNFOLD_MS : OPEN_MS)
       root.unmount()
       host.remove()
     },

@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { playProjectOpen } from '../projectOpenTransition'
+import { playProjectOpen, unfoldFromSplash } from '../projectOpenTransition'
 import { useEditorSessionStore } from '../editorSession'
+import { useNativeViewCoverStore } from '../nativeViewCover'
 import { useFileStore } from '@/stores/fileStore'
 import { useEditorStore } from '@/stores/editorStore'
 
@@ -84,5 +85,40 @@ describe('playProjectOpen', () => {
     useFileStore.setState({ projectRoot: '/other' })
     expect(replaced).toHaveBeenCalledOnce()
     expect(loading()).toBe(false)
+  })
+})
+
+describe('unfoldFromSplash', () => {
+  const from = () => new DOMRect(400, 200, 310, 156)
+
+  it('starts once the project is laid out, from the rectangle it is given', async () => {
+    useFileStore.setState({ projectRoot: null, rootResolved: false })
+    const started = unfoldFromSplash(from())
+    useFileStore.setState({ projectRoot: ROOT })
+    await vi.advanceTimersByTimeAsync(200)
+    expect(animated).toHaveLength(0)
+
+    useEditorSessionStore.setState({ restoredRoot: ROOT })
+    await vi.advanceTimersByTimeAsync(100)
+    expect(await started).toBe(true)
+    expect(unfolded()).toEqual(['sidebar', 'chat'])
+    expect(useNativeViewCoverStore.getState().required).toBe(1)
+    expect(animated.some((a) => a.frames[0].left === '400px' && a.frames[1].width === '600px')).toBe(true)
+
+    animated.forEach((a) => a.finish())
+    await vi.advanceTimersByTimeAsync(0)
+    expect(document.querySelectorAll('body > .fixed')).toHaveLength(0)
+    expect(useNativeViewCoverStore.getState().required).toBe(0)
+  })
+
+  it('leaves it to the splash when there is no project, or it never settles', async () => {
+    useFileStore.setState({ projectRoot: null, rootResolved: true })
+    expect(await unfoldFromSplash(from())).toBe(false)
+
+    useFileStore.setState({ projectRoot: ROOT })
+    const slow = unfoldFromSplash(from())
+    await vi.advanceTimersByTimeAsync(2600)
+    expect(await slow).toBe(false)
+    expect(animated).toHaveLength(0)
   })
 })

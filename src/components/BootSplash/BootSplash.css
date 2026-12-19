@@ -80,7 +80,13 @@
   100% { clip-path: inset(0); }
 }
 
-/* Scrolls up off the app. */
+/* Starting straight into a project: fades off the app, which unfolds from
+   around the emblem (lib/projectOpenTransition.ts). Keep UNFOLD_MS in step. */
+.boot-splash[data-opening="unfold"] { pointer-events: none; }
+.boot-splash[data-opening="unfold"] .boot-splash__row { opacity: 0; transition: opacity 0.16s 0.06s; }
+.boot-splash[data-opening="unfold"] .boot-splash__page { opacity: 0; transition: opacity 0.3s 0.12s; }
+
+/* Otherwise: scrolls up off the app. */
 .boot-splash[data-opening="true"] { pointer-events: none; }
 .boot-splash[data-opening="true"] .boot-splash__page { transform: translateY(-100.5%); transition: transform 0.4s cubic-bezier(0.6, 0, 0.2, 1); }
 
