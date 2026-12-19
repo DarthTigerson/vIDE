@@ -35,10 +35,10 @@ describe('soundSettingsStore', () => {
     expect(again).toMatchObject({ enabled: { done: true, approval: false }, soundId: { done: 'hex', approval: 'drop' } })
   })
 
-  it('starts with only the notification sound on, Wood, unmuted', async () => {
+  it('starts with only the notification sound on, Eridian, unmuted', async () => {
     const { useSoundSettingsStore } = await load()
     expect(useSoundSettingsStore.getState()).toMatchObject({
-      enabled: { done: false, approval: false, notification: true }, soundId: { done: 'wood', approval: 'wood', notification: 'wood' }, muted: false, volume: 60,
+      enabled: { done: false, approval: false, notification: true }, soundId: { done: 'eridian', approval: 'eridian', notification: 'eridian' }, muted: false, volume: 60,
     })
   })
 
@@ -56,10 +56,10 @@ describe('soundSettingsStore', () => {
     })
   })
 
-  it('keeps the old done sound switched on, with Wood in place of Ding and Beep', async () => {
+  it('keeps the old done sound switched on, with Eridian in place of Ding and Beep', async () => {
     localStorage.setItem('vide:claudeDoneSound:enabled', 'true')
     localStorage.setItem('vide:claudeDoneSound:soundId', 'beep')
-    expect((await load()).useSoundSettingsStore.getState()).toMatchObject({ enabled: { done: true, notification: true }, soundId: { done: 'wood' } })
+    expect((await load()).useSoundSettingsStore.getState()).toMatchObject({ enabled: { done: true, notification: true }, soundId: { done: 'eridian' } })
   })
 })
 
@@ -78,7 +78,7 @@ describe('soundFor', () => {
     soundFor('notification')
     expect(playSound).toHaveBeenCalledTimes(1)
     soundFor('done')
-    expect(playSound).toHaveBeenLastCalledWith('wood', 'done', 60)
+    expect(playSound).toHaveBeenLastCalledWith('eridian', 'done', 60)
     soundFor('notification')
     soundFor('done')
     expect(playSound).toHaveBeenCalledTimes(2)

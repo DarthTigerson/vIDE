@@ -107,10 +107,79 @@ function hum(ctx: BaseAudioContext, out: AudioNode, at: number, pitch: number, s
   }
 }
 
-export const DEFAULT_SOUND_ID = 'wood'
+// One steady note that slides from `from` into `pitch` over `slide` seconds,
+// opens over `attack` and fades after `hold`. `flutter` is in Hz.
+function voice(
+  ctx: BaseAudioContext, out: AudioNode, at: number, pitch: number, seconds: number,
+  { gain = 1, pan = 0, from = pitch, slide = 0, attack = 0.045, hold = seconds * 0.4, flutter = 0 } = {},
+) {
+  const panner = panned(ctx, out, pan)
+  for (const detune of [0.998, 1.002]) {
+    const osc = ctx.createOscillator()
+    const filter = ctx.createBiquadFilter()
+    const env = ctx.createGain()
+    osc.type = 'triangle'
+    osc.frequency.setValueAtTime(from * detune, at)
+    osc.frequency.linearRampToValueAtTime(pitch * detune, at + slide)
+    if (flutter) {
+      const wobble = ctx.createOscillator()
+      const depth = ctx.createGain()
+      wobble.frequency.value = flutter
+      depth.gain.value = pitch * 0.02
+      wobble.connect(depth).connect(osc.frequency)
+      wobble.start(at)
+      wobble.stop(at + seconds)
+    }
+    filter.type = 'lowpass'
+    filter.frequency.value = 2200
+    env.gain.setValueAtTime(0, at)
+    env.gain.linearRampToValueAtTime(gain, at + attack)
+    env.gain.setValueAtTime(gain, at + hold)
+    env.gain.linearRampToValueAtTime(0, at + seconds)
+    osc.connect(filter).connect(env).connect(panner)
+    osc.start(at)
+    osc.stop(at + seconds)
+  }
+}
 
-// The approval sounds all ask the same way: the same note twice, then a step up
-// that is left hanging. 'done' climbs to a close instead.
+// Rocky getting Grace to look behind him: five quick chords, the last one
+// jumping up. Each note: [starts at, pitch, seconds, loudness].
+const CALL: [number, number, number, number][] = [
+  [0, 466.2, 0.22, 1],
+  [0.2, 392, 0.13, 0.5],
+  [0.31, 392, 0.29, 0.9],
+  [0.61, 440, 0.32, 0.7],
+  [0.97, 698.5, 0.36, 0.95],
+]
+
+// A chord over its root, sagging into pitch.
+function call(ctx: BaseAudioContext, out: AudioNode) {
+  for (const [at, pitch, seconds, loudness] of CALL) {
+    // The jump goes up an octave on top only, so the body stays low.
+    const root = pitch > 600 ? pitch / 2 : pitch
+    const voices = [[root / 4, 0.3, 0], [root / 2, 0.3, 0], [root * 1.5, 0.12, 0.3], [pitch, 0.34, -0.1]]
+    for (const [frequency, gain, pan] of voices) {
+      voice(ctx, out, at, frequency, seconds, { gain: gain * loudness, pan, from: frequency * 1.025, slide: seconds * 0.8 })
+    }
+  }
+}
+
+// Rocky's word for oxygen: three long chords, each starting before the last
+// one ends. The second slides down into place, the third flutters.
+function oxygen(ctx: BaseAudioContext, out: AudioNode) {
+  voice(ctx, out, 0, 263, 0.52, { gain: 0.3, hold: 0.36, pan: -0.15 })
+  voice(ctx, out, 0, 1032, 0.6, { gain: 0.14, hold: 0.36, pan: 0.2 })
+  voice(ctx, out, 0.36, 151, 0.64, { gain: 0.42, hold: 0.42, attack: 0.1 })
+  voice(ctx, out, 0.36, 580, 0.62, { gain: 0.28, hold: 0.42, attack: 0.08, from: 650, slide: 0.13, pan: 0.2 })
+  voice(ctx, out, 0.75, 166.5, 0.76, { gain: 0.6, hold: 0.5, attack: 0.1 })
+  voice(ctx, out, 0.75, 332, 0.7, { gain: 0.66, hold: 0.5, attack: 0.1, from: 320, slide: 0.1, flutter: 16, pan: -0.15 })
+  voice(ctx, out, 0.75, 672, 0.64, { gain: 0.2, hold: 0.5, attack: 0.08, pan: 0.2 })
+}
+
+export const DEFAULT_SOUND_ID = 'eridian'
+
+// The approval sounds ask: the same note twice, then a step up that is left
+// hanging (Eridian has Rocky's own call). 'done' climbs to a close instead.
 export const SOUNDS: Sound[] = [
   {
     id: 'wood', label: 'Wood', room: 0.1,
@@ -207,18 +276,10 @@ export const SOUNDS: Sound[] = [
   {
     id: 'eridian', label: 'Eridian', room: 0.24,
     play: {
-      approval: (ctx, out) => {
-        for (const at of [0, 0.2]) {
-          [293.7, 440].forEach((pitch, i) => hum(ctx, out, at, pitch, 0.18, 0.3, (i - 0.5) * 0.6))
-        }
-        ;[392, 587.3].forEach((pitch, i) => hum(ctx, out, 0.44, pitch, 0.5, 0.3, (i - 0.5) * 0.6))
-      },
+      approval: call,
       notification: (ctx, out) =>
         [293.7, 440, 554.4].forEach((pitch, i) => hum(ctx, out, 0, pitch, 0.42, 0.3, (i - 1) * 0.4)),
-      done: (ctx, out) => {
-        [293.7, 370, 440].forEach((pitch, i) => hum(ctx, out, 0, pitch, 0.24, 0.28, (i - 1) * 0.4))
-        ;[392, 493.9, 587.3, 784].forEach((pitch, i) => hum(ctx, out, 0.21, pitch, 0.62, 0.25, (i - 1.5) * 0.3))
-      },
+      done: oxygen,
     },
   },
 ]
