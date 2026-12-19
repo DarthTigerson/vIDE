@@ -10,7 +10,8 @@ interface Props {
   x: number
   y: number
   kind: AssistantKind
-  onRename: () => void
+  // Omitted for a nested sub-agent, whose row has no name field.
+  onRename?: () => void
   onContinuePreviousSession: () => void
   onResumeSession: () => void
   onRestorePrevious: () => void
@@ -72,7 +73,7 @@ export function ClaudeSessionContextMenu({
       style={{ left: x, top: y }}
       onClick={(e) => e.stopPropagation()}
     >
-      <button
+      {onRename && <><button
         type="button"
         onClick={() => { onRename(); onClose() }}
         className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-xs text-fg-muted transition-colors hover:bg-white/5 hover:text-fg"
@@ -80,7 +81,7 @@ export function ClaudeSessionContextMenu({
         <RenameIcon />
         Rename…
       </button>
-      <div className="my-1 h-px bg-border" />
+      <div className="my-1 h-px bg-border" /></>}
       {isCli ? (
         <>
           <button

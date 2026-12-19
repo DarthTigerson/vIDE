@@ -43,6 +43,9 @@ memory indicator built into the status bar is there to keep that honest.
 - **Codex panel** — run OpenAI's Codex CLI the same way, beside Claude. Off
   by default; turn it on in Settings → Codex. The "+" menu's Rocky tab starts
   it as Rocky Codex, with Rocky's voice
+- **Sub-agents you can open** — Claude can hand a task to Codex, or run a
+  command in a terminal, as a row nested under its own session. Click the row
+  to watch or type along; Claude is woken with the result when it is done
 - **Rocky Code** — Claude Code on Opus that talks like Rocky from *Project
   Hail Mary*, handing heavy reading to a Haiku helper and large edits to a
   Sonnet helper, then reviewing their work itself to save usage

@@ -73,6 +73,15 @@ and Codex are both PTYs owned by `electron/claude.ts`; subagent rows
 are Claude only. The done sound comes from Claude's hooks, and for Codex from
 the OSC 9 terminal notifications it is launched with.
 
+**Claude's Codex and terminal sub-agents**: Claude starts them with the
+`vide-agent` shell command (`electron/videAgent.ts`), a shim next to `open` on
+the PATH of the CLIs vIDE spawns; it talks to `BrowserBridge`'s `/vide-agent`
+route. Each is an ordinary session with a `parentId`, nested under its Claude
+row. Claude runs the command in the background and it ends with the agent's
+report, which is what wakes Claude; nothing polls. Codex's report is read from
+its session file (`codexTurns.ts`). `vide-agent` is deliberately not
+pre-allowed in Claude's permissions: it would let Claude run anything unasked.
+
 **Mobile Display**: `electron/mobile.ts` runs a local HTTP server
 (`MobileServer`) that a phone pairs to over the LAN via QR code + PIN; the
 served web assets live in `electron/mobileWeb/` and are included verbatim

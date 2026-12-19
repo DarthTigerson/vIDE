@@ -6,6 +6,7 @@ import { tmpdir } from 'os'
 import type { BrowserViewManager } from './browserViews'
 import { CLAUDE_TAB_ID } from './browserViews'
 import { guardHookResponse } from './browserGuard'
+import { VIDE_AGENT_SCRIPT } from './videAgent'
 
 export const BROWSER_OPEN_EXTERNAL_URL_CHANNEL = 'browser:open-external-url'
 
@@ -71,6 +72,10 @@ export function parseShimRequest(windowIdHeader: string | string[] | undefined, 
   return { windowId, url }
 }
 
+// A string result is sent as plain text, anything else as JSON. `signal` aborts
+// when the caller hangs up first.
+type ExtraRoute = (windowId: number, body: string, instanceId?: string, signal?: AbortSignal) => Promise<unknown>
+
 // Bridges a CLI subprocess back into vIDE's live main-process state over a
 // per-window Unix socket — the only way in, since neither Chromium's
 // WebContentsView nor anything else the Browser panel owns exists outside
@@ -94,9 +99,9 @@ export class BrowserBridge {
   // Window-scoped routes other features hang off this same socket (the
   // vide-scripts MCP server's /run-script), so a vIDE-spawned CLI has one
   // way back into its window rather than one socket per feature.
-  private readonly extraRoutes = new Map<string, (windowId: number, body: string, instanceId?: string) => Promise<unknown>>()
+  private readonly extraRoutes = new Map<string, ExtraRoute>()
 
-  registerRoute(url: string, handler: (windowId: number, body: string, instanceId?: string) => Promise<unknown>): void {
+  registerRoute(url: string, handler: ExtraRoute): void {
     this.extraRoutes.set(url, handler)
   }
 
@@ -134,9 +139,9 @@ export class BrowserBridge {
 
   private writeShimScripts(): void {
     mkdirSync(this.binDir, { recursive: true })
-    for (const name of ['open', 'xdg-open']) {
+    for (const [name, script] of [['open', SHIM_SCRIPT], ['xdg-open', SHIM_SCRIPT], ['vide-agent', VIDE_AGENT_SCRIPT]]) {
       const path = join(this.binDir, name)
-      writeFileSync(path, SHIM_SCRIPT)
+      writeFileSync(path, script)
       chmodSync(path, 0o755)
     }
   }
@@ -200,7 +205,11 @@ export class BrowserBridge {
       // Sent only by callers that act on one agent session (claude.ts's hooks).
       const instanceHeader = req.headers['x-vide-instance-id']
       const instanceId = Array.isArray(instanceHeader) ? instanceHeader[0] : instanceHeader
-      this.endJson(res, await extraRoute(windowId, body, instanceId))
+      const hangUp = new AbortController()
+      res.on('close', () => hangUp.abort())
+      const result = await extraRoute(windowId, body, instanceId, hangUp.signal)
+      if (typeof result === 'string') res.end(result)
+      else this.endJson(res, result)
       return
     }
 

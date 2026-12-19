@@ -12,6 +12,8 @@ const { store } = vi.hoisted(() => {
 
 import { useClaudeStore } from '../claudeStore'
 import { useBridgeStore } from '../bridgeStore'
+import { groupSessions } from '@/lib/subSessions'
+import { pendingTerminalCommands } from '@/lib/pendingTerminalCommands'
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -628,5 +630,55 @@ describe('claudeStore terminal sessions', () => {
     useClaudeStore.getState().compact()
     expect(useClaudeStore.getState().usageOpen).toBe(false)
     expect(window.api.claudeWrite).not.toHaveBeenCalled()
+  })
+})
+
+describe('sub-agents Claude starts as sessions', () => {
+  const parent = { id: 'claude-1', kind: 'claude' as const, hue: '#D97757' }
+  const other = { id: 'claude-2', kind: 'claude' as const, hue: '#5B9BD5' }
+  const open = (over = {}) =>
+    useClaudeStore.getState().openSubSession('/p', { id: 'codex-1', parentId: 'claude-1', kind: 'codex', name: 'Logo', ...over })
+
+  beforeEach(() => {
+    ;(window.api as any).termKill = vi.fn()
+    useClaudeStore.setState({ instances: [parent, other], activeInstanceId: 'claude-2', waitingByInstance: {} })
+  })
+
+  it('joins the list under its parent without being shown', () => {
+    open()
+    const { instances, activeInstanceId } = useClaudeStore.getState()
+    expect(instances[2]).toEqual({ id: 'codex-1', kind: 'codex', name: 'Logo', hue: '#D97757', parentId: 'claude-1' })
+    expect(activeInstanceId).toBe('claude-2')
+    expect(groupSessions(instances).top.map((s) => s.id)).toEqual(['claude-1', 'claude-2'])
+    expect(groupSessions(instances).nested.get('claude-1')?.map((s) => s.id)).toEqual(['codex-1'])
+  })
+
+  it('queues a terminal\'s command and does not save the terminal', () => {
+    open({ id: 'terminal-1', kind: 'terminal', command: 'npm test\n' })
+    expect(pendingTerminalCommands.get('terminal-1')).toBe('npm test\n')
+    expect(window.api.sessionSave).toHaveBeenLastCalledWith('/p', { agentSessions: [parent, other] })
+  })
+
+  it('ignores one whose parent is gone', () => {
+    open({ parentId: 'nope' })
+    expect(useClaudeStore.getState().instances).toHaveLength(2)
+  })
+
+  it('goes back to the parent when closed, and moves up when the parent is closed', () => {
+    open()
+    useClaudeStore.getState().setActiveInstance('codex-1')
+    useClaudeStore.getState().closeInstance('/p', 'codex-1')
+    expect(useClaudeStore.getState().activeInstanceId).toBe('claude-1')
+    open()
+    useClaudeStore.getState().closeInstance('/p', 'claude-1')
+    expect(groupSessions(useClaudeStore.getState().instances).top.map((s) => s.id)).toEqual(['claude-2', 'codex-1'])
+  })
+
+  it('waits for the user until it gets going again', () => {
+    useClaudeStore.getState().setWaiting('codex-1', true)
+    useClaudeStore.getState().setBusy('codex-1', false)
+    expect(useClaudeStore.getState().waitingByInstance['codex-1']).toBe(true)
+    useClaudeStore.getState().setBusy('codex-1', true)
+    expect(useClaudeStore.getState().waitingByInstance['codex-1']).toBe(false)
   })
 })

@@ -29,7 +29,7 @@ export interface ActivityBarItem {
   // Stays a centred icon (with its hover tooltip) even in a `wide` bar.
   iconOnly?: boolean
   // Small rows nested under this one, joined by a line in `color` (a Claude
-  // session's running subagents).
+  // session's subagents and the sessions it started).
   nested?: { color: string; rows: NestedRow[] }
 }
 
@@ -38,7 +38,13 @@ export interface NestedRow {
   icon: React.ReactNode
   label: string
   dimmed?: boolean
+  active?: boolean
+  // Has a question for the user.
+  waiting?: boolean
+  // Never folded into "+N": a session can only be reached through its row.
+  keep?: boolean
   onClick: () => void
+  onContextMenu?: (e: React.MouseEvent) => void
 }
 
 // More than this and the rest collapse into a "+N" row.
@@ -224,7 +230,9 @@ function ActivityBarButton({ item, showAccent, side, dense, wide, dropMarker, dr
 }
 
 function NestedRows({ nested, side, wide }: { nested: NonNullable<ActivityBarItem['nested']>; side: 'left' | 'right'; wide: boolean }) {
-  const shown = nested.rows.slice(0, MAX_NESTED_ROWS)
+  const kept = nested.rows.filter((row) => row.keep)
+  const others = nested.rows.filter((row) => !row.keep)
+  const shown = [...kept, ...others.slice(0, Math.max(0, MAX_NESTED_ROWS - kept.length))]
   const hidden = nested.rows.length - shown.length
   return (
     <div className={['relative shrink-0', wide ? 'w-full' : 'w-12'].join(' ')}>
@@ -237,15 +245,20 @@ function NestedRows({ nested, side, wide }: { nested: NonNullable<ActivityBarIte
         <button
           key={row.id}
           type="button"
-          aria-label={row.label}
+          aria-label={row.waiting ? `${row.label}, needs your answer` : row.label}
+          aria-current={row.active || undefined}
           onClick={row.onClick}
+          onContextMenu={row.onContextMenu}
           className={[
             'group relative flex h-[26px] w-full items-center text-[0.6875rem] hover:text-fg',
             wide ? 'gap-1.5 pl-[34px] pr-2' : 'justify-center',
-            row.dimmed ? 'text-fg-subtle' : 'text-fg-muted',
+            row.active ? 'bg-white/5 text-fg' : row.dimmed ? 'text-fg-subtle' : 'text-fg-muted',
           ].join(' ')}
         >
-          <span className="flex w-[18px] shrink-0 justify-center">{row.icon}</span>
+          <span className="relative flex w-[18px] shrink-0 justify-center">
+            {row.icon}
+            {row.waiting && <span data-waiting className="absolute -right-0.5 -top-0.5 h-1.5 w-1.5 rounded-full bg-accent" />}
+          </span>
           {wide && <span className="min-w-0 truncate text-left in-data-resizing:text-clip">{row.label}</span>}
           {/* Also in the wide bar: a nested name rarely fits. */}
           <span

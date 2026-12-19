@@ -344,12 +344,20 @@ describe('BrowserBridge.registerRoute', () => {
     const ok = await post(bridge.socketPath, '/run-script', { 'X-Vide-Window-Id': '4' }, 'id=abc')
     expect(ok.status).toBe(200)
     expect(JSON.parse(ok.body)).toEqual({ text: 'ran in 4' })
-    expect(handler).toHaveBeenCalledWith(4, 'id=abc', undefined)
+    expect(handler).toHaveBeenCalledWith(4, 'id=abc', undefined, expect.any(AbortSignal))
     await post(bridge.socketPath, '/run-script', { 'X-Vide-Window-Id': '4', 'X-Vide-Instance-Id': 'inst-1' }, 'id=abc')
-    expect(handler).toHaveBeenLastCalledWith(4, 'id=abc', 'inst-1')
+    expect(handler).toHaveBeenLastCalledWith(4, 'id=abc', 'inst-1', expect.any(AbortSignal))
 
     const bad = await post(bridge.socketPath, '/run-script', { 'X-Vide-Window-Id': '4' }, 'id=bad')
     expect(bad.status).toBe(400)
     expect(JSON.parse(bad.body).error).toBe('Script "bad" not found')
+  })
+
+  it('sends a string answer as plain text', async () => {
+    bridge = new BrowserBridge(userDataDir, fakeBrowserViews() as any)
+    bridge.registerRoute('/vide-agent', async () => '-\nhi')
+    bridge.start()
+    await new Promise((r) => setTimeout(r, 20))
+    expect((await post(bridge.socketPath, '/vide-agent', { 'X-Vide-Window-Id': '4' }, '')).body).toBe('-\nhi')
   })
 })

@@ -32,4 +32,22 @@ describe('nested rows', () => {
     expect(screen.getAllByRole('button')).toHaveLength(MAX_NESTED_ROWS + 1)
     expect(screen.getByText('+3')).toBeTruthy()
   })
+
+  it('never fold a session away, and say when one needs an answer', () => {
+    const subagents = Array.from({ length: MAX_NESTED_ROWS }, (_, i) => ({ id: `s${i}`, icon: <i />, label: `Agent ${i}`, onClick: vi.fn() }))
+    const onContextMenu = vi.fn()
+    const session = { id: 'codex-1', icon: <i />, label: 'Logo', keep: true, active: true, waiting: true, onClick: vi.fn(), onContextMenu }
+    render(
+      <ActivityBar
+        side="right"
+        wide
+        groups={[[{ id: 'p', icon: <i />, title: 'Claude Code', label: 'Parent', active: false, onClick: vi.fn(), nested: { color: '#D97757', rows: [...subagents, session] } }]]}
+      />,
+    )
+    const row = screen.getByRole('button', { name: 'Logo, needs your answer' })
+    expect(row.getAttribute('aria-current')).toBe('true')
+    fireEvent.contextMenu(row)
+    expect(onContextMenu).toHaveBeenCalledOnce()
+    expect(screen.getByText('+1')).toBeTruthy()
+  })
 })

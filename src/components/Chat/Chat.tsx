@@ -14,6 +14,8 @@ import { BridgeChat } from './BridgeChat'
 import { toLaunchConfig, useLlamaModelsStore } from '@/stores/llamaModelsStore'
 import { useLlamaStore } from '@/stores/llamaStore'
 import { useLlamaSettingsStore } from '@/stores/llamaSettingsStore'
+import { newSubSessions } from '@/lib/subSessions'
+import { codexAgentsEnabled } from '@/stores/modelSettingsStore'
 import { agentLabel, isBridgeLike, isCliKind, isLlamaKind, isTerminalKind, llamaConnectionFor, llamaModelId } from '@/lib/agentKinds'
 import type { AssistantKind } from '@/types/api'
 import { TerminalTab } from '@/components/Terminal/TerminalTab'
@@ -261,11 +263,16 @@ export function Chat() {
         event.stopImmediatePropagation()
       }, true)
 
-      window.api.claudeSpawn(projectRoot, id, undefined, kind)
+      window.api.claudeSpawn(projectRoot, id, undefined, kind, codexAgentsEnabled())
       const cleanupData = window.api.onClaudeData((source, data) => {
         if (source === id) xterm.write(data)
       })
-      const onDataDisposable = xterm.onData((data) => window.api.claudeWrite(id, data))
+      const onDataDisposable = xterm.onData((data) => {
+        window.api.claudeWrite(id, data)
+        // Answering, so no longer waiting. Escape codes also come from the
+        // terminal itself, when it is merely clicked.
+        if (!data.startsWith('\x1b')) useClaudeStore.getState().setWaiting(id, false)
+      })
       // Claude Code's OSC title is its task summary — shown as this
       // session's label in the activity bar. Disposed with xterm itself.
       xterm.onTitleChange((title) => useClaudeStore.getState().setTitle(id, title))
@@ -287,9 +294,12 @@ export function Chat() {
     // cold until it is first made active (this effect re-runs on
     // activeInstanceId and spawns it then), and one already spawned stays live.
     const lowRam = isLowRam()
-    cliInstances.forEach(({ id, kind }) => {
+    // A sub-agent from an earlier run is treated the same on every machine;
+    // one Claude has just started runs at once on every machine.
+    cliInstances.forEach(({ id, kind, parentId }) => {
       const isActive = id === activeInstanceId
-      if (lowRam && !isActive && !terminalsRef.current[id]) return
+      const cold = parentId ? !newSubSessions.has(id) : lowRam
+      if (cold && !isActive && !terminalsRef.current[id]) return
       const terminal = ensureTerminal(id, kind)
       terminal.host.style.display = isActive ? 'block' : 'none'
     })

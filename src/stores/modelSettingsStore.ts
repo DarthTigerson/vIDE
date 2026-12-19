@@ -48,3 +48,6 @@ export const useModelSettingsStore = create<ModelSettingsStore>((set, get) => ({
     set({ enabled: next })
   },
 }))
+
+// Codex being on also lets Claude start it as a sub-agent.
+export const codexAgentsEnabled = () => useModelSettingsStore.getState().enabled.codex ?? false

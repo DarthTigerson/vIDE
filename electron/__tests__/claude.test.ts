@@ -625,8 +625,8 @@ describe('ClaudeManager Rocky Code launch', () => {
       spawnMock.mockReturnValue(fakePty())
       await spawnHandler({ sender: fakeWin(1) }, '/p', 'inst-1', undefined, 'claude')
       expect(isMultiRepoMock).toHaveBeenCalledWith('/p')
-      expect(spawnedCommand()).toContain(' --append-system-prompt "$VIDE_PATHS_PROMPT"')
-      expect(spawnedEnv().VIDE_PATHS_PROMPT).toContain('full absolute path')
+      expect(spawnedCommand()).toContain(' --append-system-prompt "$VIDE_SYSTEM_PROMPT"')
+      expect(spawnedEnv().VIDE_SYSTEM_PROMPT).toContain('full absolute path')
     })
 
     it('adds nothing for a single-repo project', async () => {
@@ -634,7 +634,7 @@ describe('ClaudeManager Rocky Code launch', () => {
       spawnMock.mockReturnValue(fakePty())
       await spawnHandler({ sender: fakeWin(1) }, '/p', 'inst-1', undefined, 'claude')
       expect(spawnedCommand()).not.toContain('--append-system-prompt')
-      expect(spawnedEnv().VIDE_PATHS_PROMPT).toBe(process.env.VIDE_PATHS_PROMPT)
+      expect(spawnedEnv().VIDE_SYSTEM_PROMPT).toBe(process.env.VIDE_SYSTEM_PROMPT)
     })
 
     it("joins it to Rocky's prompt instead of passing a second flag", async () => {

@@ -414,6 +414,8 @@ export function createMobileApi(wsUrl: string): Window['api'] {
     onScriptsChanged: stubOn(),
     scriptsMcpEnable: stubInvoke(undefined as void),
     scriptsMcpDisable: stubInvoke(undefined as void),
+    onVideAgentOpen: stubOn(),
+    onVideAgentClose: stubOn(),
     onScriptRunRequest: stubOn(),
 
     // App-level update checking/restart — tied to this desktop install

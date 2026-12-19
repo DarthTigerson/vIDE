@@ -24,7 +24,7 @@ export function CodexSettingsPage() {
 
         <FeatureBlock
           title="Codex"
-          description="Show Codex in the new session menu."
+          description="Show Codex in the new session menu, and let Claude hand it tasks as a sub-agent."
           toggle={{ checked: enabled, onChange: (value) => setEnabled('codex', value) }}
           dimWhenOff={false}
         >

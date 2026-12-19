@@ -119,8 +119,8 @@ contextBridge.exposeInMainWorld('api', {
     return () => ipcRenderer.removeListener('term:exit', handler)
   },
 
-  claudeSpawn: (cwd: string, instanceId: string, mode?: 'new' | 'continue' | 'resume', kind?: string) =>
-    ipcRenderer.invoke('claude:spawn', cwd, instanceId, mode, kind),
+  claudeSpawn: (cwd: string, instanceId: string, mode?: 'new' | 'continue' | 'resume', kind?: string, codexAgents?: boolean) =>
+    ipcRenderer.invoke('claude:spawn', cwd, instanceId, mode, kind, codexAgents),
   claudeWrite: (instanceId: string, data: string) =>
     ipcRenderer.send('claude:write', instanceId, data),
   claudeResize: (instanceId: string, cols: number, rows: number) =>
@@ -480,6 +480,16 @@ contextBridge.exposeInMainWorld('api', {
     const handler = (_e: unknown, req: { terminalId: string; scriptId: string; command: string }) => cb(req)
     ipcRenderer.on('scripts:run-request', handler)
     return () => ipcRenderer.removeListener('scripts:run-request', handler)
+  },
+  onVideAgentOpen: (cb: (request: unknown) => void) => {
+    const handler = (_e: unknown, request: unknown) => cb(request)
+    ipcRenderer.on('vide-agent:open', handler)
+    return () => ipcRenderer.removeListener('vide-agent:open', handler)
+  },
+  onVideAgentClose: (cb: (id: string) => void) => {
+    const handler = (_e: unknown, id: string) => cb(id)
+    ipcRenderer.on('vide-agent:close', handler)
+    return () => ipcRenderer.removeListener('vide-agent:close', handler)
   },
   onScriptsChanged: (cb: () => void) => {
     const handler = () => cb()
