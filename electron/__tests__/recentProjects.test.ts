@@ -52,13 +52,13 @@ describe('recentProjects', () => {
     expect(result.map((r) => r.path)).toEqual(['/repo/a', '/repo/b'])
   })
 
-  it('caps the list at 10 entries, dropping the oldest', async () => {
-    for (let i = 0; i < 12; i++) {
+  it('caps the list at 200 entries, dropping the oldest', async () => {
+    for (let i = 0; i < 202; i++) {
       await handlers['recentProjects:add']({}, `/repo/${i}`)
     }
     const result = (await handlers['recentProjects:list']()) as { path: string }[]
-    expect(result).toHaveLength(10)
-    expect(result[0].path).toBe('/repo/11')
+    expect(result).toHaveLength(200)
+    expect(result[0].path).toBe('/repo/201')
     expect(result.map((r) => r.path)).not.toContain('/repo/0')
     expect(result.map((r) => r.path)).not.toContain('/repo/1')
   })

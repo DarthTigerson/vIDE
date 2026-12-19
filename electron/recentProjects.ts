@@ -7,7 +7,7 @@ export interface RecentProject {
   lastOpened: number
 }
 
-const MAX_RECENTS = 10
+const MAX_RECENTS = 200
 
 function recentsPath(): string {
   return join(app.getPath('userData'), 'recent-projects.json')

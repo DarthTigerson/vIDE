@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useFileStore } from '@/stores/fileStore'
 import { useEditorStore } from '@/stores/editorStore'
 import { useDisplayStore } from '@/stores/displayStore'
@@ -8,10 +8,9 @@ import { useEditorSessionStore } from '@/lib/editorSession'
 import { openFile } from '@/lib/openFile'
 import { isMac } from '@/lib/platform'
 import { openUrlInBrowserTab } from '@/components/Chat/terminalLinks'
+import { BrowserIcon } from '@/components/ActivityBar/ActivityBar'
 import { BrowserTabIcon, FileIcon, FolderIcon } from '@/components/Sidebar/FileIcon'
 import { formatRelativeTime } from '@/components/Browser/formatRelativeTime'
-
-const MAX_ROWS = 5
 
 interface Row {
   id: string
@@ -71,17 +70,17 @@ async function openProject(path: string): Promise<void> {
   await useFileStore.getState().openRecentProject(path)
 }
 
-// The newest rows whose file or folder still exists. Null until that's known,
+// The rows, newest first, whose file or folder still exists. Null until that's known,
 // so the list never appears first and then loses rows.
 async function loadRows(root: string | null, closed: ClosedItem[]): Promise<Row[]> {
   const exists = (path: string) => window.api.pathExists(path).catch(() => false)
   if (root) {
     const kept = await Promise.all(closed.map((item) => item.kind === 'page' || exists(item.path)))
-    return closed.filter((_, i) => kept[i]).slice(0, MAX_ROWS).map((item) => closedRow(item, root))
+    return closed.filter((_, i) => kept[i]).map((item) => closedRow(item, root))
   }
   const recents = await window.api.recentProjectsList()
   const kept = await Promise.all(recents.map((recent) => exists(recent.path)))
-  return recents.filter((_, i) => kept[i]).slice(0, MAX_ROWS).map(({ path, lastOpened }) => ({
+  return recents.filter((_, i) => kept[i]).map(({ path, lastOpened }) => ({
     id: path, icon: <FolderIcon open={false} />, name: basename(path), detail: tildify(dirname(path)), at: lastOpened,
     open: () => openProject(path).catch((error) => console.error('Open project failed', error)),
   }))
@@ -99,6 +98,8 @@ export function EmptyEditorHome({ onNewBrowser }: { onNewBrowser: () => void }) 
   const overPicture = useDisplayStore((s) => s.backgroundImage !== 'none')
   const [rows, setRows] = useState<Row[] | null>(null)
   const [opening, setOpening] = useState<string | null>(null)
+  const [query, setQuery] = useState('')
+  const listRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     let current = true
@@ -106,6 +107,9 @@ export function EmptyEditorHome({ onNewBrowser }: { onNewBrowser: () => void }) 
     loadRows(projectRoot, closed).catch(() => []).then((next) => { if (current) setRows(next) })
     return () => { current = false }
   }, [projectRoot, closed])
+
+  useEffect(() => { setQuery('') }, [projectRoot])
+  useEffect(() => { if (listRef.current) listRef.current.scrollTop = 0 }, [query])
 
   // Keeps the ages right while the page just sits there.
   const [, tick] = useState(0)
@@ -126,6 +130,10 @@ export function EmptyEditorHome({ onNewBrowser }: { onNewBrowser: () => void }) 
     setOpening(null)
   }
 
+  const needle = query.trim().toLowerCase()
+  const shown = needle ? rows.filter((row) => `${row.name} ${row.detail}`.toLowerCase().includes(needle)) : rows
+  const searchLabel = projectRoot ? 'Search closed files and pages' : 'Search projects'
+
   const key = (mac: string, other: string) => (isMac ? mac : other)
   return (
     <div className="absolute inset-0 overflow-y-auto flex p-4 [container-type:size]">
@@ -137,17 +145,44 @@ export function EmptyEditorHome({ onNewBrowser }: { onNewBrowser: () => void }) 
           {projectRoot
             ? <HeadingButton label="File" title={`New file (${key('⌘N', 'Ctrl+N')})`} onClick={() => useEditorStore.getState().openScratchTab()} />
             : <HeadingButton label="Open project" title={`Open project (${key('⌘O', 'Ctrl+O')})`} onClick={() => { void useFileStore.getState().openFolder() }} />}
-          <HeadingButton label="Browser" title={`New browser tab (${key('⇧⌘B', 'Ctrl+Shift+B')})`} onClick={onNewBrowser} />
+          <HeadingButton label="Browser" icon={<BrowserIcon />} title={`New browser tab (${key('⇧⌘B', 'Ctrl+Shift+B')})`} onClick={onNewBrowser} />
         </div>
-        {/* Always as tall as a full list, so a new project doesn't get a sliver. */}
-        <div className="flex min-h-[calc(5*var(--row))] flex-col [--row:clamp(2.25rem,3.4cqh,3rem)]">
-          {rows.length === 0 ? (
+        {rows.length > 0 && (
+          <div className="mb-2 flex h-7 @5xl:h-8 items-center gap-2 rounded-sm border border-border bg-bg pl-2 pr-1 text-fg-subtle focus-within:ring-1 focus-within:ring-accent/70">
+            <svg className="size-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" /></svg>
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing) return
+                if (e.key === 'Escape') setQuery('')
+                if (e.key === 'Enter' && needle && shown[0]) void openRow(shown[0])
+              }}
+              placeholder={searchLabel}
+              aria-label={searchLabel}
+              className="min-w-0 flex-1 bg-transparent text-xs @5xl:text-sm text-fg outline-none placeholder:text-fg-subtle"
+            />
+            {query && (
+              <button
+                type="button"
+                aria-label="Clear search"
+                onClick={() => setQuery('')}
+                className="flex size-5 shrink-0 items-center justify-center rounded-sm hover:bg-white/10 hover:text-fg"
+              >
+                ×
+              </button>
+            )}
+          </div>
+        )}
+        {/* Always five rows tall, so a new project doesn't get a sliver; more rows scroll. */}
+        <div ref={listRef} className="flex h-[calc(5*var(--row))] flex-col overflow-y-auto [--row:clamp(2.25rem,3.4cqh,3rem)]">
+          {shown.length === 0 ? (
             <p className="m-auto px-4 text-center text-sm text-fg-subtle @5xl:text-base">
-              {projectRoot ? 'Files and pages you close show up here' : 'Projects you open show up here'}
+              {rows.length > 0 ? 'No matches' : projectRoot ? 'Files and pages you close show up here' : 'Projects you open show up here'}
             </p>
           ) : (
             <ul aria-label={projectRoot ? 'Closed recently' : 'Recent projects'}>
-              {rows.map((row) => (
+              {shown.map((row) => (
                 <li key={row.id}>
                   <button
                     type="button"
@@ -175,7 +210,9 @@ export function EmptyEditorHome({ onNewBrowser }: { onNewBrowser: () => void }) 
   )
 }
 
-function HeadingButton({ label, title, onClick }: { label: string; title: string; onClick: () => void }) {
+const PLUS = <svg viewBox="0 0 12 12" stroke="currentColor" strokeWidth="1.3"><path d="M6 1v10M1 6h10" /></svg>
+
+function HeadingButton({ label, title, icon, onClick }: { label: string; title: string; icon?: ReactNode; onClick: () => void }) {
   return (
     <button
       type="button"
@@ -183,7 +220,7 @@ function HeadingButton({ label, title, onClick }: { label: string; title: string
       onClick={onClick}
       className="flex h-7 shrink-0 items-center gap-1.5 rounded-sm px-2 text-sm @5xl:text-base text-fg-muted outline-none transition-colors hover:bg-white/5 hover:text-fg focus-visible:bg-white/5 focus-visible:text-fg"
     >
-      <svg width="12" height="12" viewBox="0 0 12 12" stroke="currentColor" strokeWidth="1.3" className="text-accent" aria-hidden="true"><path d="M6 1v10M1 6h10" /></svg>
+      <span className={`text-accent ${icon ? '[&>svg]:size-4' : '[&>svg]:size-3'}`} aria-hidden="true">{icon ?? PLUS}</span>
       {label}
     </button>
   )
