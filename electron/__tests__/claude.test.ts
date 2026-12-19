@@ -781,4 +781,19 @@ describe('ClaudeManager codex sessions', () => {
       expect(prompt).not.toContain('DELEGATION')
     }
   })
+
+  it('sends done on a Codex notification, not on other output or from a Claude session', () => {
+    const manager = new ClaudeManager()
+    const win = fakeWin(1)
+    const dones = () => win.webContents.send.mock.calls.filter((c: unknown[]) => c[0] === 'claude:done')
+    for (const kind of ['codex', 'rocky-codex', 'claude']) {
+      let onData: (data: string) => void = () => {}
+      spawnMock.mockReset()
+      spawnMock.mockReturnValue({ ...fakePty(), onData: (cb: typeof onData) => { onData = cb } })
+      manager.spawn(win as any, '/proj', kind, 'new', kind)
+      onData('working\x07')
+      onData('\x1b]9;all done\x07')
+    }
+    expect(dones()).toEqual([['claude:done', 'codex'], ['claude:done', 'rocky-codex']])
+  })
 })

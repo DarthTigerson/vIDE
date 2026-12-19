@@ -69,8 +69,9 @@ tabs are addressed by path-like IDs built via helpers such as
 `buildTerminalPath`/`buildBrowserPath` (`src/components/Settings/paths.ts`),
 allowing multiple concurrent instances per assistant kind
 (`AssistantKind` in `src/types/api.ts`: `'claude' | 'codex' | 'bridge'`). Claude
-and Codex are both PTYs owned by `electron/claude.ts`; hook-driven features
-(done sound, subagent rows) are Claude only.
+and Codex are both PTYs owned by `electron/claude.ts`; subagent rows
+are Claude only. The done sound comes from Claude's hooks, and for Codex from
+the OSC 9 terminal notifications it is launched with.
 
 **Mobile Display**: `electron/mobile.ts` runs a local HTTP server
 (`MobileServer`) that a phone pairs to over the LAN via QR code + PIN; the

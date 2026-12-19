@@ -5,7 +5,7 @@ import { writeFile } from 'fs/promises'
 import { join } from 'path'
 import { getMobileBroadcaster } from './mobile'
 import { ROCKY_CODEX_FLAGS, ROCKY_FLAGS, ROCKY_SETTINGS, rockyCodexSpawnEnv, rockySpawnEnv } from './rocky'
-import { codexSessionFor } from './codexSession'
+import { CODEX_NOTIFY_FLAGS, codexSessionFor, createNotificationScanner } from './codexSession'
 import { SubagentTracker } from './subagents'
 import { isMultiRepoProject, MULTI_REPO_PATHS_PROMPT } from './multiRepoPaths'
 
@@ -20,7 +20,7 @@ const COMMANDS: Record<Exclude<SessionMode, 'attach'>, string> = {
 // Codex by default hands its work to a background server that outlives the
 // terminal: it would keep using memory after vIDE quits, and not have the PATH
 // that keeps links inside vIDE. Versions before that server lack the flag.
-const CODEX_FLAGS = '$(codex --help 2>/dev/null | grep -qe --no-daemon && echo --no-daemon)'
+const CODEX_FLAGS = `$(codex --help 2>/dev/null | grep -qe --no-daemon && echo --no-daemon) ${CODEX_NOTIFY_FLAGS}`
 
 const CODEX_COMMANDS: typeof COMMANDS = {
   new: `codex ${CODEX_FLAGS}`,
@@ -259,7 +259,9 @@ export class ClaudeManager {
       })
       inst.proc = proc
       inst.cwd = cwd
+      const notified = codex ? createNotificationScanner() : undefined
       proc.onData((data) => {
+        if (notified?.(data)) inst.sendDone?.()
         if (!win.isDestroyed()) win.webContents.send('claude:data', instanceId, data)
         getMobileBroadcaster().emit('claude:data', instanceId, data)
 
@@ -337,7 +339,7 @@ export class ClaudeManager {
 
   // Busy is only a guess from output timing (a launch banner or a resize
   // repaint looks the same as a reply), fine for the icon but not for a sound.
-  // The sound needs Claude's own Stop event.
+  // The sound needs Claude's own Stop event (Codex: createNotificationScanner).
   private handleHookEvent(inst: InstanceState, body: string): void {
     inst.subagents?.handleEvent(body)
     let event: { hook_event_name?: string; background_tasks?: { type?: string; status?: string }[] } | null

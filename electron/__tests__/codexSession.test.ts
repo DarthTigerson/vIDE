@@ -9,7 +9,7 @@ vi.mock('child_process', () => ({
 }))
 vi.mock('../processMemory', () => ({ listProcessTree: async () => new Set([10, 11]) }))
 
-import { codexSessionFor, findTranscript } from '../codexSession'
+import { codexSessionFor, createNotificationScanner, findTranscript } from '../codexSession'
 
 // UUIDv7 whose first 48 bits are this moment.
 const STARTED = new Date(2026, 11, 19, 14, 10)
@@ -55,5 +55,23 @@ describe('codexSession', () => {
   it('is null before the first message', async () => {
     locks(idFor('1'))
     expect(await codexSessionFor(10)).toBeNull()
+  })
+})
+
+describe('createNotificationScanner', () => {
+  const NOTE = '\x1b]9;Approval requested: ls\x07'
+
+  it('finds a notification once, wherever the output is cut', () => {
+    for (let cut = 0; cut <= NOTE.length; cut++) {
+      const scan = createNotificationScanner()
+      const hits = [`text${NOTE.slice(0, cut)}`, `${NOTE.slice(cut)}more`, 'after'].filter(scan)
+      expect(hits, `cut at ${cut}`).toHaveLength(1)
+    }
+    expect(createNotificationScanner()('\x1b]9;done\x1b\\')).toBe(true)
+  })
+
+  it('ignores titles, colours and bells', () => {
+    const scan = createNotificationScanner()
+    expect(['\x1b]0;vIDE\x07', '\x1b[32mok\x1b[0m', '\x07', '\x1b]99;x\x07', '\x1b]', '0;t\x07'].some(scan)).toBe(false)
   })
 })

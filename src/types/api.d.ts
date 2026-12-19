@@ -330,6 +330,7 @@ declare global {
       onClaudeSubagents: (cb: (instanceId: string, agents: SubagentInfo[]) => void) => () => void
       onClaudeBusy: (cb: (instanceId: string, busy: boolean) => void) => () => void
       // Claude finished its turn, or is waiting on a permission prompt.
+      // Claude or Codex finished a turn or asks for permission.
       onClaudeDone: (cb: (instanceId: string) => void) => () => void
       onBrowserOpenExternalUrl: (cb: (url: string) => void) => () => void
       onOpenClaudeBrowserTab: (cb: (url: string) => void) => () => void

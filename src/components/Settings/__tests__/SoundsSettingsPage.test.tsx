@@ -18,7 +18,7 @@ afterEach(cleanup)
 
 describe('SoundsSettingsPage', () => {
   it('switches each sound on its own, greying out the one that is off', () => {
-    expect(screen.getByLabelText('Claude finishes: sound')).toBeEnabled()
+    expect(screen.getByLabelText('Agent finishes: sound')).toBeEnabled()
     expect(screen.getByLabelText('Notifications: sound')).toBeDisabled()
     fireEvent.click(screen.getByRole('switch', { name: 'Notifications' }))
     expect(screen.getByLabelText('Notifications: sound')).toBeEnabled()
@@ -26,7 +26,7 @@ describe('SoundsSettingsPage', () => {
   })
 
   it('offers all six sounds, and plays the one picked', () => {
-    fireEvent.click(screen.getByLabelText('Claude finishes: sound'))
+    fireEvent.click(screen.getByLabelText('Agent finishes: sound'))
     expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Wood', 'Glass', 'Felt', 'Hex', 'Drop', 'Eridian'])
     fireEvent.click(screen.getByRole('option', { name: 'Hex' }))
     expect(useSoundSettingsStore.getState().soundId).toEqual({ done: 'hex', notification: 'wood' })

@@ -17,6 +17,33 @@ export interface CodexSessionRecord {
   transcript_path: string
 }
 
+// Has Codex write a terminal notification (OSC 9) when a turn ends or it needs
+// an approval, for the done sound. Its `notify` setting would do for the first
+// but belongs to the user. "always": by default it only does so unfocused.
+export const CODEX_NOTIFY_FLAGS = [
+  `-c 'tui.notifications=["agent-turn-complete","approval-requested"]'`,
+  `-c 'tui.notification_method="osc9"'`,
+  `-c 'tui.notification_condition="always"'`,
+].join(' ')
+
+const NOTIFICATION = /\x1b\]9;[^\x07\x1b]*(?:\x07|\x1b\\)/g
+// A notification cut off by the end of a chunk, down to its first byte.
+const UNFINISHED = /\x1b(?:\](?:9(?:;[^\x07\x1b]*\x1b?)?)?)?$/
+const MAX_UNFINISHED = 4096
+
+// Feed it a session's output chunk by chunk; true when one completes a
+// notification.
+export function createNotificationScanner(): (chunk: string) => boolean {
+  let rest = ''
+  return (chunk) => {
+    const text = rest + chunk
+    const found = text.match(NOTIFICATION) !== null
+    rest = UNFINISHED.exec(text)?.[0] ?? ''
+    if (rest.length > MAX_UNFINISHED) rest = ''
+    return found
+  }
+}
+
 async function openFiles(pids: number[]): Promise<string[]> {
   if (process.platform === 'linux') {
     const perPid = await Promise.all(pids.map(async (pid) => {

@@ -111,7 +111,7 @@ import { useNotesSettingsStore } from './stores/notesSettingsStore'
 import { useLlamaSettingsStore } from './stores/llamaSettingsStore'
 import { useLlamaModelsStore } from './stores/llamaModelsStore'
 import { useLlamaStore } from './stores/llamaStore'
-import { availableAgents, agentLabel, isClaudeLike, isCodexKind, isLlamaKind, isTerminalKind, llamaModelId } from './lib/agentKinds'
+import { availableAgents, agentLabel, isCliKind, isCodexKind, isLlamaKind, isTerminalKind, llamaModelId } from './lib/agentKinds'
 import { useRunningLlamaCount } from './hooks/useRunningLlamaCount'
 import { useLlamaAvailability } from './hooks/useLlamaAvailability'
 import { AutocompleteLifecycle } from './hooks/useAutocompleteLifecycle'
@@ -218,7 +218,7 @@ export default function App() {
   const llamaModels = useLlamaModelsStore((s) => s.models)
   const llamaRuns = useLlamaStore((s) => s.runs)
   const activeSession = useClaudeStore(selectActiveSession)
-  const hasClaudeSession = instances.some((inst) => isClaudeLike(inst.kind))
+  const hasCliSession = instances.some((inst) => isCliKind(inst.kind))
   const [newSessionMenu, setNewSessionMenu] = useState<DOMRect | null>(null)
   // Stable identity: NewSessionMenu's window listeners depend on onClose, so an
   // inline arrow would tear down and re-add them on every App render.
@@ -1437,7 +1437,7 @@ export default function App() {
                 title: soundsMuted ? 'Unmute sounds' : 'Mute sounds',
                 active: false,
                 // Notifications come without a session too.
-                disabled: !soundsEnabled.notification && (!projectRoot || !hasClaudeSession),
+                disabled: !soundsEnabled.notification && (!projectRoot || !hasCliSession),
                 onClick: () => setSoundsMuted(!soundsMuted),
               }] : []),
               {
