@@ -88,6 +88,14 @@ describe('playProjectOpen', () => {
   })
 })
 
+it('unfolds the terminal locked to the bottom with the side panels', async () => {
+  document.querySelector('#center')!.insertAdjacentHTML('beforeend', '<div id="bottom-terminal"><div class="bg-bg"></div></div>')
+  start()
+  useEditorSessionStore.setState({ restoredRoot: ROOT })
+  await vi.advanceTimersByTimeAsync(100)
+  expect(unfolded()).toEqual(['sidebar', 'chat', 'bottom-terminal'])
+})
+
 describe('unfoldFromSplash', () => {
   const from = () => new DOMRect(400, 200, 310, 156)
 

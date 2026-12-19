@@ -246,11 +246,12 @@ export function slideBottomPanel(el: HTMLElement): () => void {
   }
 
   if (canAnimate()) {
-    const sinks = beforeSwitch?.filled
-    beforeSwitch = null
     current?.end('bottom-terminal')
     const m = motion = new Motion('bottom-terminal', true, 0)
     m.runNextFrame(() => {
+      // Not read earlier: StrictMode mounts twice, and only this runs once.
+      const sinks = beforeSwitch?.filled
+      beforeSwitch = null
       const { height } = el.getBoundingClientRect()
       const full = document.getElementById('center')?.getBoundingClientRect()
       if (height < 1 || !full) return

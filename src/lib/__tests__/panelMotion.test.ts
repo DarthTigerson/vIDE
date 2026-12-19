@@ -172,6 +172,8 @@ describe('slideBottomPanel', () => {
     el.getBoundingClientRect = () => ({ ...rect.call(el), height: 200 }) as DOMRect
 
     useBottomTerminalStore.getState().setEnabled(true)
+    slideBottomPanel(el)() // StrictMode's rehearsal
+    await Promise.resolve()
     const cleanup = slideBottomPanel(el)
     vi.advanceTimersByTime(20)
     expect(animated.find((a) => a.el === el)!.frames.map((f) => f.transform)).toEqual(['translateY(0px)', 'translateY(300px)'])

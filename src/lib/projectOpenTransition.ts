@@ -69,6 +69,9 @@ function createLayers() {
 }
 type Layers = ReturnType<typeof createLayers>
 
+// The editor without the terminal locked under it.
+const editorArea = (center: HTMLElement) => document.getElementById('editor') ?? center
+
 // Calls back once the project's tabs are back (or its own empty page is up)
 // and the panels have stopped moving to their sizes. Returns a cancel function.
 function whenLaidOut(root: string, ready: (center: HTMLElement) => void): () => void {
@@ -77,7 +80,7 @@ function whenLaidOut(root: string, ready: (center: HTMLElement) => void): () => 
     const center = document.getElementById('center')
     if (!center || useEditorSessionStore.getState().restoredRoot !== root) return
     if (useEditorStore.getState().tabs.length === 0 && !center.querySelector('[data-editor-home]')) return
-    const rect = center.getBoundingClientRect()
+    const rect = editorArea(center).getBoundingClientRect()
     if (sameBox(last, rect)) {
       clearInterval(timer)
       ready(center)
@@ -91,7 +94,8 @@ type Play = (el: Element, frames: Keyframe[], duration: number, delay?: number, 
 
 // Everything both openings share, from the outline growing on.
 function unfold(center: HTMLElement, outline: HTMLElement, from: DOMRect, layers: Layers, play: Play) {
-  const to = center.getBoundingClientRect()
+  const editor = editorArea(center)
+  const to = editor.getBoundingClientRect()
   play(outline, [box(from), { ...box(to), borderRadius: '0' }], 360, 40, IN_OUT)
   play(outline, [{ opacity: 1 }, { opacity: 0 }], 200, 430)
 
@@ -101,7 +105,7 @@ function unfold(center: HTMLElement, outline: HTMLElement, from: DOMRect, layers
     page.querySelectorAll('li').forEach((row, i) =>
       play(row, [{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], 280, 430 + i * 28))
   } else {
-    play(center, [{ opacity: 0 }, { opacity: 1 }], 200, 380)
+    play(editor, [{ opacity: 0 }, { opacity: 1 }], 200, 380)
     play(layers.backdrop(to), [{ opacity: 1 }, { opacity: 0 }], 200, 380)
   }
 
@@ -120,7 +124,18 @@ function unfold(center: HTMLElement, outline: HTMLElement, from: DOMRect, layers
       play(child, [{ opacity: 0, transform: `translateX(${onLeft ? 16 : -16}px)` }, { opacity: 1, transform: 'none' }], 280, 430)
     }
   }
-  document.querySelectorAll(`#${MAIN_PANEL_GROUP_ID} > [data-separator]`)
+  // The terminal locked to the bottom, downwards in the same way.
+  const bottom = document.querySelector('#bottom-terminal .bg-bg')
+  if (bottom) {
+    const rect = bottom.getBoundingClientRect()
+    play(bottom, [{ clipPath: 'inset(0 0 100% 0)' }, { clipPath: 'inset(0)' }], 300, 390)
+    const stillEmpty = new DOMRect(rect.left, rect.top - 1, rect.width, rect.height + 1)
+    play(layers.backdrop(stillEmpty), [box(stillEmpty), { ...box(stillEmpty), top: `${rect.bottom}px`, height: '0px' }], 300, 390)
+    for (const child of bottom.children) {
+      play(child, [{ opacity: 0, transform: 'translateY(-16px)' }, { opacity: 1, transform: 'none' }], 280, 430)
+    }
+  }
+  document.querySelectorAll(`#${MAIN_PANEL_GROUP_ID} > [data-separator], #center-column > [data-separator]`)
     .forEach((el) => play(el, [{ opacity: 0 }, { opacity: 1 }], 220, 390))
 }
 
