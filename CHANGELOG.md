@@ -1,4 +1,19 @@
 # vIDE
+## v0.4.0 (2026-12-19)
+- **Home page for an empty editor**: with no tab open, the editor now lists the last files and web pages you closed in the project, with buttons for a new file or browser tab. With no project open it lists your recent projects instead, in place of the list in the side panel. Closed items are remembered after a restart
+- **New startup screen**: every launch now opens on the vIDE emblem, with one line saying what is happening, such as settings syncing or a new version being available. vIDE also checks for updates at launch, so a critical update is caught straight away
+- **Motion**: opening a project now unfolds it from the list you picked it from, or from the startup screen, while the icons in the activity bar drop into place. The file tree, agent panel, bottom terminal and agent bar slide open and closed. If your system is set to reduce motion, none of this plays
+- **Sounds**: a new Settings > Sounds page has separate sounds for notifications and for when Claude finishes, each with its own switch, and a volume slider. Pick from six new sounds: Wood, Glass, Felt, Hex, Drop and Eridian. They replace Ding and Beep, and the Done sound setting on the Claude page. The notification sound is on by default. The sound for when Claude finishes stays on or off as you had it, and now plays Wood. The speaker button in the agent bar mutes both
+- **New Window opens empty**: File > New Window (`⌘⇧N`) no longer asks for a folder first. The new window lists your recent projects, or you can use it just for browsing
+- **New Browser Tab shortcut**: `⌘⇧B` opens a browser tab, also from the File menu
+- **Panels remembered per project**: each project now reopens with its side panel and agent panel open or closed, the way you left them
+- **Update page**: updating now shows its three steps, download, approval and install, as a stack of plates, with the real download progress
+- The autocomplete status in the footer is hidden while no project is open
+
+**Bug fixes**
+- Fixed agents opening web pages in a separate browser or window outside vIDE. Pages now open in vIDE's own browser, and commands that would go around it are blocked, with a note telling the agent what to use instead
+
+
 ## v0.3.12 (2026-12-19)
 - **Send screenshot to model**: a new camera button in the browser toolbar puts a picture of the page you're looking at into the active Claude session's prompt, ready for you to add a message and send. If the Claude panel is collapsed it opens on the last session you used. The button's arrow points at the side your Claude panel is on. It is off when there is no page to capture or the active session isn't a Claude one; Bridge and local models can't take images yet
 
