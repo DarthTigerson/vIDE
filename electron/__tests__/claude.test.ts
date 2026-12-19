@@ -46,15 +46,15 @@ function fakeWin(id: number) {
 
 function fakePty() {
   const dataCbs: Array<(d: string) => void> = []
-  const exitCbs: Array<() => void> = []
+  const exitCbs: Array<(e: { exitCode: number }) => void> = []
   return {
     onData: (cb: (d: string) => void) => { dataCbs.push(cb) },
-    onExit: (cb: () => void) => { exitCbs.push(cb) },
+    onExit: (cb: (e: { exitCode: number }) => void) => { exitCbs.push(cb) },
     kill: vi.fn(),
     write: vi.fn(),
     resize: vi.fn(),
     emitData(d: string) { dataCbs.forEach((cb) => cb(d)) },
-    emitExit() { exitCbs.forEach((cb) => cb()) },
+    emitExit(exitCode = 0) { exitCbs.forEach((cb) => cb({ exitCode })) },
   }
 }
 
@@ -825,5 +825,67 @@ describe('ClaudeManager agentParent', () => {
     expect(args[1]).toMatch(/-c "\$VIDE_ROCKY_CODEX_CONFIG" -- "\$VIDE_CODEX_TASK"$/)
     expect(options.env.VIDE_CODEX_TASK).toBe('Draw it')
     expect(options.env.VIDE_SUB_AGENT).toBe('1')
+  })
+})
+
+describe('ClaudeManager opening a conversation that runs in the background', () => {
+  const REFUSAL = 'Your most recent conversation is running in the background (session fa82a462-e83b-4903-af64-fddc41ec42d9). Use `claude agents` to find and attach to it.\r\n'
+
+  beforeEach(() => {
+    spawnMock.mockReset()
+  })
+
+  async function launch(kind = 'claude') {
+    new ClaudeManager().registerHandlers()
+    const win = fakeWin(1)
+    const first = fakePty()
+    const second = fakePty()
+    spawnMock.mockReturnValueOnce(first).mockReturnValueOnce(second)
+    await handlers['claude:spawn']({ sender: win }, '/p', 'inst-1', 'continue', kind)
+    return { win, first, second }
+  }
+
+  it.each(['claude', 'rocky'])('attaches to it when %s refuses to continue', async (kind) => {
+    const { first } = await launch(kind)
+    first.emitData(REFUSAL)
+    first.emitExit(1)
+
+    expect(spawnMock).toHaveBeenCalledTimes(2)
+    expect(spawnMock.mock.calls[1][1][1]).toBe('claude attach fa82a462')
+    expect(spawnMock.mock.calls[1][2]).toMatchObject({ cwd: '/p' })
+  })
+
+  it('does not try again when attaching fails', async () => {
+    const { first, second } = await launch()
+    first.emitData(REFUSAL)
+    first.emitExit(1)
+    second.emitData(REFUSAL)
+    second.emitExit(1)
+
+    expect(spawnMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('ignores the message in a conversation, a normal quit and other errors', async () => {
+    const conversation = await launch()
+    conversation.first.emitData('x'.repeat(9000))
+    conversation.first.emitData(REFUSAL)
+    conversation.first.emitExit(1)
+    const quit = await launch()
+    quit.first.emitData(REFUSAL)
+    quit.first.emitExit(0)
+    const other = await launch()
+    other.first.emitData('No conversation found to continue')
+    other.first.emitExit(1)
+
+    expect(spawnMock).toHaveBeenCalledTimes(3)
+  })
+
+  it('does not reopen a session that was closed', async () => {
+    const { win, first } = await launch()
+    first.emitData(REFUSAL)
+    handlers['claude:kill']({ sender: win }, 'inst-1')
+    first.emitExit(1)
+
+    expect(spawnMock).toHaveBeenCalledTimes(1)
   })
 })
