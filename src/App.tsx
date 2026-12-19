@@ -1210,6 +1210,7 @@ export default function App() {
             onSettings: () => openAppSettings(id),
           })), ...storeDisabledEntries]
           const primaryActivityBar = (
+        <div data-app-bar className="flex shrink-0">
         <ActivityBar
           side={mirrored ? 'right' : 'left'}
           groups={primaryGroups}
@@ -1244,6 +1245,7 @@ export default function App() {
             },
           ]]}
         />
+        </div>
           )
 
           const sidebarPanel = (

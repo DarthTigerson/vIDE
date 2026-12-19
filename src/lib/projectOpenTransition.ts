@@ -6,7 +6,8 @@ import { useNativeViewCoverStore } from './nativeViewCover'
 // Opening a project: an outline grows to the edges of the editor, and the side
 // panels that were open fold out from there. It starts as the "No project open"
 // page's panel (playProjectOpen), or around the splash's emblem when vIDE
-// starts straight into a project (unfoldFromSplash). The real layout is already
+// starts straight into a project (unfoldFromSplash). The icons of the app bar
+// drop onto each other meanwhile (dropIcons). The real layout is already
 // in place at its final size underneath, so nothing (a terminal above all) is
 // resized on the way and everything takes clicks and typing throughout.
 //
@@ -139,6 +140,47 @@ function unfold(center: HTMLElement, outline: HTMLElement, from: DOMRect, layers
     .forEach((el) => play(el, [{ opacity: 0 }, { opacity: 1 }], 220, 390))
 }
 
+const DOWN = 'cubic-bezier(.5,0,.85,.55)'
+const UP = 'cubic-bezier(.2,.6,.4,1)'
+
+const appBar = () => document.querySelector<HTMLElement>('[data-app-bar] .bg-sidebar')
+// The icons at the top of the app bar, and the line between its groups. Not
+// the group at the bottom, which is in an element of its own.
+const barItems = (bar: HTMLElement | null) =>
+  bar ? [...bar.querySelectorAll<HTMLElement>(':scope > button, :scope > .h-px')] : []
+// By label: an icon's element may be a new one once the groups change.
+const itemKey = (el: HTMLElement) => el.getAttribute('aria-label') ?? ''
+const itemPlaces = () => new Map(barItems(appBar()).map((el) => [itemKey(el), el.offsetTop]))
+
+// The icons fall into place, the lowest first and each next one on top of it.
+// Those that were on the bar already (`before`) only go down to make room.
+function dropIcons(before: Map<string, number>, play: Play, delay: number) {
+  const bar = appBar()
+  const items = barItems(bar)
+  if (!bar || items.length === 0) return
+  const icons: HTMLElement[] = items.filter((el) => el.matches('button'))
+  const step = Math.min(50, 300 / icons.length)
+  let end = 0
+  for (const el of items) {
+    const was = before.get(itemKey(el))
+    if (was === el.offsetTop) continue
+    if (was === undefined && !icons.includes(el)) {
+      play(el, [{ opacity: 0 }, { opacity: 1 }], 200, delay + 350)
+      continue
+    }
+    const from = was === undefined ? -(el.offsetTop + el.offsetHeight) : was - el.offsetTop
+    const at = (y: number, easing = 'linear') => ({ transform: `translateY(${y}px)`, easing })
+    const above = items.slice(items.indexOf(el) + 1).filter((other) => icons.includes(other)).length
+    const duration = was === undefined ? 380 : 300
+    const start = delay + above * step
+    play(el, [at(from, DOWN), { ...at(0, UP), offset: 0.62 }, { ...at(-5, DOWN), offset: 0.8 }, at(0)], duration, start, 'linear')
+    end = Math.max(end, start + duration)
+  }
+  // They come from behind the title bar. Cut off at the top only, for tooltips.
+  const clip = { clipPath: 'inset(0 -100vw -100vh -100vw)' }
+  if (end) play(bar, [clip, clip], end)
+}
+
 function createPlayer(lead = 0) {
   const animations: Animation[] = []
   const play: Play = (el, frames, duration, delay = 0, easing = OUT) => {
@@ -147,6 +189,7 @@ function createPlayer(lead = 0) {
   return {
     play,
     finished: () => Promise.allSettled(animations.map((animation) => animation.finished)),
+    pause: () => animations.forEach((animation) => animation.pause()),
     cancel: () => animations.forEach((animation) => animation.cancel()),
   }
 }
@@ -171,6 +214,23 @@ export function playProjectOpen(home: HTMLElement, root: string, onDone: () => v
   copy.querySelector('[data-editor-home]')?.removeAttribute('data-editor-home')
   html.setAttribute(PROJECT_OPENING_ATTR, '')
 
+  // The new icons are on the bar long before the project is laid out: until
+  // then they wait where they drop from.
+  const before = itemPlaces()
+  let waitingIcons = createPlayer()
+  const barWatcher = new MutationObserver(() => {
+    waitingIcons.cancel()
+    waitingIcons = createPlayer()
+    dropIcons(before, waitingIcons.play, 0)
+    waitingIcons.pause()
+  })
+  const bar = appBar()
+  if (bar) barWatcher.observe(bar, { childList: true })
+  const releaseIcons = () => {
+    barWatcher.disconnect()
+    waitingIcons.cancel()
+  }
+
   let ended = false
   const end = () => {
     if (ended) return
@@ -178,6 +238,7 @@ export function playProjectOpen(home: HTMLElement, root: string, onDone: () => v
     stopWaiting()
     clearTimeout(timeout)
     stopWatching()
+    releaseIcons()
     html.removeAttribute(PROJECT_OPENING_ATTR)
     player.cancel()
     layers.remove()
@@ -192,6 +253,8 @@ export function playProjectOpen(home: HTMLElement, root: string, onDone: () => v
     player.play(outline, [{ opacity: 0 }, { opacity: 1 }], 80)
     player.play(outline, [{ backgroundColor: fill }, { backgroundColor: 'transparent' }], 300, 60)
     unfold(center, outline, from, layers, player.play)
+    releaseIcons()
+    dropIcons(before, player.play, 30)
     cover.remove()
     void player.finished().then(end)
   })
@@ -233,6 +296,8 @@ export async function unfoldFromSplash(from: DOMRect): Promise<boolean> {
   const outline = layers.addOnTop('rounded-md border border-border', from)
   player.play(outline, [{ opacity: 0 }, { opacity: 1 }], 140, -SPLASH_LEAD_MS)
   unfold(center, outline, from, layers, player.play)
+  // A little later, or the splash would still hide the first ones.
+  dropIcons(new Map(), player.play, 100)
   void player.finished().then(() => {
     player.cancel()
     layers.remove()

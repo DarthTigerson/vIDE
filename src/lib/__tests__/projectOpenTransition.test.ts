@@ -8,6 +8,7 @@ import { useEditorStore } from '@/stores/editorStore'
 
 const ROOT = '/repo'
 let animated: { el: Element; frames: Keyframe[]; finish: () => void }[]
+let paused: number
 let widths: Record<string, number>
 // jsdom has no DOMRect
 class Rect { constructor(public left: number, public top: number, public width: number, public height: number) {} }
@@ -16,6 +17,7 @@ vi.stubGlobal('DOMRect', Rect)
 beforeEach(() => {
   vi.useFakeTimers()
   animated = []
+  paused = 0
   widths = { sidebar: 200, center: 600, chat: 300 }
   document.body.innerHTML = `
     <div id="before"><div data-editor-home>No project open</div></div>
@@ -28,7 +30,7 @@ beforeEach(() => {
     let finish = () => {}
     const finished = new Promise<void>((resolve) => { finish = resolve })
     animated.push({ el: this, frames, finish })
-    return { finished, cancel: vi.fn() }
+    return { finished, cancel: vi.fn(), pause: () => { paused++ } }
   }) as never
   Element.prototype.getBoundingClientRect = function (this: Element) {
     const left = this.id === 'center' ? widths.sidebar : this.id === 'chat' ? widths.sidebar + widths.center : 0
@@ -85,6 +87,46 @@ describe('playProjectOpen', () => {
     useFileStore.setState({ projectRoot: '/other' })
     expect(replaced).toHaveBeenCalledOnce()
     expect(loading()).toBe(false)
+  })
+})
+
+describe('the app bar icons', () => {
+  const icon = (label: string, top: number) => {
+    const el = document.createElement('button')
+    el.setAttribute('aria-label', label)
+    Object.defineProperties(el, { offsetTop: { value: top, configurable: true }, offsetHeight: { value: 48 } })
+    return el
+  }
+  const bar = () => document.querySelector('[data-app-bar] .bg-sidebar')!
+  const drops = () => animated.filter((a) => a.el.matches('button')).map((a) => [a.el.getAttribute('aria-label'), a.frames[0].transform])
+
+  beforeEach(() => {
+    document.body.insertAdjacentHTML('beforeend', '<div data-app-bar><div class="bg-sidebar"><div><button aria-label="Settings"></button></div></div></div>')
+    bar().prepend(icon('Store', 4))
+  })
+
+  it('wait above the bar until the project is laid out, then drop while the others make room', async () => {
+    start()
+    bar().replaceChildren(icon('Site Tree', 4), icon('Store', 52))
+    await vi.advanceTimersByTimeAsync(50)
+    const expected = [['Site Tree', 'translateY(-52px)'], ['Store', 'translateY(-48px)']]
+    expect(drops()).toEqual(expected)
+    expect(paused).toBe(3) // and the bar's clip
+
+    animated = []
+    useEditorSessionStore.setState({ restoredRoot: ROOT })
+    await vi.advanceTimersByTimeAsync(100)
+    expect(drops()).toEqual(expected)
+    expect(paused).toBe(3)
+  })
+
+  it('all drop when vIDE starts into a project, but not the group at the bottom', async () => {
+    useEditorSessionStore.setState({ restoredRoot: ROOT })
+    void unfoldFromSplash(new DOMRect(400, 200, 310, 156))
+    await vi.advanceTimersByTimeAsync(100)
+    expect(drops()).toEqual([['Store', 'translateY(-52px)']])
+    animated.forEach((a) => a.finish())
+    await vi.advanceTimersByTimeAsync(10)
   })
 })
 
