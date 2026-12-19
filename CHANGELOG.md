@@ -1,4 +1,16 @@
 # vIDE
+## v0.4.1 (2026-12-19)
+- **Codex sessions**: OpenAI's Codex CLI now runs in the agent panel next to Claude, with your last conversation restored after a restart and its own animations while it works. The Rocky tab of the + menu also has Rocky Codex, which is Codex with Rocky's voice. Codex is off by default: turn it on in Settings > Codex. You need the Codex CLI installed and signed in
+- **Claude can use Codex and terminals as sub-agents**: Claude can hand a task to Codex, mainly for visual work or when you ask for it, or run a command in a terminal you can see. Each one gets its own row under the Claude session. Click it to watch or type along. Claude is woken with the result when it is done, and a dot on the row shows when a sub-agent needs your answer. Rocky sessions start Rocky Codex
+- **Claude's own sub-agents in the agent bar**: sub-agents running inside a Claude session now show as small rows under it, with a check mark when they finish
+- **Close Sub-agents**: right-click a Claude session to close all the Codex and terminal sub-agents it started
+- **Approval sound**: there is now a separate sound for when Claude or Codex is waiting for your permission, with its own switch and choice in Settings > Sounds. It starts on or off to match your sound for finished replies, which now also plays for Codex
+- **Eridian is the new default sound**, with a new finished sound and an approval sound based on Rocky's own calls. If you picked another sound, it stays as it was
+
+**Bug fixes**
+- Fixed the sound for when Claude finishes playing while Claude was still working, sometimes several times in one reply
+
+
 ## v0.4.0 (2026-12-19)
 - **Home page for an empty editor**: with no tab open, the editor now lists the last files and web pages you closed in the project, with buttons for a new file or browser tab. With no project open it lists your recent projects instead, in place of the list in the side panel. Closed items are remembered after a restart
 - **New startup screen**: every launch now opens on the vIDE emblem, with one line saying what is happening, such as settings syncing or a new version being available. vIDE also checks for updates at launch, so a critical update is caught straight away
