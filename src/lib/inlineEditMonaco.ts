@@ -380,7 +380,7 @@ export function registerInlineEditCommands(
     if (!active) return
     active = false
     clearReview()
-    editor.updateOptions({ readOnly: false })
+    editor.updateOptions({ readOnly: false, occurrencesHighlight: 'singleFile' })
     onView(null)
     editor.focus()
   }
@@ -390,7 +390,8 @@ export function registerInlineEditCommands(
     if (!isOurs() || !target) return teardown()
     if (status === 'reviewing' && requestId) return showResult()
     active = true
-    editor.updateOptions({ readOnly: status !== 'prompting' })
+    // Matching-word highlights would show up between the red and green lines.
+    editor.updateOptions({ readOnly: status !== 'prompting', occurrencesHighlight: 'off' })
     if (review) drawReview(review)
     else {
       clearReview()
