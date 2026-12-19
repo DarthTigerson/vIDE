@@ -79,7 +79,8 @@ the PATH of the CLIs vIDE spawns; it talks to `BrowserBridge`'s `/vide-agent`
 route. Each is an ordinary session with a `parentId`, nested under its Claude
 row. Claude runs the command in the background and it ends with the agent's
 report, which is what wakes Claude; nothing polls. Codex's report is read from
-its session file (`codexTurns.ts`). `vide-agent` is deliberately not
+its session file (`codexTurns.ts`). A sub-agent's `open` shim refuses web pages
+and has it pass the address to Claude instead. `vide-agent` is deliberately not
 pre-allowed in Claude's permissions: it would let Claude run anything unasked.
 
 **Mobile Display**: `electron/mobile.ts` runs a local HTTP server

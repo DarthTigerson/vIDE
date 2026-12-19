@@ -67,6 +67,7 @@ describe('Codex sub-agents', () => {
     expect(report).toContain('Drew it.')
     expect(report).toContain('/p/logo.svg')
     expect(report).toContain('/img/1.png')
+    expect(report).toContain(`vide-agent close ${id}`)
     expect(agents.isAwaited(id)).toBe(false)
   })
 
@@ -209,6 +210,7 @@ describe('terminal sub-agents', () => {
     const waiting = call(['wait', id])
     print(`2 passed\r\n\x1b]6973;${token(opened[0].command!)};1\x07`)
     expect(await waiting).toMatch(/exit code 1[\s\S]*2 passed/)
+    expect(await waiting).toContain(`vide-agent close ${id}`)
 
     await call(['send', id, 'ls'])
     const again = call(['wait', id])

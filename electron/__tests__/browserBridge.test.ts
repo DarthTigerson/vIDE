@@ -191,6 +191,15 @@ describe('BrowserBridge — open-url shim (VIDE-7)', () => {
       expect(await runOpen(...args)).toEqual({ code: 0, url })
     })
 
+    it('opens nothing for a sub-agent, and tells it to pass the address on', async () => {
+      vi.stubEnv('VIDE_SUB_AGENT', '1')
+      try {
+        expect(await runOpen('http://localhost:8765/')).toEqual({ code: 1, url: undefined })
+      } finally {
+        vi.unstubAllEnvs()
+      }
+    })
+
     it('sends a local .html file as a file address', async () => {
       writeFileSync(join(userDataDir, 'my page.html'), '<p>hi</p>')
       const { url } = await runOpen('my page.html')

@@ -91,12 +91,18 @@ export function videAgentPrompt(codex: boolean): string {
     ] : []),
     '- `vide-agent terminal "<short name>" "<command>"` runs a command in a visible terminal. Use it when the user should see or keep it, like a dev server (`--keep`) or a log; otherwise use your normal shell.',
     '- Always run these with run_in_background: the command ends with the agent\'s report, and that wakes you. Until then do other work or end your turn; never poll or sleep. (`--keep`, `read`, `list` and `close` return at once.)',
-    '- `vide-agent send <id> "<text>"` gives the same agent a follow-up. Leave agents open for the user to look at, unless you need the room.',
+    '- `vide-agent send <id> "<text>"` gives the same agent a follow-up. Once you have checked its work and need nothing more from it, close it with `vide-agent close <id>`: a finished agent still takes up memory. Leave it open only if it failed and the user should look, if the user asks, or for a `--keep` terminal.',
+    '- Sub-agents do not open web pages. If a report names a page the user should see, open it yourself.',
   ].join('\n')
 }
 
 const CODEX_PREAMBLE =
-  'Claude Code started you as a sub-agent inside vIDE. Your final message is sent back to Claude, so finish with what you did and the full paths of the files you made or changed.\n\n'
+  'Claude Code started you as a sub-agent inside vIDE. Your final message is sent back to Claude, so finish with what you did and the full paths of the files you made or changed. ' +
+  'Do not open web pages or browsers: if there is a page to look at, give its address or path in that message and Claude opens it.\n\n'
+
+// Said when it matters: Claude tends to forget it from its system prompt.
+const closeReminder = (id: string): string =>
+  `\n\n[vIDE: it is still open. Send a follow-up with vide-agent send ${id}, or close it once you need nothing more: vide-agent close ${id}]`
 
 type Status = 'starting' | 'working' | 'waiting' | 'idle'
 
@@ -248,7 +254,7 @@ export class VideAgents {
         agent.seen = turns.length
         const images = await imagesSince(session, fresh[0].startedAt)
         agent.status = 'idle'
-        this.deliver(agent, codexReport(agent.name, id, fresh, images))
+        this.deliver(agent, codexReport(agent.name, id, fresh, images) + closeReminder(id))
         return
       }
       // Quiet with the turn still open: a question, or a long command.
@@ -371,7 +377,7 @@ export class VideAgents {
       // 'exited' is handleExit's to report.
       if (r.status !== 'done' || agent.token !== token) return
       agent.status = 'idle'
-      this.deliver(agent, `The command in terminal "${agent.name}" (${agent.id}) ended with exit code ${r.exitCode}.\n\nOutput:\n${r.output || '(none)'}`)
+      this.deliver(agent, `The command in terminal "${agent.name}" (${agent.id}) ended with exit code ${r.exitCode}.\n\nOutput:\n${r.output || '(none)'}${closeReminder(agent.id)}`)
     })
     start(buildMarkedCommand(command, token))
     if (agent.status === 'starting') agent.status = 'working'

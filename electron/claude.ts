@@ -272,7 +272,7 @@ export class ClaudeManager {
           ...(rocky ? rockySpawnEnv(prompts || undefined) : {}),
           ...(rockyCodex ? rockyCodexSpawnEnv(prompts || undefined) : {}),
           ...(!rocky && !codex && prompts ? { VIDE_SYSTEM_PROMPT: prompts } : {}),
-          ...(task ? { VIDE_CODEX_TASK: task } : {}),
+          ...(task ? { VIDE_CODEX_TASK: task, VIDE_SUB_AGENT: '1' } : {}),
         },
       })
       inst.proc = proc

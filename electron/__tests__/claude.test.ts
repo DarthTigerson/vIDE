@@ -824,5 +824,6 @@ describe('ClaudeManager agentParent', () => {
     const [, args, options] = spawnMock.mock.calls[0] as any
     expect(args[1]).toMatch(/-c "\$VIDE_ROCKY_CODEX_CONFIG" -- "\$VIDE_CODEX_TASK"$/)
     expect(options.env.VIDE_CODEX_TASK).toBe('Draw it')
+    expect(options.env.VIDE_SUB_AGENT).toBe('1')
   })
 })

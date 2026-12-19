@@ -53,6 +53,11 @@ if [ -z "$url" ]; then
   echo "$name: not available" >&2
   exit 127
 fi
+# A sub-agent (videAgent.ts) leaves it to the Claude that started it.
+if [ -n "$VIDE_SUB_AGENT" ]; then
+  echo "Not opened: sub-agents do not open web pages. Put this address in your final message and Claude will open it: $url" >&2
+  exit 1
+fi
 curl -s --unix-socket "$VIDE_BROWSER_SHIM_SOCK" -H "X-Vide-Window-Id: $VIDE_WINDOW_ID" --data-urlencode "url=$url" http://vide-browser-shim/open >/dev/null 2>&1
 `
 
