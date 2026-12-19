@@ -2,6 +2,9 @@ import { BROWSER_PAGE_ATTR, useNativeViewCoverStore } from '@/lib/nativeViewCove
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useBrowserStore } from '@/stores/browserStore'
 import { useEditorStore } from '@/stores/editorStore'
+import { selectActiveSession, useClaudeStore } from '@/stores/claudeStore'
+import { useDisplayStore } from '@/stores/displayStore'
+import { isClaudeLike } from '@/lib/agentKinds'
 import { buildBrowserPath } from '@/components/Settings/paths'
 import { normalizeUrlInput } from './urlBar'
 import { zoomLevelToPercent } from './zoomLevel'
@@ -12,6 +15,7 @@ import { useBrowserClosedTabsStore } from '@/stores/browserClosedTabsStore'
 import { useBrowserFavoritesStore } from '@/stores/browserFavoritesStore'
 import { BrowserLandingPage } from './BrowserLandingPage'
 import { StarIcon } from './StarIcon'
+import { SendScreenshotIcon } from './SendScreenshotIcon'
 import { ClearBrowsingDataModal } from './ClearBrowsingDataModal'
 import { useCoverNativeViews } from '@/lib/nativeViewCover'
 import { usePeekEventStore } from '@/stores/peekEventStore'
@@ -483,6 +487,24 @@ export function BrowserTab({ browserId }: Props) {
     window.api.browserViewSetMobileMode(browserId, true, getMobileDevice(deviceId))
   }
 
+  // The active session stays active while the panel is collapsed, and
+  // sendSelection opens the panel, so both cases go to the right place. Only
+  // Claude Code takes images: Bridge chats and plain terminals don't.
+  const canSendScreenshot = useClaudeStore((s) => isClaudeLike(selectActiveSession(s)?.kind)) && pageShown
+  const modelPanelSide = useDisplayStore((s) => (s.navbarPosition === 'right' ? 'left' : 'right'))
+
+  async function sendScreenshot() {
+    const path = await window.api.browserViewSaveScreenshot(browserId).catch(() => null)
+    if (!path) {
+      usePeekEventStore.getState().show("Couldn't capture this page", 'browser')
+      return
+    }
+    // The session may have been closed or switched during the capture.
+    if (!isClaudeLike(selectActiveSession(useClaudeStore.getState())?.kind)) return
+    // Claude Code turns a pasted image path into an attached image.
+    useClaudeStore.getState().sendSelection(path)
+  }
+
   async function clearOne(kind: 'cache' | 'cookies' | 'history') {
     setOpenDropdown(null)
     if (kind === 'cache') await window.api.browserViewClearCache(browserId)
@@ -574,6 +596,16 @@ export function BrowserTab({ browserId }: Props) {
             <StarIcon filled={isFavorite} />
           </button>
         )}
+        <button
+          type="button"
+          aria-label="Send screenshot to model"
+          title="Send screenshot to model"
+          disabled={!canSendScreenshot}
+          onClick={sendScreenshot}
+          className="flex h-6 w-6 items-center justify-center rounded-sm text-fg-muted hover:text-fg hover:bg-white/5 disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-fg-muted"
+        >
+          <SendScreenshotIcon toward={modelPanelSide} />
+        </button>
         <button
           ref={toggleButtonRef}
           type="button"

@@ -4,6 +4,9 @@ import { render, cleanup, fireEvent, act, waitFor } from '@testing-library/react
 import { BrowserTab } from '../BrowserTab'
 import { useBrowserStore } from '@/stores/browserStore'
 import { useEditorStore } from '@/stores/editorStore'
+import { useClaudeStore } from '@/stores/claudeStore'
+import { useDisplayStore } from '@/stores/displayStore'
+import { usePeekEventStore } from '@/stores/peekEventStore'
 import { useBrowserFavoritesStore } from '@/stores/browserFavoritesStore'
 import { useBrowserRecentStore } from '@/stores/browserRecentStore'
 import { useBrowserClosedTabsStore } from '@/stores/browserClosedTabsStore'
@@ -21,6 +24,7 @@ function mockWindowApi() {
     browserViewCreate: vi.fn().mockResolvedValue(101),
     browserViewSetVisible: vi.fn(),
     browserViewCapture: vi.fn().mockResolvedValue('data:image/png;base64,AAA'),
+    browserViewSaveScreenshot: vi.fn().mockResolvedValue('/tmp/shot.png'),
     browserViewSetBounds: vi.fn(),
     browserViewNavigate: vi.fn(),
     browserViewGoBack: vi.fn(),
@@ -312,6 +316,58 @@ describe('BrowserTab — popups over the page', () => {
     act(() => release())
     await act(async () => { resolveCapture('data:image/png;base64,BBB') })
     expect(window.api.browserViewSetVisible).toHaveBeenLastCalledWith('tab-race', true)
+  })
+})
+
+describe('BrowserTab — send screenshot to model', () => {
+  function setup(kind: string | null, { url = 'https://example.com', chatVisible = true } = {}) {
+    useClaudeStore.setState({
+      instances: kind ? [{ id: 's1', kind, hue: '#D97757' } as any] : [],
+      activeInstanceId: kind ? 's1' : '',
+      chatVisible,
+      pendingInjection: null,
+    })
+    if (url) useBrowserStore.getState().ensureTab('tab-shot', url)
+    return render(<BrowserTab browserId="tab-shot" />).getByLabelText('Send screenshot to model') as HTMLButtonElement
+  }
+
+  it.each([['open', true], ['collapsed', false]])('puts the image path in the active session with the panel %s', async (_l, chatVisible) => {
+    const button = setup('claude', { chatVisible })
+    fireEvent.click(button)
+    await waitFor(() => expect(useClaudeStore.getState().pendingInjection).toBe('/tmp/shot.png'))
+    expect(window.api.browserViewSaveScreenshot).toHaveBeenCalledWith('tab-shot')
+    expect(useClaudeStore.getState().chatVisible).toBe(true)
+  })
+
+  it.each([null, 'bridge', 'terminal'])('is disabled when the active session is %s', (kind) => {
+    expect(setup(kind).disabled).toBe(true)
+  })
+
+  it('is disabled on the landing page and on a page that failed to load', () => {
+    expect(setup('claude', { url: '' }).disabled).toBe(true)
+    cleanup()
+    const button = setup('rocky')
+    expect(button.disabled).toBe(false)
+    act(() => lastEventCallback!('tab-shot', { type: 'did-fail-load', errorDescription: 'ERR' }))
+    expect(button.disabled).toBe(true)
+  })
+
+  it('says so when the page cannot be captured, and leaves the panel alone', async () => {
+    ;(window.api.browserViewSaveScreenshot as any).mockRejectedValueOnce(new Error('UnknownVizError'))
+    const show = vi.spyOn(usePeekEventStore.getState(), 'show')
+    fireEvent.click(setup('claude', { chatVisible: false }))
+    await waitFor(() => expect(show).toHaveBeenCalledWith("Couldn't capture this page", 'browser'))
+    expect(useClaudeStore.getState().pendingInjection).toBeNull()
+    expect(useClaudeStore.getState().chatVisible).toBe(false)
+  })
+
+  it('points the arrow at the side the model panel is on', () => {
+    useDisplayStore.setState({ navbarPosition: 'left' })
+    const button = setup('claude')
+    expect(button.querySelector('[data-toward]')).toHaveAttribute('data-toward', 'right')
+    act(() => useDisplayStore.setState({ navbarPosition: 'right' }))
+    expect(button.querySelector('[data-toward]')).toHaveAttribute('data-toward', 'left')
+    act(() => useDisplayStore.setState({ navbarPosition: 'left' }))
   })
 })
 

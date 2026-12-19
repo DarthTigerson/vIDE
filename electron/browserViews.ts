@@ -1,5 +1,6 @@
 import { BrowserWindow, WebContentsView, ipcMain, session } from 'electron'
 import { X509Certificate } from 'crypto'
+import { saveBrowserScreenshot } from './browserScreenshots'
 
 // Guest pages share this dedicated partition with each other (so cookies/logins
 // persist across browser tabs like normal browser tabs would) but NOT with the
@@ -184,6 +185,14 @@ export class BrowserViewManager {
       if (!view) return null
       const image = await view.webContents.capturePage()
       return image.isEmpty() ? null : image.toDataURL()
+    })
+    // The visible part of the page as a png file, for a Claude session's
+    // prompt. null when there's nothing to capture.
+    ipcMain.handle('browserView:saveScreenshot', async (event, id: string) => {
+      const view = this.get(this.winIdOf(event), id)
+      if (!view) return null
+      const image = await view.webContents.capturePage()
+      return image.isEmpty() ? null : saveBrowserScreenshot(image.toPNG())
     })
     ipcMain.handle('browserView:zoomOut', (event, id: string) => {
       const winId = this.winIdOf(event)
