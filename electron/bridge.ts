@@ -7,6 +7,7 @@ import { promisify } from 'util'
 import { join, relative } from 'path'
 import { listAllFiles, searchText, buildTree } from './fsOps'
 import { ALL_VIDE_TOOL_GROUPS, ALWAYS_ON_VIDE_TOOL_GROUPS, buildVideTools, toOpenAiTool, toolResultText, type BridgeAgentKind, type VideToolContext, type VideToolGroup, type VideToolSet } from './bridgeVideTools'
+import { blockedBrowserCommand } from './browserGuard'
 import { decideStopAction } from './mcp/todoEnforcerHook'
 import { trimToolPayloads } from './bridgeTrim'
 import { ThinkTagSplitter } from './bridgeReasoning'
@@ -835,9 +836,16 @@ export class BridgeManager {
           return { result: JSON.stringify(matches), isError: false }
         }
         case 'run_command': {
+          const { shellEnv } = vide
+          const blocked = shellEnv ? blockedBrowserCommand(args.command, cwd) : null
+          if (blocked) return { result: `Not run. ${blocked}`, isError: true }
+          // PATH is set inside the command because a login shell rebuilds it
+          // (see ClaudeManager.spawn).
+          const command = shellEnv ? `export PATH="$VIDE_BROWSER_SHIM_BIN:$PATH"; ${args.command}` : (args.command as string)
           try {
-            const { stdout, stderr } = await execFileAsync('/bin/zsh', ['-lc', args.command as string], {
+            const { stdout, stderr } = await execFileAsync('/bin/zsh', ['-lc', command], {
               cwd,
+              env: { ...process.env, ...shellEnv },
               timeout: 60_000,
               maxBuffer: 10 * 1024 * 1024,
             })

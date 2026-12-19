@@ -5,6 +5,7 @@ import { join } from 'path'
 import { tmpdir } from 'os'
 import type { BrowserViewManager } from './browserViews'
 import { CLAUDE_TAB_ID } from './browserViews'
+import { guardHookResponse } from './browserGuard'
 
 export const BROWSER_OPEN_EXTERNAL_URL_CHANNEL = 'browser:open-external-url'
 
@@ -13,10 +14,45 @@ export const BROWSER_OPEN_EXTERNAL_URL_CHANNEL = 'browser:open-external-url'
 // close-on-EOF flag to get right across platforms (an earlier `nc`-based
 // version hung indefinitely on macOS's builtin nc, which doesn't support the
 // `-N`/`-q` flags other nc builds use to close after stdin EOF).
+//
+// Only web pages go to vIDE: a web address or .html file anywhere in the
+// arguments (so `open -a Safari <url>` too). Folders, other files, other apps
+// and non-web schemes go on to the real command.
 const SHIM_SCRIPT = `#!/bin/sh
 # Routes a CLI's browser-open call back into vIDE (see VIDE-7) instead of
 # launching the OS's real browser.
-curl -s --unix-socket "$VIDE_BROWSER_SHIM_SOCK" -H "X-Vide-Window-Id: $VIDE_WINDOW_ID" --data-urlencode "url=$1" http://vide-browser-shim/open >/dev/null 2>&1
+name=$(basename "$0")
+url=
+app=
+prev=
+for arg in "$@"; do
+  case "$prev" in
+    -a|-b|-na|-nb|-ga|-gb) app=$arg; prev=; continue ;;
+  esac
+  prev=$arg
+  case "$arg" in
+    --args) break ;;
+    -R|-t|-e) url=; break ;;
+    -*) ;;
+    http://*|https://*) url=$arg ;;
+    localhost|localhost:*|localhost/*) url="http://$arg" ;;
+    *.html|*.htm|*.xhtml)
+      if [ -f "$arg" ]; then
+        case "$arg" in /*) file=$arg ;; *) file=$PWD/$arg ;; esac
+        url="file://$(printf '%s' "$file" | sed 's/%/%25/g; s/ /%20/g; s/#/%23/g; s/?/%3F/g')"
+      fi ;;
+  esac
+done
+case "$(printf '%s' "$app" | tr 'A-Z' 'a-z')" in
+  ''|*chrom*|*safari*|*firefox*|*edge*|*brave*|*arc|*arc.app|*opera*|*vivaldi*|*thebrowser*) ;;
+  *) url= ;;
+esac
+if [ -z "$url" ]; then
+  [ -x "/usr/bin/$name" ] && exec "/usr/bin/$name" "$@"
+  echo "$name: not available" >&2
+  exit 127
+fi
+curl -s --unix-socket "$VIDE_BROWSER_SHIM_SOCK" -H "X-Vide-Window-Id: $VIDE_WINDOW_ID" --data-urlencode "url=$url" http://vide-browser-shim/open >/dev/null 2>&1
 `
 
 function readBody(req: IncomingMessage): Promise<string> {
@@ -150,6 +186,14 @@ export class BrowserBridge {
     const windowIdHeader = req.headers['x-vide-window-id']
     const windowId = Number(Array.isArray(windowIdHeader) ? windowIdHeader[0] : windowIdHeader)
     if (!Number.isFinite(windowId)) throw new Error('Missing or invalid X-Vide-Window-Id header')
+
+    // Claude's PreToolUse hook (claude.ts). With no live window (a phone
+    // session) there is no vIDE browser to send the agent to, so allow.
+    if (req.url === '/guard-command') {
+      const win = BrowserWindow.fromId(windowId)
+      this.endJson(res, win && !win.isDestroyed() ? guardHookResponse(body) : {})
+      return
+    }
 
     const extraRoute = req.url ? this.extraRoutes.get(req.url) : undefined
     if (extraRoute) {
