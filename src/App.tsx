@@ -6,6 +6,7 @@ import { SIDEBAR_PANEL, CHAT_PANEL, clampRem, remToPercent, percentToRem, percen
 import { openNewBrowserTab } from '@/lib/openBrowserTab'
 import { startClosedHistory } from '@/stores/closedHistoryStore'
 import { MAIN_PANEL_GROUP_ID } from '@/lib/projectOpenTransition'
+import { moveSidePanel } from '@/lib/panelMotion'
 import { ProjectOpenTransition } from '@/components/Editor/ProjectOpenTransition'
 import { syncOpenTabsFromDisk } from '@/lib/syncOpenTabsFromDisk'
 import { refreshRepoStatuses } from '@/lib/refreshRepoStatuses'
@@ -432,10 +433,12 @@ export default function App() {
   }, [mobileDefaultMode])
 
   useEffect(() => {
-    if (chatVisible) {
-      chatPanelRef.current?.expand()
-      chatPanelRef.current?.resize(pct(chatPercent))
-    } else chatPanelRef.current?.collapse()
+    moveSidePanel('chat', chatVisible, () => {
+      if (chatVisible) {
+        chatPanelRef.current?.expand()
+        chatPanelRef.current?.resize(pct(chatPercent))
+      } else chatPanelRef.current?.collapse()
+    })
   }, [chatVisible])
 
   // No project open means no assistant terminal to show, so the chat panel
@@ -527,10 +530,12 @@ export default function App() {
   // unmounting it here would re-trigger the exact desync this pattern
   // exists to avoid).
   useEffect(() => {
-    if (leftPanel !== null) {
-      sidebarPanelRef.current?.expand()
-      sidebarPanelRef.current?.resize(pct(sidebarPercent))
-    } else sidebarPanelRef.current?.collapse()
+    moveSidePanel('sidebar', leftPanel !== null, () => {
+      if (leftPanel !== null) {
+        sidebarPanelRef.current?.expand()
+        sidebarPanelRef.current?.resize(pct(sidebarPercent))
+      } else sidebarPanelRef.current?.collapse()
+    })
   }, [leftPanel])
 
   useEffect(() => {

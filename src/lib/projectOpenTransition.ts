@@ -16,7 +16,7 @@ import { useNativeViewCoverStore } from './nativeViewCover'
 
 export const MAIN_PANEL_GROUP_ID = 'main-layout'
 // On <html> while the project loads: hides the layout (index.css) until it unfolds.
-const LOADING_ATTR = 'data-project-opening'
+export const PROJECT_OPENING_ATTR = 'data-project-opening'
 // Past this the project is simply shown, wherever it got to.
 const MAX_WAIT_MS = 2500
 // How long the splash's outline is there before it grows.
@@ -154,7 +154,7 @@ export function playProjectOpen(home: HTMLElement, root: string, onDone: () => v
   copy.setAttribute('aria-hidden', 'true')
   copy.append(page.cloneNode(true))
   copy.querySelector('[data-editor-home]')?.removeAttribute('data-editor-home')
-  html.setAttribute(LOADING_ATTR, '')
+  html.setAttribute(PROJECT_OPENING_ATTR, '')
 
   let ended = false
   const end = () => {
@@ -163,7 +163,7 @@ export function playProjectOpen(home: HTMLElement, root: string, onDone: () => v
     stopWaiting()
     clearTimeout(timeout)
     stopWatching()
-    html.removeAttribute(LOADING_ATTR)
+    html.removeAttribute(PROJECT_OPENING_ATTR)
     player.cancel()
     layers.remove()
     onDone()
@@ -172,7 +172,7 @@ export function playProjectOpen(home: HTMLElement, root: string, onDone: () => v
   const stopWatching = useFileStore.subscribe((s) => { if (s.projectRoot !== root) end() })
   const stopWaiting = whenLaidOut(root, (center) => {
     clearTimeout(timeout)
-    html.removeAttribute(LOADING_ATTR)
+    html.removeAttribute(PROJECT_OPENING_ATTR)
     player.play(copy, [{ opacity: 1 }, { opacity: 0 }], 130)
     player.play(outline, [{ opacity: 0 }, { opacity: 1 }], 80)
     player.play(outline, [{ backgroundColor: fill }, { backgroundColor: 'transparent' }], 300, 60)

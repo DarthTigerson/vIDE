@@ -1,9 +1,10 @@
-import { Fragment, useRef, useState } from 'react'
+import { Fragment, useLayoutEffect, useRef, useState } from 'react'
 import { Group, Panel, Separator } from 'react-resizable-panels'
 import { useBottomTerminalStore, MAX_BOTTOM_TERMINAL_SIDES } from '@/stores/bottomTerminalStore'
 import { useScriptsStore } from '@/stores/scriptsStore'
 import { TerminalTab } from './TerminalTab'
 import { BOTTOM_TERMINAL_SIDE_ATTR } from '@/lib/bottomTerminalFocus'
+import { slideBottomPanel } from '@/lib/panelMotion'
 import { BottomTerminalTabMenu } from './BottomTerminalTabMenu'
 
 const DRAG_TYPE = 'application/x-vide-bottom-terminal'
@@ -40,6 +41,8 @@ export function BottomTerminal() {
   const sides = useBottomTerminalStore((s) => s.sides)
   const [dragged, setDragged] = useState<string | null>(null)
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null)
+  const rootRef = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => slideBottomPanel(rootRef.current!), [])
 
   const drag: Drag = {
     dragged,
@@ -71,7 +74,7 @@ export function BottomTerminal() {
   }
 
   return (
-    <div className="h-full w-full bg-bg" data-testid="bottom-terminal">
+    <div ref={rootRef} className="h-full w-full bg-bg" data-testid="bottom-terminal">
       <Group id="bottom-terminal-sides" orientation="horizontal">
         {sides.map((ids, side) => (
           <Fragment key={side}>
