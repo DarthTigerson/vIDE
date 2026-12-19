@@ -7,6 +7,7 @@ import { useCoverNativeViews } from '@/lib/nativeViewCover'
 import { footerPopupShadow } from '@/components/ui/footerPopup'
 import { usePeekEventStore, type PeekEvent, type PeekEventKind } from '@/stores/peekEventStore'
 import type { NotificationItem } from '@/hooks/useNotificationItems'
+import { soundFor } from '@/stores/soundSettingsStore'
 import { NotificationRowActions } from './NotificationRowActions'
 import { BellIcon, BrowserIcon, ClaudeIcon, GitIcon, UpdateAvailableIcon } from '@/components/ActivityBar/ActivityBar'
 
@@ -59,6 +60,8 @@ export function NotificationPeek() {
   useEffect(() => {
     if (!arrival || lastSeq.current === arrival.seq) return
     lastSeq.current = arrival.seq
+    // Not for the one-off events below: those answer something just clicked.
+    if (!useNotificationPanelStore.getState().open) soundFor('notification')
     const deadline = arrival.at + PEEK_MS
     setEntries((prev) => [
       ...prev.filter((e) => !arrival.ids.includes(e.id)),

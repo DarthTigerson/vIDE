@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { useEditorStore } from '@/stores/editorStore'
 import {
-  GENERAL_SETTINGS_TAB_PATH, DISPLAY_TAB_PATH, EDITOR_SETTINGS_TAB_PATH, GIT_SETTINGS_TAB_PATH, FILE_TREE_SETTINGS_TAB_PATH,
+  GENERAL_SETTINGS_TAB_PATH, DISPLAY_TAB_PATH, SOUNDS_SETTINGS_TAB_PATH, EDITOR_SETTINGS_TAB_PATH, GIT_SETTINGS_TAB_PATH, FILE_TREE_SETTINGS_TAB_PATH,
   BROWSER_SETTINGS_TAB_PATH, CLAUDE_SETTINGS_TAB_PATH, BRIDGE_SETTINGS_TAB_PATH, GRAPHIFY_SETTINGS_TAB_PATH,
   MOBILE_SETTINGS_TAB_PATH, NOTES_SETTINGS_TAB_PATH, SCRIPTS_SETTINGS_TAB_PATH,
   TODO_SETTINGS_TAB_PATH, LLAMA_SETTINGS_TAB_PATH, ABOUT_SETTINGS_TAB_PATH, STORE_SETTINGS_TAB_PATH, AGENT_TOOLING_SETTINGS_TAB_PATH, buildAppSettingsPath,
@@ -13,7 +13,7 @@ import { AllAppsContextMenu } from '@/components/AllApps/AllAppsContextMenu'
 import { MoreButton, useRowMenu } from '@/components/ui/RowMenu'
 import {
   SettingsIcon, EditorIcon, DisplaySettingsIcon, FilesIcon, ClaudeIcon, BridgeIcon, GitIcon,
-  BrowserIcon, GraphIcon, PhoneIcon, NotesIcon, ScriptsIcon, TodoIcon, LlamaIcon, McpIcon,
+  BrowserIcon, GraphIcon, PhoneIcon, NotesIcon, ScriptsIcon, TodoIcon, LlamaIcon, McpIcon, SpeakerIcon,
 } from '@/components/ActivityBar/ActivityBar'
 
 interface NavItem {
@@ -36,6 +36,7 @@ const NAV_GROUPS: NavGroup[] = [
       { path: GENERAL_SETTINGS_TAB_PATH, label: 'General', icon: <SettingsIcon /> },
       { path: EDITOR_SETTINGS_TAB_PATH, label: 'Editor', icon: <EditorIcon /> },
       { path: DISPLAY_TAB_PATH, label: 'Display', icon: <DisplaySettingsIcon /> },
+      { path: SOUNDS_SETTINGS_TAB_PATH, label: 'Sounds', icon: <SpeakerIcon /> },
       { path: FILE_TREE_SETTINGS_TAB_PATH, label: 'Site Tree', icon: <FilesIcon /> },
       { path: ABOUT_SETTINGS_TAB_PATH, label: 'About', icon: <AboutIcon /> },
     ],

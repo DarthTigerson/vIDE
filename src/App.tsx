@@ -48,7 +48,7 @@ import {
   AllAppsIcon,
   StoreIcon,
   APP_DRAG_MIME,
-  hasBadge,
+  hasBadge, SpeakerIcon,
 } from './components/ActivityBar/ActivityBar'
 import type { ActivityBarItem } from './components/ActivityBar/ActivityBar'
 import { BatteryPill } from './components/TitleBar/BatteryPill'
@@ -133,7 +133,7 @@ import { useScriptsStore } from './stores/scriptsStore'
 import { useScriptsSettingsStore } from './stores/scriptsSettingsStore'
 import { runScriptInNewTerminal, runScriptInAgentTerminal } from './lib/runScript'
 import { LlamaPanel } from './components/Llama/LlamaPanel'
-import { useNotificationSoundSettingsStore, playNotificationSound } from './stores/notificationSoundSettingsStore'
+import { useSoundSettingsStore, soundFor } from './stores/soundSettingsStore'
 import { useConfigRepoStore } from './stores/configRepoStore'
 import { startThemeShuffle } from './stores/themeShuffleStore'
 import { useStoreStore } from './stores/storeStore'
@@ -288,9 +288,9 @@ export default function App() {
   const font = useDisplayStore((s) => s.font)
   const memoryUsageVisible = useDisplayStore((s) => s.memoryUsageVisible)
   const batteryVisible = useDisplayStore((s) => s.batteryVisible)
-  const notificationSoundEnabled = useNotificationSoundSettingsStore((s) => s.enabled)
-  const notificationSoundMuted = useNotificationSoundSettingsStore((s) => s.muted)
-  const setNotificationSoundMuted = useNotificationSoundSettingsStore((s) => s.setMuted)
+  const soundsEnabled = useSoundSettingsStore((s) => s.enabled)
+  const soundsMuted = useSoundSettingsStore((s) => s.muted)
+  const setSoundsMuted = useSoundSettingsStore((s) => s.setMuted)
   const backgroundImage = useDisplayStore((s) => s.backgroundImage)
   const navbarPosition = useDisplayStore((s) => s.navbarPosition)
   const mirrored = navbarPosition === 'right'
@@ -673,10 +673,7 @@ export default function App() {
       // one-off redraw is ~1 output write, while even a brief streamed
       // reply is several, so requiring more than one reliably separates the
       // two without risking silence on genuinely fast replies.
-      if (wasBusy && !busy && chunkCount > 1) {
-        const { enabled, muted, soundId } = useNotificationSoundSettingsStore.getState()
-        if (enabled && !muted) playNotificationSound(soundId)
-      }
+      if (wasBusy && !busy && chunkCount > 1) soundFor('done')
     })
   }, [])
 
@@ -1420,15 +1417,16 @@ export default function App() {
               },
             ],
             [
-              ...(notificationSoundEnabled ? [{
-                id: 'mute-notification-sound',
-                icon: notificationSoundMuted
+              ...(soundsEnabled.done || soundsEnabled.notification ? [{
+                id: 'mute-sounds',
+                icon: soundsMuted
                   ? <span className="text-accent"><MutedSpeakerIcon /></span>
                   : <SpeakerIcon />,
-                title: notificationSoundMuted ? 'Unmute completion sound' : 'Mute completion sound',
+                title: soundsMuted ? 'Unmute sounds' : 'Mute sounds',
                 active: false,
-                disabled: !projectRoot || !hasClaudeSession,
-                onClick: () => setNotificationSoundMuted(!notificationSoundMuted),
+                // Notifications come without a session too.
+                disabled: !soundsEnabled.notification && (!projectRoot || !hasClaudeSession),
+                onClick: () => setSoundsMuted(!soundsMuted),
               }] : []),
               {
                 id: 'usage',
@@ -1700,23 +1698,6 @@ function RamIcon() {
     >
       <rect x="3" y="7" width="18" height="10" rx="1.5" stroke="currentColor" strokeWidth="1.8" />
       <path d="M7 7V4.5M11 7V4.5M13 7V4.5M17 7V4.5M7 17V19.5M11 17V19.5M13 17V19.5M17 17V19.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-    </svg>
-  )
-}
-
-function SpeakerIcon() {
-  return (
-    <svg
-      className="shrink-0"
-      width="1.25rem"
-      height="1.25rem"
-      viewBox="0 0 24 24"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-    >
-      <path d="M4 9.5V14.5H8L13 18.5V5.5L8 9.5H4Z" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
-      <path d="M16.5 8.5C17.5 9.5 18 10.7 18 12C18 13.3 17.5 14.5 16.5 15.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-      <path d="M19 6C20.7 7.7 21.5 9.8 21.5 12C21.5 14.2 20.7 16.3 19 18" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
     </svg>
   )
 }

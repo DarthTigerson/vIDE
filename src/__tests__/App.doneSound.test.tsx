@@ -1,13 +1,9 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { useClaudeStore } from '@/stores/claudeStore'
-import { useNotificationSoundSettingsStore } from '@/stores/notificationSoundSettingsStore'
+import { useSoundSettingsStore, soundFor } from '@/stores/soundSettingsStore'
 
-const playNotificationSound = vi.fn()
-
-vi.mock('@/stores/notificationSoundSettingsStore', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/stores/notificationSoundSettingsStore')>()
-  return { ...actual, playNotificationSound: (...args: unknown[]) => playNotificationSound(...args) }
-})
+const { playSound } = vi.hoisted(() => ({ playSound: vi.fn() }))
+vi.mock('@/lib/sounds', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/lib/sounds')>()), playSound }))
 
 // Reproduced verbatim from the onClaudeBusy handler in App.tsx — importing
 // App.tsx itself isn't viable here (it pulls in monaco-editor, which breaks
@@ -17,60 +13,60 @@ vi.mock('@/stores/notificationSoundSettingsStore', async (importOriginal) => {
 function handleClaudeBusy(instanceId: string, busy: boolean, chunkCount: number) {
   const wasBusy = useClaudeStore.getState().busyByInstance[instanceId] ?? false
   useClaudeStore.getState().setBusy(instanceId, busy)
-  if (wasBusy && !busy && chunkCount > 1) {
-    const { enabled, muted, soundId } = useNotificationSoundSettingsStore.getState()
-    if (enabled && !muted) playNotificationSound(soundId)
-  }
+  if (wasBusy && !busy && chunkCount > 1) soundFor('done')
 }
 
+// Past the quiet time after the test before.
+let now = 0
 beforeEach(() => {
-  playNotificationSound.mockClear()
+  vi.spyOn(Date, 'now').mockReturnValue((now += 5000))
+  playSound.mockClear()
   useClaudeStore.setState({ busyByInstance: {} })
-  useNotificationSoundSettingsStore.setState({ enabled: true, muted: false, soundId: 'ding' })
+  useSoundSettingsStore.setState({ enabled: { done: true, notification: false }, muted: false, soundId: { done: 'wood', notification: 'wood' }, volume: 60 })
 })
 
-describe('App — Claude-done notification sound wiring', () => {
+describe('App — done sound wiring', () => {
   it('plays the configured sound when a multi-chunk turn (a real reply) finishes while enabled and unmuted', () => {
     handleClaudeBusy('instance-1', true, 1)
     handleClaudeBusy('instance-1', false, 2)
-    expect(playNotificationSound).toHaveBeenCalledWith('ding')
+    expect(playSound).toHaveBeenCalledWith('wood', 'done', 60)
   })
 
   it('plays for even a short reply, as long as it streamed more than one chunk', () => {
     handleClaudeBusy('instance-1', true, 1)
     handleClaudeBusy('instance-1', false, 2)
-    expect(playNotificationSound).toHaveBeenCalledTimes(1)
+    expect(playSound).toHaveBeenCalledTimes(1)
   })
 
   it('does not play for a single-chunk blip (e.g. a resize-triggered redraw)', () => {
     handleClaudeBusy('instance-1', true, 1)
     handleClaudeBusy('instance-1', false, 1)
-    expect(playNotificationSound).not.toHaveBeenCalled()
+    expect(playSound).not.toHaveBeenCalled()
   })
 
   it('does not play when the feature is disabled', () => {
-    useNotificationSoundSettingsStore.setState({ enabled: false })
+    useSoundSettingsStore.setState({ enabled: { done: false, notification: true } })
     handleClaudeBusy('instance-1', true, 1)
     handleClaudeBusy('instance-1', false, 5)
-    expect(playNotificationSound).not.toHaveBeenCalled()
+    expect(playSound).not.toHaveBeenCalled()
   })
 
   it('does not play when muted', () => {
-    useNotificationSoundSettingsStore.setState({ muted: true })
+    useSoundSettingsStore.setState({ muted: true })
     handleClaudeBusy('instance-1', true, 1)
     handleClaudeBusy('instance-1', false, 5)
-    expect(playNotificationSound).not.toHaveBeenCalled()
+    expect(playSound).not.toHaveBeenCalled()
   })
 
   it('does not play on the rising edge (idle to busy)', () => {
     handleClaudeBusy('instance-1', true, 5)
-    expect(playNotificationSound).not.toHaveBeenCalled()
+    expect(playSound).not.toHaveBeenCalled()
   })
 
   it('plays the currently configured sound id', () => {
-    useNotificationSoundSettingsStore.setState({ soundId: 'beep' })
+    useSoundSettingsStore.setState({ soundId: { done: 'felt', notification: 'wood' } })
     handleClaudeBusy('instance-1', true, 1)
     handleClaudeBusy('instance-1', false, 3)
-    expect(playNotificationSound).toHaveBeenCalledWith('beep')
+    expect(playSound).toHaveBeenCalledWith('felt', 'done', 60)
   })
 })
