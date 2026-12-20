@@ -5,6 +5,7 @@ import { useGitReposStore } from './gitReposStore'
 import { useGitStore } from './gitStore'
 import { useGitSettingsStore } from './gitSettingsStore'
 import { findNodeByPath } from '@/components/Sidebar/treeUtils'
+import { EMPTY_SELECTION, type Selection } from '@/lib/multiSelect'
 
 function setNodeChildren(
   nodes: FileNode[],
@@ -32,6 +33,10 @@ interface FileState {
   selectedPath: string | null
   expandedPaths: Set<string>
   revealedPath: string | null
+  // Cmd/Shift-click multi-selection (lib/multiSelect.ts); only acted on and
+  // highlighted with two or more paths.
+  treeSelection: Selection
+  setTreeSelection: (selection: Selection) => void
   setRevealedPath: (path: string) => void
   clearRevealedPath: () => void
   restoreRoot: () => Promise<void>
@@ -55,7 +60,7 @@ export const useFileStore = create<FileState>((set, get) => {
     const tree = await window.api.readDir(root)
     const previousRoot = get().projectRoot
     localStorage.setItem(LAST_ROOT_KEY, root)
-    set({ projectRoot: root, tree, expandedPaths: new Set() })
+    set({ projectRoot: root, tree, expandedPaths: new Set(), treeSelection: EMPTY_SELECTION })
     // Straight after the root changes, before anything awaits: the new
     // project's tabs are restored once its session loads (lib/editorSession.ts),
     // which a later reset would wipe — and resetting while the old root is
@@ -96,13 +101,15 @@ export const useFileStore = create<FileState>((set, get) => {
   selectedPath: null,
   expandedPaths: new Set(),
   revealedPath: null,
+  treeSelection: EMPTY_SELECTION,
+  setTreeSelection: (selection) => set({ treeSelection: selection }),
 
   restoreRoot: async () => {
     const lastRoot = localStorage.getItem(LAST_ROOT_KEY)
     if (!lastRoot) return
     try {
       const tree = await window.api.readDir(lastRoot)
-      set({ projectRoot: lastRoot, tree, expandedPaths: new Set() })
+      set({ projectRoot: lastRoot, tree, expandedPaths: new Set(), treeSelection: EMPTY_SELECTION })
       await discoverAndWatchRepos(lastRoot)
       window.api.fsWatchRoot(lastRoot)
       window.api.setWindowTitle(lastRoot)
@@ -157,7 +164,7 @@ export const useFileStore = create<FileState>((set, get) => {
 
   openProjectAt: async (root: string) => {
     const tree = await window.api.readDir(root)
-    set({ projectRoot: root, tree, expandedPaths: new Set() })
+    set({ projectRoot: root, tree, expandedPaths: new Set(), treeSelection: EMPTY_SELECTION })
     await discoverAndWatchRepos(root)
     window.api.fsWatchRoot(root)
     window.api.setWindowTitle(root)
@@ -236,7 +243,7 @@ export const useFileStore = create<FileState>((set, get) => {
     window.api.gitWatchRoot(null)
     useGitReposStore.getState().setRepos([])
     // Root cleared first so the reset isn't saved as this project's tabs.
-    set({ projectRoot: null, tree: [], selectedPath: null, expandedPaths: new Set(), revealedPath: null })
+    set({ projectRoot: null, tree: [], selectedPath: null, expandedPaths: new Set(), revealedPath: null, treeSelection: EMPTY_SELECTION })
     useEditorStore.getState().resetForNewProject()
   },
   }

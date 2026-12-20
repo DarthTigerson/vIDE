@@ -52,11 +52,11 @@ interface GitStore {
   fetchSilent: (cwd: string) => Promise<void>
   refresh: (cwd: string | null) => Promise<void>
   refreshStatus: (cwd: string | null) => Promise<void>
-  stage: (cwd: string, path: string) => Promise<void>
-  unstage: (cwd: string, path: string) => Promise<void>
+  stage: (cwd: string, path: string | string[]) => Promise<void>
+  unstage: (cwd: string, path: string | string[]) => Promise<void>
   stageAll: (cwd: string) => Promise<void>
   unstageAll: (cwd: string) => Promise<void>
-  discard: (cwd: string, path: string) => Promise<void>
+  discard: (cwd: string, path: string | string[]) => Promise<void>
   discardAll: (cwd: string) => Promise<void>
   setCommitMessage: (cwd: string, message: string) => void
   setCommitMessageError: (cwd: string, error: string | null) => void
@@ -212,7 +212,7 @@ export const useGitStore = create<GitStore>((set, get) => {
 
   stage: async (cwd, path) => {
     try {
-      await window.api.gitStage(cwd, [path])
+      await window.api.gitStage(cwd, Array.isArray(path) ? path : [path])
     } catch (err) {
       console.error('git stage failed', err)
     } finally {
@@ -222,7 +222,7 @@ export const useGitStore = create<GitStore>((set, get) => {
 
   unstage: async (cwd, path) => {
     try {
-      await window.api.gitUnstage(cwd, [path])
+      await window.api.gitUnstage(cwd, Array.isArray(path) ? path : [path])
     } catch (err) {
       console.error('git unstage failed', err)
     } finally {
@@ -252,7 +252,7 @@ export const useGitStore = create<GitStore>((set, get) => {
 
   discard: async (cwd, path) => {
     try {
-      await window.api.gitDiscard(cwd, path)
+      for (const p of Array.isArray(path) ? path : [path]) await window.api.gitDiscard(cwd, p)
     } catch (err) {
       console.error('git discard failed', err)
     } finally {

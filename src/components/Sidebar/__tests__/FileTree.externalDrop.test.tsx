@@ -26,7 +26,7 @@ function renderTree(onDropExternal = vi.fn(), onMoveNode = vi.fn()) {
       cancelPrompt={noop}
       dragOverPath={null}
       setDragOverPath={noop}
-      onMoveNode={onMoveNode}
+      onMoveNodes={onMoveNode}
       onDropExternal={onDropExternal}
     />
   )
@@ -55,7 +55,7 @@ describe('FileTree — external drops', () => {
     const { container, onDropExternal, onMoveNode } = renderTree()
     const dir = container.querySelector('[id="file-tree-node:/proj/src"]') as HTMLElement
     fireEvent.drop(dir, { dataTransfer: { types: ['text/plain'], files: [], getData: () => '/proj/App.tsx' } })
-    expect(onMoveNode).toHaveBeenCalledWith('/proj/App.tsx', '/proj/src')
+    expect(onMoveNode).toHaveBeenCalledWith(['/proj/App.tsx'], '/proj/src')
     expect(onDropExternal).not.toHaveBeenCalled()
   })
 

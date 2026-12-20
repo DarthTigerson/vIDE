@@ -49,7 +49,7 @@ function renderTree(mode: FileTreeGitStatus) {
       cancelPrompt={noop}
       dragOverPath={null}
       setDragOverPath={noop}
-      onMoveNode={noop}
+      onMoveNodes={noop}
       onDropExternal={noop}
     />
   )
@@ -119,7 +119,7 @@ describe('FileTree untracked entries', () => {
         cancelPrompt={noop}
         dragOverPath={null}
         setDragOverPath={noop}
-        onMoveNode={noop}
+        onMoveNodes={noop}
         onDropExternal={noop}
       />
     )
