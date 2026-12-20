@@ -454,7 +454,15 @@ export function Sidebar() {
           </div>
 
           <div
-            className={`flex-1 overflow-y-auto py-1 ${dragOverPath === projectRoot ? panelDropTargetClass : ''}`}
+            className={`flex-1 overflow-y-auto py-1 outline-hidden ${dragOverPath === projectRoot ? panelDropTargetClass : ''}`}
+            // Focusable so a click on empty space still routes Cmd+V here;
+            // with no row selected the paste lands in the project root.
+            tabIndex={-1}
+            onMouseDown={(event) => {
+              if ((event.target as HTMLElement).closest('button, input')) return
+              useFileStore.setState({ selectedPath: null, treeSelection: EMPTY_SELECTION })
+              event.currentTarget.focus()
+            }}
             onKeyDown={handleTreeKeyDown}
             onDragOver={(event) => {
               event.preventDefault()
