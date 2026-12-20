@@ -15,6 +15,9 @@ interface Props {
   onContinuePreviousSession: () => void
   onResumeSession: () => void
   onRestorePrevious: () => void
+  // Claude sessions only: the view it is in now, and how to show the other one.
+  view?: 'chat' | 'terminal'
+  onSwitchView?: () => void
   onCompact: () => void
   onClear: () => void
   onCloseSession: () => void
@@ -30,6 +33,14 @@ interface Props {
   onClose: () => void
 }
 
+function SwitchViewIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4" />
+    </svg>
+  )
+}
+
 export function ClaudeSessionContextMenu({
   x,
   y,
@@ -38,6 +49,8 @@ export function ClaudeSessionContextMenu({
   onContinuePreviousSession,
   onResumeSession,
   onRestorePrevious,
+  view,
+  onSwitchView,
   onCompact,
   onClear,
   onCloseSession,
@@ -89,7 +102,18 @@ export function ClaudeSessionContextMenu({
         Rename…
       </button>
       <div className="my-1 h-px bg-border" /></>}
-      {isCli ? (
+      {onSwitchView && (
+        <button
+          type="button"
+          onClick={() => { onSwitchView(); onClose() }}
+          className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-xs text-fg-muted transition-colors hover:bg-white/5 hover:text-fg"
+        >
+          <SwitchViewIcon />
+          {view === 'chat' ? 'Switch to Terminal' : 'Switch to Chat (Beta)'}
+        </button>
+      )}
+      {/* Both end in the CLI's own screen, which a chat doesn't have. */}
+      {isCli && view === 'chat' ? null : isCli ? (
         <>
           <button
             type="button"

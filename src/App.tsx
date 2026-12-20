@@ -79,6 +79,7 @@ import { SearchPanel } from './components/Search/SearchPanel'
 import { useFileStore } from './stores/fileStore'
 import { useGeneralSettingsStore } from './stores/generalSettingsStore'
 import { useClaudeStore, selectActiveSession } from './stores/claudeStore'
+import { useClaudeChatStore } from './stores/claudeChatStore'
 import { useBridgeStore } from './stores/bridgeStore'
 import { useBridgeSettingsStore } from './stores/bridgeSettingsStore'
 import { useModelSettingsStore } from './stores/modelSettingsStore'
@@ -672,6 +673,10 @@ export default function App() {
 
   useEffect(() => window.api.onClaudeBusy((instanceId, busy) => {
     useClaudeStore.getState().setBusy(instanceId, busy)
+  }), [])
+
+  useEffect(() => window.api.onClaudeChat((instanceId, event) => {
+    useClaudeChatStore.getState().receive(instanceId, event)
   }), [])
 
   // Every session, not just the active one: a background session finishing is
@@ -1579,6 +1584,15 @@ export default function App() {
             setRenamingInstanceId(sessionMenu.instanceId)
           } : undefined}
           kind={sessionMenu.kind}
+          view={instances.find((inst) => inst.id === sessionMenu.instanceId)?.view ?? 'terminal'}
+          onSwitchView={isClaudeLike(sessionMenu.kind) ? () => {
+            if (!projectRoot) return
+            const { setActiveInstance, setChatVisible, setSessionView } = useClaudeStore.getState()
+            const inChat = instances.find((inst) => inst.id === sessionMenu.instanceId)?.view === 'chat'
+            setActiveInstance(sessionMenu.instanceId)
+            setChatVisible(true)
+            setSessionView(projectRoot, sessionMenu.instanceId, inChat ? 'terminal' : 'chat')
+          } : undefined}
           onContinuePreviousSession={() => {
             if (!projectRoot) return
             useClaudeStore.getState().setActiveInstance(sessionMenu.instanceId)

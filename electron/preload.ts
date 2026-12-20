@@ -125,6 +125,19 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.send('claude:write', instanceId, data),
   claudeResize: (instanceId: string, cols: number, rows: number) =>
     ipcRenderer.send('claude:resize', instanceId, cols, rows),
+  claudeChatSpawn: (cwd: string, instanceId: string, kind?: string, codexAgents?: boolean) =>
+    ipcRenderer.invoke('claude:chat-spawn', cwd, instanceId, kind, codexAgents),
+  claudeChatSend: (instanceId: string, text: string, attachments: unknown[]) =>
+    ipcRenderer.send('claude:chat-send', instanceId, text, attachments),
+  claudeChatAnswer: (instanceId: string, askId: string, answer: unknown) =>
+    ipcRenderer.send('claude:chat-answer', instanceId, askId, answer),
+  claudeChatControl: (instanceId: string, control: unknown) =>
+    ipcRenderer.send('claude:chat-control', instanceId, control),
+  onClaudeChat: (cb: (instanceId: string, event: unknown) => void) => {
+    const handler = (_: unknown, instanceId: string, event: unknown) => cb(instanceId, event)
+    ipcRenderer.on('claude:chat', handler)
+    return () => ipcRenderer.removeListener('claude:chat', handler)
+  },
   claudeKill: (instanceId: string) =>
     ipcRenderer.send('claude:kill', instanceId),
   onClaudeData: (cb: (instanceId: string, data: string) => void) => {

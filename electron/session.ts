@@ -27,7 +27,7 @@ export interface SessionData {
   // Mixed agent sessions (Claude / Bridge / llama:<id>) in activity-bar
   // order. claudeInstances is the pre-mixed-sessions field, read only as a
   // fallback when this is absent.
-  agentSessions?: { id: string; kind: string; hue: string; name?: string }[]
+  agentSessions?: { id: string; kind: string; hue: string; name?: string; view?: 'chat' }[]
   // Size/position of the last window this project was open in, so it
   // reopens where it was — at relaunch and from Recent Projects alike.
   windowBounds?: WindowBounds

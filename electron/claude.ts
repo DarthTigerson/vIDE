@@ -10,6 +10,10 @@ import { videAgentPrompt, type VideAgents } from './videAgent'
 import { SubagentTracker } from './subagents'
 import { REFUSAL_MAX_OUTPUT, refusedBackgroundSession } from './backgroundSession'
 import { isMultiRepoProject, MULTI_REPO_PATHS_PROMPT } from './multiRepoPaths'
+import { CHAT_FLAGS, ClaudeChat } from './claudeChat'
+import { ChatImageStore } from './chatImages'
+import { isTrustedFolder } from './claudeTrust'
+import type { ChatAnswer, ChatAttachment, ChatControl, ChatEvent } from './claudeChatTypes'
 
 type SessionMode = 'attach' | 'new' | 'continue' | 'resume'
 
@@ -119,7 +123,9 @@ export const ECHO_WINDOW_MS = 400
 export const IDLE_TIMEOUT_MS = 1500
 
 interface InstanceState {
-  proc?: pty.IPty
+  proc?: Pick<pty.IPty, 'pid' | 'kill' | 'write' | 'resize'>
+  // Set when the session is shown as a chat instead of a terminal; it is `proc` too.
+  chat?: ClaudeChat
   kind?: string
   // Codex is on in Settings, so this Claude session may start it.
   codexAgents?: boolean
@@ -156,11 +162,16 @@ function newInstanceState(): InstanceState {
 export class ClaudeManager {
   private byWindow = new Map<number, WindowState>()
   private agents?: VideAgents
+  private images?: ChatImageStore
 
   // sessionDir enables session restore (see SESSION_HOOK_SETTINGS); without
   // it every spawn behaves exactly as before.
   constructor(private browserBridge?: BrowserBridgeLike, private sessionDir?: string) {
-    if (sessionDir) mkdirSync(sessionDir, { recursive: true })
+    if (sessionDir) {
+      mkdirSync(sessionDir, { recursive: true })
+      this.images = new ChatImageStore(join(sessionDir, 'images'))
+      this.images.prune()
+    }
   }
 
   registerHandlers(): void {
@@ -175,6 +186,26 @@ export class ClaudeManager {
       if (!win) return
       const multiRepo = await isMultiRepoProject(cwd)
       if (!win.isDestroyed()) this.spawn(win, cwd, instanceId, mode, kind, multiRepo, codexAgents)
+    })
+
+    ipcMain.handle('claude:chat-spawn', async (event, cwd: string, instanceId: string, kind?: string, codexAgents = false) => {
+      const win = BrowserWindow.fromWebContents(event.sender)
+      if (win) await this.spawnChat(win, cwd, instanceId, kind, codexAgents)
+    })
+
+    ipcMain.on('claude:chat-send', (event, instanceId: string, text: string, attachments: ChatAttachment[]) => {
+      const win = BrowserWindow.fromWebContents(event.sender)
+      if (win) this.chatOf(win, instanceId)?.send(text, attachments)
+    })
+
+    ipcMain.on('claude:chat-answer', (event, instanceId: string, askId: string, answer: ChatAnswer) => {
+      const win = BrowserWindow.fromWebContents(event.sender)
+      if (win) this.chatOf(win, instanceId)?.answer(askId, answer)
+    })
+
+    ipcMain.on('claude:chat-control', (event, instanceId: string, control: ChatControl) => {
+      const win = BrowserWindow.fromWebContents(event.sender)
+      if (win) this.chatOf(win, instanceId)?.handleControl(control)
     })
 
     ipcMain.on('claude:write', (event, instanceId: string, data: string) => {
@@ -193,6 +224,24 @@ export class ClaudeManager {
     })
   }
 
+  chatOf(win: BrowserWindow, instanceId: string): ClaudeChat | undefined {
+    return this.byWindow.get(win.id)?.instances.get(instanceId)?.chat
+  }
+
+  // The same session shown as a chat (claudeChat.ts). Coming from the terminal
+  // view this stops the terminal's CLI and resumes its conversation, and the
+  // other way round.
+  async spawnChat(win: BrowserWindow, cwd: string, instanceId: string, kind?: string, codexAgents = false): Promise<void> {
+    const [multiRepo, trusted] = await Promise.all([isMultiRepoProject(cwd), isTrustedFolder(cwd)])
+    if (win.isDestroyed()) return
+    if (!trusted) {
+      const message = 'Claude has not been told to trust this folder yet. Switch to the terminal view and answer its question first.'
+      this.send(win, 'claude:chat', instanceId, { type: 'exit', message } satisfies ChatEvent)
+      return
+    }
+    this.spawn(win, cwd, instanceId, 'attach', kind, multiRepo, codexAgents, undefined, true)
+  }
+
   // `kind` is the renderer's AssistantKind; 'rocky' (Rocky Code, VIDE-108)
   // is the same CLI plus ROCKY_FLAGS, on every mode including restore.
   // multiRepo adds MULTI_REPO_PATHS_PROMPT, and Claude gets videAgentPrompt, on
@@ -202,7 +251,7 @@ export class ClaudeManager {
   // 'rocky-codex' adds Rocky's voice to it.
   // backgroundId opens that background session, which keeps the flags it was
   // started with; only the refusal check below passes it.
-  spawn(win: BrowserWindow, cwd: string, instanceId: string, mode: SessionMode = 'attach', kind?: string, multiRepo = false, codexAgents = false, backgroundId?: string): void {
+  spawn(win: BrowserWindow, cwd: string, instanceId: string, mode: SessionMode = 'attach', kind?: string, multiRepo = false, codexAgents = false, backgroundId?: string, chat = false): void {
     const rocky = kind === 'rocky'
     const rockyCodex = kind === 'rocky-codex'
     const codex = kind === 'codex' || rockyCodex
@@ -211,15 +260,19 @@ export class ClaudeManager {
     state.instances.set(instanceId, inst)
     const selectedMode = mode === 'continue' || mode === 'new' || mode === 'resume' ? mode : 'attach'
 
-    const attachingToSameCwd = inst.proc && inst.cwd === cwd
+    const attachingToSameCwd = inst.proc && inst.cwd === cwd && !!inst.chat === chat
     if (selectedMode === 'attach' && attachingToSameCwd) {
+      void inst.chat?.replay()
       // The renderer may have reloaded and lost its copy.
       if (inst.subagents?.list().length) this.send(win, 'claude:subagents', instanceId, inst.subagents.list())
       return
     }
 
+    const chatMode = !chat && inst.cwd === cwd ? inst.chat?.modeFlag ?? '' : ''
     inst.proc?.kill()
     inst.proc = undefined
+    inst.chat = undefined
+    clearTimeout(inst.busyTimer)
     inst.cwd = undefined
     inst.subagents?.clear()
     inst.subagents = new SubagentTracker((agents) => this.send(win, 'claude:subagents', instanceId, agents))
@@ -261,23 +314,29 @@ export class ClaudeManager {
       else if (rockyCodex) baseCommand += ` ${ROCKY_CODEX_FLAGS}`
       else if (prompts && !codex) baseCommand += ' --append-system-prompt "$VIDE_SYSTEM_PROMPT"'
       if (task) baseCommand += ' -- "$VIDE_CODEX_TASK"'
+      baseCommand += chat ? ` ${CHAT_FLAGS}` : chatMode
       if (backgroundId) baseCommand = `claude attach ${backgroundId}`
       const command = shimEnv ? `export PATH="${shimEnv.VIDE_BROWSER_SHIM_BIN}:$PATH"; ${baseCommand}` : baseCommand
+      const env = {
+        ...(process.env as Record<string, string>),
+        ...shimEnv,
+        ...(shimEnv ? { VIDE_INSTANCE_ID: instanceId } : {}),
+        ...(sessionFile ? { VIDE_CLAUDE_SESSION_FILE: sessionFile } : {}),
+        ...(rocky ? rockySpawnEnv(prompts || undefined) : {}),
+        ...(rockyCodex ? rockyCodexSpawnEnv(prompts || undefined) : {}),
+        ...(!rocky && !codex && prompts ? { VIDE_SYSTEM_PROMPT: prompts } : {}),
+        ...(task ? { VIDE_CODEX_TASK: task, VIDE_SUB_AGENT: '1' } : {}),
+      }
+      if (chat) {
+        this.startChat(win, inst, instanceId, { shell, command, cwd, env, sessionFile })
+        return
+      }
       const proc = pty.spawn(shell, ['-lic', command], {
         name: 'xterm-color',
         cols: inst.size?.cols ?? 80,
         rows: inst.size?.rows ?? 24,
         cwd,
-        env: {
-          ...(process.env as Record<string, string>),
-          ...shimEnv,
-          ...(shimEnv ? { VIDE_INSTANCE_ID: instanceId } : {}),
-          ...(sessionFile ? { VIDE_CLAUDE_SESSION_FILE: sessionFile } : {}),
-          ...(rocky ? rockySpawnEnv(prompts || undefined) : {}),
-          ...(rockyCodex ? rockyCodexSpawnEnv(prompts || undefined) : {}),
-          ...(!rocky && !codex && prompts ? { VIDE_SYSTEM_PROMPT: prompts } : {}),
-          ...(task ? { VIDE_CODEX_TASK: task, VIDE_SUB_AGENT: '1' } : {}),
-        },
+        env,
       })
       inst.proc = proc
       inst.cwd = cwd
@@ -339,6 +398,31 @@ export class ClaudeManager {
       if (!win.isDestroyed()) win.webContents.send('claude:data', instanceId, errorMessage)
       getMobileBroadcaster().emit('claude:data', instanceId, errorMessage)
     }
+  }
+
+  private startChat(win: BrowserWindow, inst: InstanceState, instanceId: string, launch: { shell: string; command: string; cwd: string; env: Record<string, string>; sessionFile?: string }): void {
+    if (!this.images) return
+    const current = () => inst.chat === chat
+    this.setBusy(win, inst, instanceId, false)
+    const chat: ClaudeChat = new ClaudeChat({
+      ...launch,
+      images: this.images,
+      emit: (event) => { if (current()) this.send(win, 'claude:chat', instanceId, event) },
+      onBusy: (busy) => { if (current()) this.setBusy(win, inst, instanceId, busy) },
+      onAsk: () => { if (current()) inst.sendApproval?.() },
+      onExit: () => {
+        if (!current()) return
+        inst.proc = undefined
+        inst.chat = undefined
+        inst.cwd = undefined
+        inst.turnEnded = false
+        inst.subagents?.clear()
+        this.agents?.handleExit(instanceId)
+      },
+    })
+    inst.chat = chat
+    inst.proc = chat
+    inst.cwd = launch.cwd
   }
 
   // Codex's counterpart of Claude's SessionStart hook: same file, same shape.
@@ -411,7 +495,7 @@ export class ClaudeManager {
     }
     switch (event?.hook_event_name) {
       case 'Notification': // a permission prompt (see the matcher)
-        inst.sendApproval?.()
+        if (!inst.chat) inst.sendApproval?.() // a chat reports its own
         return
       case 'Stop':
       case 'StopFailure': {

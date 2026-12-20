@@ -1,4 +1,5 @@
 import type { FileNode, GitStatus, GitCommitResult, GitDiffContent, GitAheadBehind, GitCommandAction, GitCommandPayload, GitBranchList, GitCommit, GitBranchDiff, GitFileBlame, SearchMatch } from './index'
+import type { ChatAnswer, ChatAttachment, ChatControl, ChatEvent } from '../../electron/claudeChatTypes'
 import type { BrowserViewEvent } from '../../electron/browserViews'
 import type { InlineEditStartPayload, InlineEditEvent } from '../../electron/inlineEdit'
 import type { LatestUsage, UsageSnapshot } from '../../electron/usagePoller'
@@ -338,6 +339,13 @@ declare global {
       claudeWrite: (instanceId: string, data: string) => void
       claudeResize: (instanceId: string, cols: number, rows: number) => void
       claudeKill: (instanceId: string) => void
+      // The chat view of a Claude session (electron/claudeChat.ts). Spawning it
+      // again on a running chat sends the conversation again.
+      claudeChatSpawn: (cwd: string, instanceId: string, kind?: AssistantKind, codexAgents?: boolean) => Promise<void>
+      claudeChatSend: (instanceId: string, text: string, attachments: ChatAttachment[]) => void
+      claudeChatAnswer: (instanceId: string, askId: string, answer: ChatAnswer) => void
+      claudeChatControl: (instanceId: string, control: ChatControl) => void
+      onClaudeChat: (cb: (instanceId: string, event: ChatEvent) => void) => () => void
       onClaudeData: (cb: (instanceId: string, data: string) => void) => () => void
       onClaudeSubagents: (cb: (instanceId: string, agents: SubagentInfo[]) => void) => () => void
       onClaudeBusy: (cb: (instanceId: string, busy: boolean) => void) => () => void
