@@ -81,7 +81,7 @@ describe('AboutSettingsPage', () => {
   })
 
   it('offers the update when one is found, starting it on the Update page', () => {
-    useUpdateStore.setState({ available: { version: '0.2.21', url: 'u' } })
+    useUpdateStore.setState({ available: { version: '0.2.21', url: 'u', severity: 'normal' } })
     render(<AboutSettingsPage />)
     expect(screen.getByText('vIDE v0.2.21 is available')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Update to v0.2.21' }))
@@ -89,7 +89,7 @@ describe('AboutSettingsPage', () => {
   })
 
   it('while that update runs, the banner reopens the Update page instead', () => {
-    useUpdateStore.setState({ available: { version: '0.2.21', url: 'u' }, status: 'updating' })
+    useUpdateStore.setState({ available: { version: '0.2.21', url: 'u', severity: 'normal' }, status: 'updating' })
     render(<AboutSettingsPage />)
     fireEvent.click(screen.getByRole('button', { name: 'Open Update page' }))
     expect(openUpdatePage).toHaveBeenCalled()

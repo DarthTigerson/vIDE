@@ -20,9 +20,9 @@ const { api, storage } = vi.hoisted(() => {
       categories: {
         general: true, models: true, git: true, docker: true,
         integrations: true, notes: true, todo: true,
-      },
+      } as Record<string, boolean>,
     })),
-    configRepoPull: vi.fn(async () => ({
+    configRepoPull: vi.fn(async (): Promise<Record<string, Record<string, string>>> => ({
       general: { 'vide:theme': 'borahae-dark', 'vide:fontSize': '15' },
       models: { 'vide:bridge:endpoint': 'http://127.0.0.1:8080/v1' },
     })),

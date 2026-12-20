@@ -42,7 +42,7 @@ describe('getMonacoCommands', () => {
     expect(commands[0].id).toBe('monaco:editor.action.insertCursorAbove')
     expect(commands[0].label).toBe('Editor: Add Cursor Above')
 
-    commands[0].action()
+    commands[0].action?.()
     expect(addCursorAbove.run).toHaveBeenCalled()
   })
 

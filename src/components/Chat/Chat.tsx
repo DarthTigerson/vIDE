@@ -116,7 +116,7 @@ export function Chat() {
         const runs = useLlamaStore.getState().runs
         if (!runs[modelId]?.running) {
           useLlamaStore.setState((s) => ({
-            runs: { ...s.runs, [modelId]: { output: '', error: null, exitCode: null, ...s.runs[modelId], running: true } },
+            runs: { ...s.runs, [modelId]: { ...(s.runs[modelId] ?? { output: '', error: null, exitCode: null }), running: true } },
           }))
         }
         return

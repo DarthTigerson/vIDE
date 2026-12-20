@@ -188,7 +188,7 @@ describe('BridgeManager compaction', () => {
 
   it('manual compact returns the summary for the transcript it is given', async () => {
     new BridgeManager().registerHandlers()
-    const fetchMock = vi.fn(async (url: string) => (url.endsWith('/props') ? json({}, 404) : json({ choices: [{ message: { content: 'MANUAL' } }] })))
+    const fetchMock = vi.fn(async (url: string, _init?: any) => (url.endsWith('/props') ? json({}, 404) : json({ choices: [{ message: { content: 'MANUAL' } }] })))
     vi.stubGlobal('fetch', fetchMock)
 
     const result = await handlers['bridge:compact']({}, { messages: [{ role: 'user', content: 'hi' }], settings: SETTINGS, focus: 'the API' })

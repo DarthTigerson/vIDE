@@ -14,7 +14,8 @@ these CLIs as terminal processes — it does not reimplement agent logic.
 
 ```bash
 npm run dev            # electron-vite dev — launches the app with HMR
-npm run build           # electron-vite build (type-checks via tsc, then bundles)
+npm run build           # type-checks (tsc -b), then bundles desktop and mobile
+npm run typecheck        # type-check only
 npm test                 # vitest run — full suite
 npx vitest run <path>     # run a single test file
 npx vitest <path>          # watch mode for a single test file

@@ -33,7 +33,7 @@ describe('handleRunScriptRequest', () => {
     const { base, order } = deps()
     const out = await handleRunScriptRequest(base, 7, new URLSearchParams({ id: script.id }).toString())
     expect(order).toEqual(['watch', 'send'])
-    const req = base.sendRunRequest.mock.calls[0][1]
+    const req = vi.mocked(base.sendRunRequest).mock.calls[0][1]
     expect(req.scriptId).toBe(script.id)
     expect(req.command.startsWith('echo hi\nprintf')).toBe(true)
     expect(out).toEqual({ text: 'Script "Hello" finished with exit code 0 (success).\n\nOutput:\nhi' })

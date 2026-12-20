@@ -1,7 +1,7 @@
 {
   "compilerOptions": {
-    "composite": true,
-    "outDir": "./.tsbuild/node",
+    "noEmit": true,
+    "tsBuildInfoFile": "./.tsbuild/node.tsbuildinfo",
     "target": "ESNext",
     "module": "ESNext",
     "moduleResolution": "bundler",

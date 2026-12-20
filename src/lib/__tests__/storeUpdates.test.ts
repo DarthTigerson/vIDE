@@ -15,7 +15,7 @@ function installed(id: string, version: string, extra: Partial<AppInfo> = {}): A
   return { id, name: id, version, source: 'store', rendererUrl: '', hasMain: false, contributes: {}, status: 'loaded', ...extra }
 }
 function reg(...apps: StoreListing[]): RegistryState {
-  return { status: 'ok', checkedAt: 1, fromCache: false, apps }
+  return { status: 'ok', checkedAt: 1, fromCache: false, apps, languageServers: [] }
 }
 
 describe('pendingUpdates', () => {
