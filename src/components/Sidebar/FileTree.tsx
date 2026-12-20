@@ -24,7 +24,8 @@ import {
 import { isImageFile, isMarkdownFile } from '@/lib/fileKinds'
 import { isIgnoredPath } from '@/lib/gitIgnore'
 import { FileIcon, FolderIcon } from './FileIcon'
-import { isExternalFileDrag } from './treeUtils'
+import { isExternalFileDrag, readDraggedTreePaths, TREE_PATHS_DRAG_TYPE } from './treeUtils'
+import { applySelectionClick, isMultiSelected, selectionModifiers } from '@/lib/multiSelect'
 import { useGitTreeDecorations } from './useGitTreeDecorations'
 import { lookupGitDecoration } from '@/lib/gitTreeStatus'
 import { useGeneralSettingsStore } from '@/stores/generalSettingsStore'
@@ -56,7 +57,7 @@ interface FileTreeProps {
   cancelPrompt: () => void
   dragOverPath: string | null
   setDragOverPath: (path: string | null) => void
-  onMoveNode: (sourcePath: string, targetDir: string) => void
+  onMoveNodes: (sourcePaths: string[], targetDir: string) => void
   onDropExternal: (files: File[], targetDir: string) => void
 }
 
@@ -108,13 +109,14 @@ export function FileTree({
   cancelPrompt,
   dragOverPath,
   setDragOverPath,
-  onMoveNode,
+  onMoveNodes,
   onDropExternal,
 }: FileTreeProps) {
   const { select, expandDir, collapseDir } = useFileStore()
   const expandedPaths = useFileStore((s) => s.expandedPaths)
   const projectRoot = useFileStore((s) => s.projectRoot)
   const revealedPath = useFileStore((s) => s.revealedPath)
+  const treeSelection = useFileStore((s) => s.treeSelection)
   const selectedRepo = useGitReposStore((s) => s.selectedRepo)
   const ignoredPaths = useRepoGitState(selectedRepo).ignoredPaths
   const { files: fileGitDecorations, folders: folderGitAggregates } = useGitTreeDecorations()
@@ -157,8 +159,21 @@ export function FileTree({
     document.getElementById(`file-tree-node:${activeFilePath}`)?.scrollIntoView({ block: 'nearest' })
   }, [activeFilePath, rendersActiveFile])
 
-  async function handleClick(node: FileNode) {
-    useFileStore.getState().clearRevealedPath()
+  async function handleClick(event: MouseEvent, node: FileNode) {
+    const { clearRevealedPath, setTreeSelection } = useFileStore.getState()
+    clearRevealedPath()
+    const modifiers = selectionModifiers(event)
+    if (modifiers.toggle || modifiers.range) {
+      // On-screen order, which already leaves out collapsed and hidden rows.
+      // Scoped to the outermost list: the Notes tree reuses the same row ids.
+      let root: HTMLElement = event.currentTarget as HTMLElement
+      for (let ul = root.closest('ul'); ul; ul = ul.parentElement?.closest('ul') ?? null) root = ul
+      const ordered = Array.from(root.querySelectorAll<HTMLElement>('[id^="file-tree-node:"]'))
+        .map((el) => el.id.slice('file-tree-node:'.length))
+      setTreeSelection(applySelectionClick(useFileStore.getState().treeSelection, node.path, ordered, modifiers))
+      return
+    }
+    setTreeSelection({ paths: [node.path], anchor: node.path })
     if (node.isDirectory) {
       select(node.path)
       if (expandedPaths.has(node.path)) {
@@ -197,6 +212,7 @@ export function FileTree({
         // status's color + letter directly. Both come from the same
         // memoized per-repo lookup — no recompute or tree walk per row.
         const gitDecoration = lookupGitDecoration(node.path, node.isDirectory, fileGitDecorations, folderGitAggregates)
+        const multiSelected = isMultiSelected(treeSelection, node.path)
         return (
           <li key={node.path}>
             {prompt?.kind === 'rename' && prompt.node?.path === node.path ? (
@@ -211,16 +227,25 @@ export function FileTree({
               <button
                 id={`file-tree-node:${node.path}`}
                 draggable
-                className={`flex items-center gap-1 w-full text-left py-0.5 text-sm hover:bg-white/5 rounded-sm truncate ${
-                  activeFilePath === node.path ? 'bg-accent/20 text-fg' : menuPath === node.path ? 'bg-white/5 text-fg' : 'text-fg'
+                // A selected row gets no hover tint: it would replace the selection colour.
+                className={`flex items-center gap-1 w-full text-left py-0.5 text-sm rounded-sm truncate ${
+                  multiSelected ? 'bg-accent/30 text-fg' : `hover:bg-white/5 ${
+                    activeFilePath === node.path ? 'bg-accent/20 text-fg' : menuPath === node.path ? 'bg-white/5 text-fg' : 'text-fg'
+                  }`
                 } ${ignored || ruleHidden ? 'opacity-45' : ''} ${ruleHidden ? 'italic' : ''} ${
                   revealedPath === node.path ? 'ring-1 ring-inset ring-accent/70' : ''
                 } ${dragOverPath === node.path ? treeRowDropTargetClass : ''}`}
                 style={{ paddingLeft: `${8 + depth * 12}px`, paddingRight: '8px' }}
-                onClick={() => handleClick(node)}
+                onClick={(event) => handleClick(event, node)}
                 onContextMenu={(event) => onContextMenu(event, node)}
                 onDragStart={(event) => {
                   event.dataTransfer.effectAllowed = 'move'
+                  // Dragging any selected row drags the whole selection.
+                  if (multiSelected) {
+                    event.dataTransfer.setData(TREE_PATHS_DRAG_TYPE, JSON.stringify(treeSelection.paths))
+                    event.dataTransfer.setData('text/plain', treeSelection.paths.join('\n'))
+                    return
+                  }
                   event.dataTransfer.setData('text/plain', node.path)
                   // Files can also be dropped on an editor pane to open or split.
                   if (!node.isDirectory) {
@@ -248,8 +273,8 @@ export function FileTree({
                     if (files.length > 0) onDropExternal(files, node.path)
                     return
                   }
-                  const sourcePath = event.dataTransfer.getData('text/plain')
-                  if (sourcePath) onMoveNode(sourcePath, node.path)
+                  const sourcePaths = readDraggedTreePaths(event.dataTransfer)
+                  if (sourcePaths.length > 0) onMoveNodes(sourcePaths, node.path)
                 }}
               >
                 <span className="shrink-0 text-xs w-3 text-fg-subtle">
@@ -296,7 +321,7 @@ export function FileTree({
                 cancelPrompt={cancelPrompt}
                 dragOverPath={dragOverPath}
                 setDragOverPath={setDragOverPath}
-                onMoveNode={onMoveNode}
+                onMoveNodes={onMoveNodes}
                 onDropExternal={onDropExternal}
               />
             )}

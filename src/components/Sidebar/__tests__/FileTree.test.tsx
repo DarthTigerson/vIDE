@@ -39,7 +39,7 @@ function renderTree(activeTabPath: string | null) {
       cancelPrompt={noop}
       dragOverPath={null}
       setDragOverPath={noop}
-      onMoveNode={noop}
+      onMoveNodes={noop}
       onDropExternal={noop}
     />
   )

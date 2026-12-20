@@ -12,12 +12,15 @@ const STATUS_COLOR: Record<GitFileEntry['status'], string> = {
 interface FileRowProps {
   file: GitFileEntry
   staged: boolean
+  // Part of a 2+ Cmd/Shift-click multi-selection.
+  selected?: boolean
   onToggle: () => void
-  onOpenDiff: () => void
+  // Gets the click so Cmd/Shift can select instead of opening the diff.
+  onOpenDiff: (event: MouseEvent<HTMLButtonElement>) => void
   onContextMenu: (event: MouseEvent<HTMLDivElement>) => void
 }
 
-export function FileRow({ file, staged, onToggle, onOpenDiff, onContextMenu }: FileRowProps) {
+export function FileRow({ file, staged, selected = false, onToggle, onOpenDiff, onContextMenu }: FileRowProps) {
   // A trailing slash is a folder entry (a nested repo, `?? nested/`): name it
   // by the folder, slash kept, rather than the empty last segment.
   const name = file.path.endsWith('/')
@@ -26,7 +29,7 @@ export function FileRow({ file, staged, onToggle, onOpenDiff, onContextMenu }: F
 
   return (
     <div
-      className="group flex items-center gap-1.5 px-3 py-0.5 rounded-sm hover:bg-white/5"
+      className={`group flex items-center gap-1.5 px-3 py-0.5 rounded-sm ${selected ? 'bg-accent/30' : 'hover:bg-white/5'}`}
       onContextMenu={onContextMenu}
     >
       <button

@@ -16,7 +16,8 @@ import { buildTerminalPath } from '@/components/Settings/paths'
 import { pendingTerminalCommands } from '@/lib/pendingTerminalCommands'
 import { UndoToast } from '@/components/ui/UndoToast'
 import { copyToClipboard, pasteInto, dropExternalFiles } from '@/lib/fileClipboardActions'
-import { findNodeByPath, isExternalFileDrag } from './treeUtils'
+import { findNodeByPath, isExternalFileDrag, readDraggedTreePaths } from './treeUtils'
+import { EMPTY_SELECTION, isMultiSelected, pruneNested } from '@/lib/multiSelect'
 import { useCoverNativeViews } from '@/lib/nativeViewCover'
 import { panelDropTargetClass } from '@/components/ui/panelDrop'
 import { HideSubmenu } from './HideSubmenu'
@@ -31,6 +32,9 @@ interface ContextMenuState {
   x: number
   y: number
   node: FileNode | null
+  // Set when the right-clicked row is part of a 2+ multi-selection: the menu
+  // then acts on all of these paths.
+  paths?: string[]
 }
 
 function dirname(path: string): string {
@@ -84,6 +88,8 @@ function copyText(text: string): void {
 
 export function Sidebar() {
   const { projectRoot, tree, refreshTree, expandDir, collapseAll, selectedPath } = useFileStore()
+  const treeSelection = useFileStore((s) => s.treeSelection)
+  const setTreeSelection = useFileStore((s) => s.setTreeSelection)
   const { openTab, activeTabPath } = useEditorStore()
   const [menu, setMenu] = useState<ContextMenuState | null>(null)
   useCoverNativeViews(!!menu)
@@ -91,6 +97,7 @@ export function Sidebar() {
   const menuRef = useRef<HTMLDivElement>(null)
   const [prompt, setPrompt] = useState<TreePromptState | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<FileNode | null>(null)
+  const [multiDeletePaths, setMultiDeletePaths] = useState<string[] | null>(null)
   const [dragOverPath, setDragOverPath] = useState<string | null>(null)
   const [undoMove, setUndoMove] = useState<{ from: string; to: string } | null>(null)
   const hideRules = useTreeHidingStore((s) => selectRules(s.byRepo, projectRoot))
@@ -210,7 +217,9 @@ export function Sidebar() {
   function openContextMenu(event: MouseEvent, node: FileNode | null) {
     event.preventDefault()
     event.stopPropagation()
-    setMenu({ x: event.clientX, y: event.clientY, node })
+    const multi = !!node && isMultiSelected(treeSelection, node.path)
+    if (!multi) setTreeSelection(EMPTY_SELECTION)
+    setMenu({ x: event.clientX, y: event.clientY, node, paths: multi ? treeSelection.paths : undefined })
     setCanPaste(false)
     window.api.readClipboardFiles().then((clip) => setCanPaste(!!clip && clip.paths.length > 0))
   }
@@ -303,21 +312,42 @@ export function Sidebar() {
     setDeleteTarget(null)
   }
 
-  async function moveNode(sourcePath: string, targetDir: string) {
-    if (!projectRoot) return
-    if (sourcePath === targetDir || targetDir.startsWith(sourcePath + '/')) return
-    if (dirname(sourcePath) === targetDir) return
-    const destPath = joinPath(targetDir, sourcePath.split('/').pop()!)
-    if (await window.api.pathExists(destPath)) return
-    await window.api.renamePath(sourcePath, destPath)
+  async function trashPaths(paths: string[]) {
+    setMultiDeletePaths(null)
+    for (const path of pruneNested(paths)) {
+      try {
+        await window.api.trashPath(path)
+        useEditorStore.getState().markTabsMissingForDeletedPath(path)
+      } catch (error) {
+        console.error('Move to Trash failed', path, error)
+      }
+    }
+    setTreeSelection(EMPTY_SELECTION)
     await refreshTree()
-    armUndo(sourcePath, destPath)
   }
 
-  async function copyNode(node: FileNode, mode: 'copy' | 'cut') {
+  async function moveNodes(sourcePaths: string[], targetDir: string) {
+    if (!projectRoot) return
+    const moved: { from: string; to: string }[] = []
+    for (const sourcePath of pruneNested(sourcePaths)) {
+      if (sourcePath === targetDir || targetDir.startsWith(sourcePath + '/')) continue
+      if (dirname(sourcePath) === targetDir) continue
+      const destPath = joinPath(targetDir, sourcePath.split('/').pop()!)
+      if (await window.api.pathExists(destPath)) continue
+      await window.api.renamePath(sourcePath, destPath)
+      moved.push({ from: sourcePath, to: destPath })
+    }
+    if (moved.length === 0) return
+    if (sourcePaths.length > 1) setTreeSelection(EMPTY_SELECTION)
+    await refreshTree()
+    // The undo toast only knows how to reverse a single move.
+    if (moved.length === 1) armUndo(moved[0].from, moved[0].to)
+  }
+
+  async function copyNode(node: FileNode | string[], mode: 'copy' | 'cut') {
     setMenu(null)
     try {
-      await copyToClipboard(node.path, mode)
+      await copyToClipboard(Array.isArray(node) ? node : node.path, mode)
     } catch (error) {
       console.error('Copy to clipboard failed', error)
     }
@@ -352,13 +382,18 @@ export function Sidebar() {
   }
 
   function handleTreeKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
-    if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return
     if (event.target instanceof HTMLInputElement) return
+    if (event.key === 'Escape' && treeSelection.paths.length > 1) {
+      setTreeSelection(EMPTY_SELECTION)
+      return
+    }
+    if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return
     const selected = selectedPath ? findNodeByPath(tree, selectedPath) : null
+    const multi = treeSelection.paths.length > 1 ? treeSelection.paths : null
     const key = event.key.toLowerCase()
-    if ((key === 'c' || key === 'x') && selected) {
+    if ((key === 'c' || key === 'x') && (multi || selected)) {
       event.preventDefault()
-      void copyNode(selected, key === 'c' ? 'copy' : 'cut')
+      void copyNode(multi ?? selected!, key === 'c' ? 'copy' : 'cut')
     } else if (key === 'v') {
       event.preventDefault()
       void pasteNode(selected)
@@ -419,7 +454,15 @@ export function Sidebar() {
           </div>
 
           <div
-            className={`flex-1 overflow-y-auto py-1 ${dragOverPath === projectRoot ? panelDropTargetClass : ''}`}
+            className={`flex-1 overflow-y-auto py-1 outline-hidden ${dragOverPath === projectRoot ? panelDropTargetClass : ''}`}
+            // Focusable so a click on empty space still routes Cmd+V here;
+            // with no row selected the paste lands in the project root.
+            tabIndex={-1}
+            onMouseDown={(event) => {
+              if ((event.target as HTMLElement).closest('button, input')) return
+              useFileStore.setState({ selectedPath: null, treeSelection: EMPTY_SELECTION })
+              event.currentTarget.focus()
+            }}
             onKeyDown={handleTreeKeyDown}
             onDragOver={(event) => {
               event.preventDefault()
@@ -434,8 +477,8 @@ export function Sidebar() {
                 if (files.length > 0) void dropExternal(files, projectRoot)
                 return
               }
-              const sourcePath = event.dataTransfer.getData('text/plain')
-              if (sourcePath) moveNode(sourcePath, projectRoot)
+              const sourcePaths = readDraggedTreePaths(event.dataTransfer)
+              if (sourcePaths.length > 0) void moveNodes(sourcePaths, projectRoot)
             }}
           >
             <FileTree
@@ -449,7 +492,7 @@ export function Sidebar() {
               cancelPrompt={cancelPrompt}
               dragOverPath={dragOverPath}
               setDragOverPath={setDragOverPath}
-              onMoveNode={moveNode}
+              onMoveNodes={moveNodes}
               onDropExternal={dropExternal}
             />
           </div>
@@ -461,83 +504,109 @@ export function Sidebar() {
               style={{ left: menu.x, top: menu.y }}
               onClick={(event) => event.stopPropagation()}
             >
-              {menu.node && !menu.node.isDirectory && isImageFile(menu.node.name) && (
-                <ContextMenuButton onClick={() => void openFromMenu(menu.node!, false)}>
-                  {isSvgFile(menu.node.name) ? 'View in SVG Viewer' : 'View in Image Viewer'}
-                </ContextMenuButton>
-              )}
-              {menu.node && !menu.node.isDirectory && (
-                <ContextMenuButton onClick={() => void openFromMenu(menu.node!, true)}>
-                  Open / Edit
-                </ContextMenuButton>
-              )}
-              {menu.node && !menu.node.isDirectory && isMarkdownFile(menu.node.name) && (
-                <ContextMenuButton onClick={() => openMarkdownPreview(menu.node!)}>
-                  View in Markdown Viewer
-                </ContextMenuButton>
-              )}
-              {menu.node && !menu.node.isDirectory && menu.node.name.endsWith('.sh') && (
-                <ContextMenuButton onClick={() => runScript(menu.node!)}>
-                  Run
-                </ContextMenuButton>
-              )}
-              <ContextMenuButton onClick={() => startCreate('file', menu.node)}>
-                Create File
-              </ContextMenuButton>
-              <ContextMenuButton onClick={() => startCreate('directory', menu.node)}>
-                Create Directory
-              </ContextMenuButton>
-              <ContextMenuDivider />
-              {menu.node && (
+              {menu.paths ? (
                 <>
-                  <ContextMenuButton onClick={() => copyNode(menu.node!, 'cut')}>
+                  <ContextMenuButton onClick={() => copyNode(menu.paths!, 'cut')}>
                     Cut
                   </ContextMenuButton>
-                  <ContextMenuButton onClick={() => copyNode(menu.node!, 'copy')}>
+                  <ContextMenuButton onClick={() => copyNode(menu.paths!, 'copy')}>
                     Copy
                   </ContextMenuButton>
-                </>
-              )}
-              <ContextMenuButton disabled={!canPaste} onClick={() => pasteNode(menu.node)}>
-                Paste
-              </ContextMenuButton>
-              <ContextMenuDivider />
-              <ContextMenuButton onClick={() => {
-                collapseAll()
-                setMenu(null)
-              }}>
-                Collapse All
-              </ContextMenuButton>
-              {!menu.node && (
-                <>
-                  <ContextMenuDivider />
-                  <HideSubmenu root={projectRoot} node={null} onDone={() => setMenu(null)} />
-                </>
-              )}
-              {menu.node && (
-                <>
-                  <ContextMenuDivider />
-                  <ContextMenuButton onClick={() => startRename(menu.node!)}>
-                    Rename
-                  </ContextMenuButton>
                   <ContextMenuButton onClick={() => {
-                    copyText(menu.node!.path)
+                    copyText(menu.paths!.join('\n'))
                     setMenu(null)
                   }}>
-                    Copy Path
+                    Copy Paths
                   </ContextMenuButton>
-                  <ContextMenuButton onClick={() => {
-                    window.api.revealInFinder(menu.node!.path)
+                  <ContextMenuDivider />
+                  <ContextMenuButton danger onClick={() => {
+                    setMultiDeletePaths(menu.paths!)
                     setMenu(null)
                   }}>
-                    Reveal in Finder
+                    Move {menu.paths.length} Items to Trash
+                  </ContextMenuButton>
+                </>
+              ) : (
+                <>
+                  {menu.node && !menu.node.isDirectory && isImageFile(menu.node.name) && (
+                    <ContextMenuButton onClick={() => void openFromMenu(menu.node!, false)}>
+                      {isSvgFile(menu.node.name) ? 'View in SVG Viewer' : 'View in Image Viewer'}
+                    </ContextMenuButton>
+                  )}
+                  {menu.node && !menu.node.isDirectory && (
+                    <ContextMenuButton onClick={() => void openFromMenu(menu.node!, true)}>
+                      Open / Edit
+                    </ContextMenuButton>
+                  )}
+                  {menu.node && !menu.node.isDirectory && isMarkdownFile(menu.node.name) && (
+                    <ContextMenuButton onClick={() => openMarkdownPreview(menu.node!)}>
+                      View in Markdown Viewer
+                    </ContextMenuButton>
+                  )}
+                  {menu.node && !menu.node.isDirectory && menu.node.name.endsWith('.sh') && (
+                    <ContextMenuButton onClick={() => runScript(menu.node!)}>
+                      Run
+                    </ContextMenuButton>
+                  )}
+                  <ContextMenuButton onClick={() => startCreate('file', menu.node)}>
+                    Create File
+                  </ContextMenuButton>
+                  <ContextMenuButton onClick={() => startCreate('directory', menu.node)}>
+                    Create Directory
                   </ContextMenuButton>
                   <ContextMenuDivider />
-                  <HideSubmenu root={projectRoot} node={menu.node} onDone={() => setMenu(null)} />
-                  <ContextMenuDivider />
-                  <ContextMenuButton danger onClick={() => requestTrashNode(menu.node!)}>
-                    Move to Trash
+                  {menu.node && (
+                    <>
+                      <ContextMenuButton onClick={() => copyNode(menu.node!, 'cut')}>
+                        Cut
+                      </ContextMenuButton>
+                      <ContextMenuButton onClick={() => copyNode(menu.node!, 'copy')}>
+                        Copy
+                      </ContextMenuButton>
+                    </>
+                  )}
+                  <ContextMenuButton disabled={!canPaste} onClick={() => pasteNode(menu.node)}>
+                    Paste
                   </ContextMenuButton>
+                  <ContextMenuDivider />
+                  <ContextMenuButton onClick={() => {
+                    collapseAll()
+                    setMenu(null)
+                  }}>
+                    Collapse All
+                  </ContextMenuButton>
+                  {!menu.node && (
+                    <>
+                      <ContextMenuDivider />
+                      <HideSubmenu root={projectRoot} node={null} onDone={() => setMenu(null)} />
+                    </>
+                  )}
+                  {menu.node && (
+                    <>
+                      <ContextMenuDivider />
+                      <ContextMenuButton onClick={() => startRename(menu.node!)}>
+                        Rename
+                      </ContextMenuButton>
+                      <ContextMenuButton onClick={() => {
+                        copyText(menu.node!.path)
+                        setMenu(null)
+                      }}>
+                        Copy Path
+                      </ContextMenuButton>
+                      <ContextMenuButton onClick={() => {
+                        window.api.revealInFinder(menu.node!.path)
+                        setMenu(null)
+                      }}>
+                        Reveal in Finder
+                      </ContextMenuButton>
+                      <ContextMenuDivider />
+                      <HideSubmenu root={projectRoot} node={menu.node} onDone={() => setMenu(null)} />
+                      <ContextMenuDivider />
+                      <ContextMenuButton danger onClick={() => requestTrashNode(menu.node!)}>
+                        Move to Trash
+                      </ContextMenuButton>
+                    </>
+                  )}
                 </>
               )}
             </div>,
@@ -549,6 +618,14 @@ export function Sidebar() {
               name={deleteTarget.name}
               onCancel={() => setDeleteTarget(null)}
               onConfirm={() => trashNode(deleteTarget)}
+            />
+          )}
+
+          {multiDeletePaths && (
+            <ConfirmTrashModal
+              name={`${multiDeletePaths.length} items`}
+              onCancel={() => setMultiDeletePaths(null)}
+              onConfirm={() => void trashPaths(multiDeletePaths)}
             />
           )}
         </>

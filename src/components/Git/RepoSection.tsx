@@ -28,6 +28,7 @@ import { useGitOpenReposStore } from '@/stores/gitOpenReposStore'
 import { useSidebarUiStore } from '@/stores/sidebarUiStore'
 import { accentSolidColor, pillButtonClass } from '@/components/ui/pillButton'
 import { useCoverNativeViews } from '@/lib/nativeViewCover'
+import { applySelectionClick, EMPTY_SELECTION, isMultiSelected, selectionModifiers, type Selection } from '@/lib/multiSelect'
 
 // Unpushed commits turn the Push pill amber instead of the shared accent
 // fill — amber-400/500 is already this codebase's "needs your attention"
@@ -41,6 +42,9 @@ interface ContextMenuState {
   y: number
   file: GitFileEntry
   staged: boolean
+  // Set when the right-clicked row is part of a 2+ multi-selection: the menu
+  // then acts on all of these files.
+  files?: GitFileEntry[]
 }
 
 interface HeaderMenuState {
@@ -252,6 +256,9 @@ export function RepoSection({ repo, showHeader }: { repo: string; showHeader: bo
   const [discardTarget, setDiscardTarget] = useState<GitFileEntry | null>(null)
   const [trashTarget, setTrashTarget] = useState<GitFileEntry | null>(null)
   const [discardAllConfirmOpen, setDiscardAllConfirmOpen] = useState(false)
+  const [multiDiscardTarget, setMultiDiscardTarget] = useState<GitFileEntry[] | null>(null)
+  // Cmd/Shift-click selection, confined to one list (Staged or Changes).
+  const [rawSelection, setSelection] = useState<Selection & { staged: boolean }>({ ...EMPTY_SELECTION, staged: false })
   const [commitOptionsOpen, setCommitOptionsOpen] = useState(false)
   const [pullOptionsOpen, setPullOptionsOpen] = useState(false)
   const [pushOptionsOpen, setPushOptionsOpen] = useState(false)
@@ -319,10 +326,46 @@ export function RepoSection({ repo, showHeader }: { repo: string; showHeader: bo
     setHeaderMenu({ x: event.clientX, y: event.clientY })
   }
 
+  function listFor(staged: boolean): GitFileEntry[] {
+    return staged ? status.staged : status.unstaged
+  }
+
+  function handleRowClick(event: MouseEvent, file: GitFileEntry, staged: boolean) {
+    const modifiers = selectionModifiers(event)
+    if (modifiers.toggle || modifiers.range) {
+      // Selecting in the other list starts over there.
+      const base = rawSelection.staged === staged ? selection : EMPTY_SELECTION
+      const ordered = listFor(staged).map((f) => f.path)
+      setSelection({ ...applySelectionClick(base, file.path, ordered, modifiers), staged })
+      return
+    }
+    setSelection({ paths: [file.path], anchor: file.path, staged })
+    openDiff(file.path, staged)
+  }
+
   function openContextMenu(event: MouseEvent, file: GitFileEntry, staged: boolean) {
     event.preventDefault()
     event.stopPropagation()
-    setMenu({ x: event.clientX, y: event.clientY, file, staged })
+    const multi = rawSelection.staged === staged && isMultiSelected(selection, file.path)
+    if (!multi) setSelection({ ...EMPTY_SELECTION, staged })
+    const files = multi ? listFor(staged).filter((f) => selection.paths.includes(f.path)) : undefined
+    setMenu({ x: event.clientX, y: event.clientY, file, staged, files })
+  }
+
+  async function discardOrTrashFiles(files: GitFileEntry[]) {
+    setMultiDiscardTarget(null)
+    setSelection({ ...EMPTY_SELECTION, staged: false })
+    const tracked = files.filter((f) => f.status !== '?').map((f) => f.path)
+    // New files have nothing to revert to, so they go to the Trash instead.
+    for (const file of files.filter((f) => f.status === '?')) {
+      try {
+        await window.api.trashPath(`${repo}/${file.path}`)
+      } catch (error) {
+        console.error('Move to Trash failed', file.path, error)
+      }
+    }
+    if (tracked.length > 0) await discard(repo, tracked)
+    else await refreshStatus(repo)
   }
 
   function openDiff(path: string, staged: boolean) {
@@ -378,6 +421,15 @@ export function RepoSection({ repo, showHeader }: { repo: string; showHeader: bo
   // otherwise look enabled but do nothing when only new/untracked files or
   // only staged changes are present.
   const hasDiscardableChanges = status.unstaged.some((file) => file.status !== '?')
+  // Paths that a status refresh has removed from the list drop out.
+  const selectedList = listFor(rawSelection.staged).map((f) => f.path)
+  const selection: Selection = {
+    paths: rawSelection.paths.filter((p) => selectedList.includes(p)),
+    anchor: rawSelection.anchor,
+  }
+  const isRowSelected = (path: string, staged: boolean) => rawSelection.staged === staged && isMultiSelected(selection, path)
+  const multiTrackedCount = menu?.files?.filter((f) => f.status !== '?').length ?? 0
+  const multiUntrackedCount = (menu?.files?.length ?? 0) - multiTrackedCount
 
   const body = (
     <>
@@ -446,7 +498,12 @@ export function RepoSection({ repo, showHeader }: { repo: string; showHeader: bo
         </SplitCommandButton>
       </div>
 
-      <div className={showHeader ? 'overflow-y-auto py-1' : 'flex-1 overflow-y-auto py-1'}>
+      <div
+        className={showHeader ? 'overflow-y-auto py-1' : 'flex-1 overflow-y-auto py-1'}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape' && selection.paths.length > 1) setSelection({ ...EMPTY_SELECTION, staged: false })
+        }}
+      >
         <div className="mb-2">
           <div className="flex items-center justify-between px-3 py-1">
             <span className="text-[0.6875rem] font-semibold text-fg-muted uppercase tracking-wider">
@@ -465,8 +522,9 @@ export function RepoSection({ repo, showHeader }: { repo: string; showHeader: bo
               key={file.path}
               file={file}
               staged
+              selected={isRowSelected(file.path, true)}
               onToggle={() => unstage(repo, file.path)}
-              onOpenDiff={() => openDiff(file.path, true)}
+              onOpenDiff={(e) => handleRowClick(e, file, true)}
               onContextMenu={(e) => openContextMenu(e, file, true)}
             />
           ))}
@@ -501,8 +559,9 @@ export function RepoSection({ repo, showHeader }: { repo: string; showHeader: bo
               key={file.path}
               file={file}
               staged={false}
+              selected={isRowSelected(file.path, false)}
               onToggle={() => stage(repo, file.path)}
-              onOpenDiff={() => openDiff(file.path, false)}
+              onOpenDiff={(e) => handleRowClick(e, file, false)}
               onContextMenu={(e) => openContextMenu(e, file, false)}
             />
           ))}
@@ -690,26 +749,52 @@ export function RepoSection({ repo, showHeader }: { repo: string; showHeader: bo
           style={{ left: menu.x, top: menu.y }}
           onClick={(e) => e.stopPropagation()}
         >
-          {!isUntracked && (
-            <ContextMenuButton onClick={() => { openDiff(menu.file.path, menu.staged); setMenu(null) }}>
-              View Diff
-            </ContextMenuButton>
-          )}
-          {menu.staged ? (
-            <ContextMenuButton onClick={() => { unstage(repo, menu.file.path); setMenu(null) }}>
-              Unstage
-            </ContextMenuButton>
-          ) : (
-            <ContextMenuButton onClick={() => { stage(repo, menu.file.path); setMenu(null) }}>
-              Stage
-            </ContextMenuButton>
-          )}
-          {isTrackedChange && (
+          {menu.files ? (
             <>
+              {menu.staged ? (
+                <ContextMenuButton onClick={() => { unstage(repo, menu.files!.map((f) => f.path)); setMenu(null) }}>
+                  Unstage {menu.files.length} Files
+                </ContextMenuButton>
+              ) : (
+                <ContextMenuButton onClick={() => { stage(repo, menu.files!.map((f) => f.path)); setMenu(null) }}>
+                  Stage {menu.files.length} Files
+                </ContextMenuButton>
+              )}
+              {!menu.staged && (
+                <>
+                  <ContextMenuDivider />
+                  <ContextMenuButton danger onClick={() => { setMultiDiscardTarget(menu.files!); setMenu(null) }}>
+                    {multiUntrackedCount === 0 ? 'Discard Changes' : multiTrackedCount === 0 ? 'Move to Trash' : 'Discard / Trash'} ({menu.files.length})
+                  </ContextMenuButton>
+                </>
+              )}
               <ContextMenuDivider />
-              <ContextMenuButton danger onClick={() => { setDiscardTarget(menu.file); setMenu(null) }}>
-                Discard Changes
+              <ContextMenuButton onClick={() => { copyPath(menu.files!.map((f) => f.path).join('\n')); setMenu(null) }}>
+                Copy Paths
               </ContextMenuButton>
+            </>
+          ) : (
+            <>
+            {!isUntracked && (
+              <ContextMenuButton onClick={() => { openDiff(menu.file.path, menu.staged); setMenu(null) }}>
+                View Diff
+              </ContextMenuButton>
+            )}
+            {menu.staged ? (
+              <ContextMenuButton onClick={() => { unstage(repo, menu.file.path); setMenu(null) }}>
+                Unstage
+              </ContextMenuButton>
+            ) : (
+              <ContextMenuButton onClick={() => { stage(repo, menu.file.path); setMenu(null) }}>
+                Stage
+              </ContextMenuButton>
+            )}
+            {isTrackedChange && (
+              <>
+                <ContextMenuDivider />
+                <ContextMenuButton danger onClick={() => { setDiscardTarget(menu.file); setMenu(null) }}>
+                  Discard Changes
+                </ContextMenuButton>
             </>
           )}
           {isUntracked && (
@@ -733,6 +818,8 @@ export function RepoSection({ repo, showHeader }: { repo: string; showHeader: bo
               <ContextMenuButton onClick={() => { window.api.revealInFinder(`${repo}/${menu.file.path}`); setMenu(null) }}>
                 Reveal in Finder
               </ContextMenuButton>
+            </>
+          )}
             </>
           )}
         </div>,
@@ -777,6 +864,14 @@ export function RepoSection({ repo, showHeader }: { repo: string; showHeader: bo
             </button>
           </div>
         </Modal>
+      )}
+
+      {multiDiscardTarget && (
+        <MultiDiscardModal
+          files={multiDiscardTarget}
+          onCancel={() => setMultiDiscardTarget(null)}
+          onConfirm={() => void discardOrTrashFiles(multiDiscardTarget)}
+        />
       )}
 
       {discardAllConfirmOpen && (
@@ -886,5 +981,49 @@ export function RepoSection({ repo, showHeader }: { repo: string; showHeader: bo
       )}
       {isExpanded && body}
     </div>
+  )
+}
+
+// One confirm for a multi-selection of the Changes list: tracked files are
+// reverted, new (untracked) ones moved to the Trash.
+function MultiDiscardModal({ files, onCancel, onConfirm }: {
+  files: GitFileEntry[]
+  onCancel: () => void
+  onConfirm: () => void
+}) {
+  const tracked = files.filter((f) => f.status !== '?').length
+  const untracked = files.length - tracked
+  const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`
+  const parts = [
+    tracked > 0 && `discard changes to ${plural(tracked, 'file')}`,
+    untracked > 0 && `move ${plural(untracked, 'new file')} to the Trash`,
+  ].filter(Boolean).join(' and ')
+  const title = untracked === 0 ? 'Discard Changes' : tracked === 0 ? 'Move to Trash' : 'Discard / Trash'
+  return (
+    <Modal onClose={onCancel}>
+      <h2 className="text-sm font-semibold text-fg mb-1">{title}</h2>
+      <p className="text-sm text-fg-muted mb-2">
+        {parts.charAt(0).toUpperCase() + parts.slice(1)}?{tracked > 0 && ' Discarded changes cannot be undone.'}
+      </p>
+      <ul className="mb-5 max-h-40 overflow-y-auto text-xs font-mono text-fg">
+        {files.map((f) => <li key={f.path} className="truncate">{f.path}</li>)}
+      </ul>
+      <div className="flex items-center justify-end gap-3">
+        <button
+          type="button"
+          onClick={onCancel}
+          className="px-4 py-1.5 text-sm rounded-lg border border-border text-fg-muted hover:text-fg hover:border-fg-muted transition-colors"
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          onClick={onConfirm}
+          className="px-4 py-1.5 text-sm rounded-lg bg-red-600/80 hover:bg-red-600 text-white font-semibold transition-colors"
+        >
+          {title}
+        </button>
+      </div>
+    </Modal>
   )
 }

@@ -9,9 +9,10 @@ function samePaths(a: string[], b: string[]): boolean {
   return a.length === b.length && a.every((path, i) => path === b[i])
 }
 
-export async function copyToClipboard(path: string, mode: 'copy' | 'cut'): Promise<void> {
-  await window.api.writeClipboardFiles([path], mode)
-  useFileClipboardStore.getState().set([path], mode)
+export async function copyToClipboard(path: string | string[], mode: 'copy' | 'cut'): Promise<void> {
+  const paths = Array.isArray(path) ? path : [path]
+  await window.api.writeClipboardFiles(paths, mode)
+  useFileClipboardStore.getState().set(paths, mode)
 }
 
 // Pastes whatever files are on the OS clipboard into targetDir. Moves when the

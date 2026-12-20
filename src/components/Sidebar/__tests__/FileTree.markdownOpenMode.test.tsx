@@ -48,7 +48,7 @@ function renderTree() {
       cancelPrompt={noop}
       dragOverPath={null}
       setDragOverPath={noop}
-      onMoveNode={noop}
+      onMoveNodes={noop}
       onDropExternal={noop}
     />
   )
