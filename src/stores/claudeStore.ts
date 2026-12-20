@@ -357,7 +357,12 @@ export const useClaudeStore = create<ClaudeState>((set, get) => ({
   },
 
   previousSession: (cwd) => {
-    if (!isCliKind(selectActiveSession(get())?.kind)) return
+    const active = selectActiveSession(get())
+    if (!active || !isCliKind(active.kind)) return
+    if (active.view === 'chat') {
+      void useClaudeChatStore.getState().continueLast(cwd, active.id, active.kind)
+      return
+    }
     set((s) => ({ restartToken: s.restartToken + 1 }))
     window.api.claudeSpawn(cwd, get().activeInstanceId, 'continue', selectActiveSession(get())?.kind, codexAgentsEnabled())
   },

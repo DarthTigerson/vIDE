@@ -343,6 +343,8 @@ declare global {
       // The chat view of a Claude session (electron/claudeChat.ts). Spawning it
       // again on a running chat sends the conversation again.
       claudeChatSpawn: (cwd: string, instanceId: string, kind?: AssistantKind, codexAgents?: boolean) => Promise<void>
+      // Moves the chat to the project's last conversation that isn't open; false if there is none.
+      claudeChatContinue: (cwd: string, instanceId: string, kind?: AssistantKind, codexAgents?: boolean) => Promise<boolean>
       claudeChatSend: (instanceId: string, text: string, attachments: ChatAttachment[]) => void
       claudeChatAnswer: (instanceId: string, askId: string, answer: ChatAnswer) => void
       claudeChatControl: (instanceId: string, control: ChatControl) => void

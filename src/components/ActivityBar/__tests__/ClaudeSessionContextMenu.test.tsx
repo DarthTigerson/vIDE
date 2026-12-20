@@ -19,6 +19,12 @@ describe('ClaudeSessionContextMenu', () => {
     expect(screen.queryByText('Restore Previous Conversation')).toBeNull()
   })
 
+  it('a chat can continue the last session, but has no list to pick from', () => {
+    render(<ClaudeSessionContextMenu {...props} kind="claude" view="chat" />)
+    expect(screen.getByText('Continue Last Session')).toBeInTheDocument()
+    expect(screen.queryByText('Continue a Session…')).toBeNull()
+  })
+
   it('Bridge/llama sessions get Restore Previous Conversation and vIDE Compact', () => {
     render(<ClaudeSessionContextMenu {...props} kind="llama:q1" />)
     expect(screen.getByText('Restore Previous Conversation')).toBeInTheDocument()

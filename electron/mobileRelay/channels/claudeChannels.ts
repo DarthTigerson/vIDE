@@ -22,6 +22,8 @@ export function registerClaudeRelayChannels(claudeManager: ClaudeManager, win: B
     claudeManager.resize(win, instanceId, cols, rows))
   registerChannel('claude:chat-spawn', (cwd: string, instanceId: string, kind?: string) =>
     claudeManager.spawnChat(win, cwd, instanceId, kind))
+  registerChannel('claude:chat-continue', (cwd: string, instanceId: string, kind?: string) =>
+    claudeManager.continueChat(win, cwd, instanceId, kind))
   registerChannel('claude:chat-send', (instanceId: string, text: string, attachments: ChatAttachment[]) =>
     claudeManager.chatOf(win, instanceId)?.send(text, attachments))
   registerChannel('claude:chat-answer', (instanceId: string, askId: string, answer: ChatAnswer) =>

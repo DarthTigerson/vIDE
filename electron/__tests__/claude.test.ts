@@ -34,7 +34,8 @@ vi.mock('../multiRepoPaths', async (importOriginal) => ({
   isMultiRepoProject: isMultiRepoMock,
 }))
 
-const { chatMock, trustedMock } = vi.hoisted(() => ({ chatMock: vi.fn(), trustedMock: vi.fn(async () => true) }))
+const { chatMock, trustedMock, lastSessionMock } = vi.hoisted(() => ({ lastSessionMock: vi.fn(), chatMock: vi.fn(), trustedMock: vi.fn(async () => true) }))
+vi.mock('../claudeSessions', () => ({ lastSession: lastSessionMock }))
 vi.mock('../claudeChat', () => ({ CHAT_FLAGS: '--chat-flags', ClaudeChat: function (options: unknown) { return chatMock(options) } }))
 vi.mock('../claudeTrust', () => ({ isTrustedFolder: trustedMock }))
 
@@ -948,6 +949,21 @@ describe('ClaudeManager chat view', async () => {
     emit({ type: 'exit', message: 'x' })
     onExit()
     expect(win.webContents.send).not.toHaveBeenCalled()
+  })
+
+  it('moves a chat to the last conversation that is not open', async () => {
+    const { win, chat } = session()
+    await chat()
+    const next = () => handlers['claude:chat-continue']({ sender: win }, '/project', 'a', 'claude')
+    lastSessionMock.mockResolvedValue(null)
+    expect(await next()).toBe(false)
+    expect(chatMock.mock.results[0].value.kill).not.toHaveBeenCalled()
+
+    lastSessionMock.mockResolvedValue({ session_id: 'old-1', transcript_path: path.join(dir, 'a.json') })
+    expect(await next()).toBe(true)
+    expect(lastSessionMock).toHaveBeenLastCalledWith('/project', new Set(['abc-123']))
+    expect(chatMock.mock.results[0].value.kill).toHaveBeenCalled()
+    expect(chatMock.mock.calls[1][0].command).toMatch(/claude --resume old-1 .*--chat-flags$/)
   })
 
   it('starts nothing in a folder the user has not trusted', async () => {

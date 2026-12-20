@@ -1,6 +1,6 @@
 import { BrowserWindow, ipcMain } from 'electron'
 import * as pty from 'node-pty'
-import { existsSync, mkdirSync, readFileSync } from 'fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs'
 import { writeFile } from 'fs/promises'
 import { join } from 'path'
 import { getMobileBroadcaster } from './mobile'
@@ -12,6 +12,7 @@ import { REFUSAL_MAX_OUTPUT, refusedBackgroundSession } from './backgroundSessio
 import { isMultiRepoProject, MULTI_REPO_PATHS_PROMPT } from './multiRepoPaths'
 import { CHAT_FLAGS, ClaudeChat } from './claudeChat'
 import { ChatImageStore } from './chatImages'
+import { lastSession } from './claudeSessions'
 import { isTrustedFolder } from './claudeTrust'
 import type { ChatAnswer, ChatAttachment, ChatControl, ChatEvent } from './claudeChatTypes'
 
@@ -193,6 +194,11 @@ export class ClaudeManager {
       if (win) await this.spawnChat(win, cwd, instanceId, kind, codexAgents)
     })
 
+    ipcMain.handle('claude:chat-continue', async (event, cwd: string, instanceId: string, kind?: string, codexAgents = false) => {
+      const win = BrowserWindow.fromWebContents(event.sender)
+      return win ? this.continueChat(win, cwd, instanceId, kind, codexAgents) : false
+    })
+
     ipcMain.on('claude:chat-send', (event, instanceId: string, text: string, attachments: ChatAttachment[]) => {
       const win = BrowserWindow.fromWebContents(event.sender)
       if (win) this.chatOf(win, instanceId)?.send(text, attachments)
@@ -240,6 +246,30 @@ export class ClaudeManager {
       return
     }
     this.spawn(win, cwd, instanceId, 'attach', kind, multiRepo, codexAgents, undefined, true)
+  }
+
+  // Moves a chat to the project's last conversation that no session has open.
+  // False when there is none.
+  async continueChat(win: BrowserWindow, cwd: string, instanceId: string, kind?: string, codexAgents = false): Promise<boolean> {
+    if (!this.sessionDir || !SAFE_ID.test(instanceId)) return false
+    const running = [...this.byWindow.values()].flatMap((w) => [...w.instances]).filter(([id, inst]) => inst.proc || id === instanceId)
+    const last = await lastSession(cwd, new Set(running.map(([id]) => this.sessionIdOf(id)).filter((id) => id !== undefined)))
+    if (!last || win.isDestroyed()) return false
+    const inst = this.stateFor(win.id).instances.get(instanceId)
+    inst?.proc?.kill()
+    if (inst) inst.proc = inst.chat = undefined
+    // Starting the chat resumes whatever this names.
+    writeFileSync(join(this.sessionDir, `${instanceId}.json`), JSON.stringify(last))
+    await this.spawnChat(win, cwd, instanceId, kind, codexAgents)
+    return true
+  }
+
+  private sessionIdOf(instanceId: string): string | undefined {
+    try {
+      return JSON.parse(readFileSync(join(this.sessionDir!, `${instanceId}.json`), 'utf8')).session_id
+    } catch {
+      return undefined
+    }
   }
 
   // `kind` is the renderer's AssistantKind; 'rocky' (Rocky Code, VIDE-108)

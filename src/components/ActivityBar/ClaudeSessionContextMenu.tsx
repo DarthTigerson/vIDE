@@ -112,8 +112,7 @@ export function ClaudeSessionContextMenu({
           {view === 'chat' ? 'Switch to Terminal' : 'Switch to Chat (Beta)'}
         </button>
       )}
-      {/* Both end in the CLI's own screen, which a chat doesn't have. */}
-      {isCli && view === 'chat' ? null : isCli ? (
+      {isCli ? (
         <>
           <button
             type="button"
@@ -123,14 +122,15 @@ export function ClaudeSessionContextMenu({
             <PreviousSessionIcon />
             Continue Last Session
           </button>
-          <button
+          {/* Its list is the CLI's own screen, which a chat doesn't have. */}
+          {view !== 'chat' && <button
             type="button"
             onClick={() => { onResumeSession(); onClose() }}
             className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-xs text-fg-muted transition-colors hover:bg-white/5 hover:text-fg"
           >
             <ResumeSessionIcon />
             Continue a Session…
-          </button>
+          </button>}
         </>
       ) : !isTerminal && (
         <button

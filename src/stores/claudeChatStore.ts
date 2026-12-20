@@ -3,6 +3,7 @@ import type { AssistantKind } from '@/types/api'
 import type { ChatAnswer, ChatAsk, ChatAttachment, ChatControl, ChatEvent, ChatInfo, ChatItem } from '../../electron/claudeChatTypes'
 import { mergeItems } from '../../electron/claudeChatItems'
 import { useClaudeStore } from './claudeStore'
+import { usePeekEventStore } from './peekEventStore'
 import { codexAgentsEnabled } from './modelSettingsStore'
 
 // Claude sessions shown as a chat. The conversation itself lives in the main
@@ -37,6 +38,8 @@ interface Store {
   chats: Record<string, ClaudeChatState>
   // Starts the session's chat, once; `force` starts it again after it ended.
   start: (cwd: string, id: string, kind: AssistantKind, force?: boolean) => void
+  // Moves the chat to the project's last conversation that isn't open.
+  continueLast: (cwd: string, id: string, kind: AssistantKind) => Promise<void>
   drop: (id: string) => void
   receive: (id: string, event: ChatEvent) => void
   send: (id: string, text: string, images?: DraftImage[]) => void
@@ -69,6 +72,15 @@ export const useClaudeChatStore = create<Store>((set, get) => ({
     if (chat && !force) return
     set((s) => ({ chats: { ...s.chats, [id]: chat ? { ...chat, exited: null } : blank(cwd) } }))
     void window.api.claudeChatSpawn(cwd, id, kind, codexAgentsEnabled())
+  },
+
+  continueLast: async (cwd, id, kind) => {
+    // The other conversation brings its own title.
+    const { titleByInstance, setTitle } = useClaudeStore.getState()
+    setTitle(id, '')
+    if (await window.api.claudeChatContinue(cwd, id, kind, codexAgentsEnabled())) return
+    setTitle(id, titleByInstance[id] ?? '')
+    usePeekEventStore.getState().show('No earlier session to continue', 'claude')
   },
 
   drop: (id) => set((s) => {
