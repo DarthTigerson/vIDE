@@ -1,6 +1,7 @@
 import type { FileNode, GitStatus, GitCommitResult, GitDiffContent, GitAheadBehind, GitCommandAction, GitCommandPayload, GitBranchList, GitCommit, GitBranchDiff, GitFileBlame, SearchMatch } from './index'
 import type { ChatAnswer, ChatAttachment, ChatControl, ChatEvent } from '../../electron/claudeChatTypes'
 import type { BrowserViewEvent } from '../../electron/browserViews'
+import type { CodexModelInfo, TextModel } from '../../electron/textModelTypes'
 import type { InlineEditStartPayload, InlineEditEvent } from '../../electron/inlineEdit'
 import type { LatestUsage, UsageSnapshot } from '../../electron/usagePoller'
 import type { UpdateInfo, UpdateCheckStatus } from '../../electron/updateChecker'
@@ -547,9 +548,11 @@ declare global {
 
       commitMessageGenerate: (
         diff: string,
-        model: string,
-        customPrompt: string
-      ) => Promise<{ message: string } | { error: 'auth' | 'failed' }>
+        model: TextModel,
+        customPrompt: string,
+        rocky: boolean
+      ) => Promise<{ message: string } | { error: 'auth' | 'failed'; reason?: string }>
+      codexModels: () => Promise<CodexModelInfo[]>
 
       inlineEditStart: (payload: InlineEditStartPayload) => void
       inlineEditCancel: () => void

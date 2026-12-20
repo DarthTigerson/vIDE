@@ -4,8 +4,8 @@
 export const DEFAULT_COMMIT_PROMPT =
   'Write a single-line git commit message summarizing this diff, in the style of a short, plain, imperative or past-tense description (e.g. "Added editor commands to command palette", "fixed discard panel") — no type prefixes like feat:/fix:, no trailing period, no markdown, no explanation. Respond with ONLY the commit message.'
 
-export function buildCommitMessagePrompt(diff: string, customInstruction: string): string {
-  const instruction = customInstruction.trim() || DEFAULT_COMMIT_PROMPT
+export function buildCommitMessagePrompt(diff: string, customInstruction: string, rocky = false): string {
+  const instruction = [customInstruction.trim() || DEFAULT_COMMIT_PROMPT, ...(rocky ? [ROCKY_COMMIT_RULES] : [])].join('\n\n')
   return `${instruction}\n\n<diff>\n${diff}\n</diff>`
 }
 
@@ -26,7 +26,8 @@ export function postProcessCommitMessage(raw: string): string | null {
 // What generate() resolves with. 'auth' is the CLI saying its login is gone
 // (expired OAuth token, logged out, rejected key) — the one failure the user
 // can fix themselves with /login, so the renderer surfaces it differently.
-export type CommitMessageResult = { message: string } | { error: 'auth' | 'failed' }
+// `reason` is for the user, from the models that aren't Claude.
+export type CommitMessageResult = { message: string } | { error: 'auth' | 'failed'; reason?: string }
 
 const AUTH_FAILURE = /\/login|not logged in|invalid api key|oauth token|authentication_error|\b401\b/i
 
@@ -35,22 +36,24 @@ export function isAuthFailure(output: string): boolean {
 }
 
 import { BrowserWindow, ipcMain } from 'electron'
-import { spawn, type ChildProcessByStdio } from 'child_process'
-import type { Readable, Writable } from 'stream'
+import { spawn } from 'child_process'
 import { resolveClaudePath } from './claudePath'
+import { ROCKY_COMMIT_RULES } from './rocky'
+import { askTextModel } from './textModels'
+import type { CodexTextModel, ServerTextModel, TextModel } from './textModelTypes'
 
 const TIMEOUT_MS = 30000
 
 export class CommitMessageManager {
-  private currentByWindow = new Map<number, ChildProcessByStdio<Writable, Readable, Readable>>()
+  private currentByWindow = new Map<number, { kill: () => unknown }>()
 
   registerHandlers(): void {
     ipcMain.handle(
       'commitMessage:generate',
-      (event, diff: string, model: string, customPrompt: string) => {
+      (event, diff: string, model: TextModel, customPrompt: string, rocky?: boolean) => {
         const win = BrowserWindow.fromWebContents(event.sender)
         if (!win) return Promise.resolve(null)
-        return this.generate(win.id, diff, model, customPrompt)
+        return this.generate(win.id, diff, model, customPrompt, rocky)
       }
     )
   }
@@ -63,12 +66,16 @@ export class CommitMessageManager {
   async generate(
     windowId: number,
     diff: string,
-    model: string,
-    customPrompt: string
+    model: TextModel,
+    customPrompt: string,
+    rocky = false
   ): Promise<CommitMessageResult> {
     this.currentByWindow.get(windowId)?.kill()
 
     if (!diff.trim()) return { error: 'failed' }
+
+    const prompt = buildCommitMessagePrompt(diff, customPrompt, rocky)
+    if (typeof model !== 'string') return this.ask(windowId, model, prompt)
 
     const claudePath = await resolveClaudePath()
     if (!claudePath) return { error: 'failed' }
@@ -78,7 +85,7 @@ export class CommitMessageManager {
         const proc = spawn(
           claudePath,
           [
-            '-p', buildCommitMessagePrompt(diff, customPrompt),
+            '-p', prompt,
             '--model', model,
             '--output-format', 'text',
             '--no-session-persistence',
@@ -125,5 +132,21 @@ export class CommitMessageManager {
         resolve({ error: 'failed' })
       }
     })
+  }
+
+  private async ask(windowId: number, model: CodexTextModel | ServerTextModel, prompt: string): Promise<CommitMessageResult> {
+    const controller = new AbortController()
+    const request = { kill: () => controller.abort() }
+    this.currentByWindow.set(windowId, request)
+    let text = ''
+    try {
+      await askTextModel(model, { prompt, signal: controller.signal, onText: (part) => { text += part } })
+      const message = controller.signal.aborted ? null : postProcessCommitMessage(text)
+      return message ? { message } : { error: 'failed' }
+    } catch (err) {
+      return { error: 'failed', reason: (err as Error).message }
+    } finally {
+      if (this.currentByWindow.get(windowId) === request) this.currentByWindow.delete(windowId)
+    }
   }
 }

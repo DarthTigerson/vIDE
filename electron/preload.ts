@@ -529,10 +529,11 @@ contextBridge.exposeInMainWorld('api', {
     return () => ipcRenderer.removeListener('autocomplete:state', handler)
   },
 
-  commitMessageGenerate: (diff: string, model: string, customPrompt: string) =>
-    ipcRenderer.invoke('commitMessage:generate', diff, model, customPrompt) as Promise<
-      { message: string } | { error: 'auth' | 'failed' }
+  commitMessageGenerate: (diff: string, model: import('./textModelTypes').TextModel, customPrompt: string, rocky: boolean) =>
+    ipcRenderer.invoke('commitMessage:generate', diff, model, customPrompt, rocky) as Promise<
+      { message: string } | { error: 'auth' | 'failed'; reason?: string }
     >,
+  codexModels: () => ipcRenderer.invoke('codex:models') as Promise<import('./textModelTypes').CodexModelInfo[]>,
 
   inlineEditStart: (payload: import('./inlineEdit').InlineEditStartPayload) =>
     ipcRenderer.send('inlineEdit:start', payload),

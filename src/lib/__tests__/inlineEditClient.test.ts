@@ -108,4 +108,25 @@ describe('inlineEditClient', () => {
     expect(inlineEditCancel).toHaveBeenCalledTimes(1)
     expect(useInlineEditStore.getState().status).toBe('idle')
   })
+
+  const edit = { prefix: '', suffix: '', selection: 'a', instruction: 'x', language: 'ts' }
+
+  it('sends a Codex edit once its model is resolved, unless it was cancelled', async () => {
+    const inlineEditStart = vi.fn()
+    ;(global as any).window = { api: { inlineEditStart, inlineEditCancel: vi.fn() } }
+    startInlineEdit({ ...edit, model: 'codex:gpt-x' })
+    await Promise.resolve()
+    expect(inlineEditStart).toHaveBeenCalledWith(expect.objectContaining({ model: { codex: 'gpt-x' }, instruction: 'x' }))
+
+    startInlineEdit({ ...edit, model: 'codex:gpt-x' })
+    cancelInlineEdit()
+    await new Promise((r) => setTimeout(r))
+    expect(inlineEditStart).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows why a model can not be used', async () => {
+    ;(global as any).window = { api: { inlineEditStart: vi.fn(), inlineEditCancel: vi.fn() } }
+    startInlineEdit({ ...edit, model: 'llama:gone' })
+    await vi.waitFor(() => expect(useInlineEditStore.getState().errorMessage).toBe('This model is no longer available'))
+  })
 })

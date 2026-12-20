@@ -49,6 +49,8 @@ import { BrowserWindow, ipcMain } from 'electron'
 import { spawn, type ChildProcessByStdio } from 'child_process'
 import type { Readable } from 'stream'
 import { resolveClaudePath } from './claudePath'
+import { askTextModel } from './textModels'
+import type { CodexTextModel, ServerTextModel, TextModel } from './textModelTypes'
 
 const TIMEOUT_MS = 30000
 
@@ -59,7 +61,7 @@ export interface InlineEditStartPayload {
   selection: string
   instruction: string
   language: string
-  model: string
+  model: TextModel
 }
 
 export type InlineEditEvent =
@@ -111,8 +113,33 @@ export class InlineEditManager {
     this.currentByWindow.delete(windowId)
   }
 
+  private async ask(win: BrowserWindow, payload: InlineEditStartPayload, model: CodexTextModel | ServerTextModel): Promise<void> {
+    const { requestId } = payload
+    const controller = new AbortController()
+    const state: WindowState = { proc: null, suppressReporting: () => controller.abort() }
+    this.currentByWindow.set(win.id, state)
+    const report = (event: InlineEditEvent) => {
+      if (!controller.signal.aborted && !win.isDestroyed()) win.webContents.send('inlineEdit:event', event)
+    }
+    try {
+      await askTextModel(model, {
+        system: buildEditSystemPrompt(),
+        prompt: buildEditPrompt(payload.prefix, payload.suffix, payload.selection, payload.instruction, payload.language),
+        signal: controller.signal,
+        onText: (text) => report({ type: 'delta', requestId, text }),
+      })
+      report({ type: 'done', requestId })
+    } catch (err) {
+      report({ type: 'error', requestId, message: (err as Error).message })
+    } finally {
+      if (this.currentByWindow.get(win.id) === state) this.currentByWindow.delete(win.id)
+    }
+  }
+
   async start(win: BrowserWindow, payload: InlineEditStartPayload): Promise<void> {
     this.cancelWindow(win.id)
+    const { model } = payload
+    if (typeof model !== 'string') return this.ask(win, payload, model)
 
     // Reserve this window's slot synchronously, before the only await below —
     // otherwise a second start() call arriving during that await would find
@@ -138,7 +165,7 @@ export class InlineEditManager {
         claudePath,
         [
           '-p', buildEditPrompt(payload.prefix, payload.suffix, payload.selection, payload.instruction, payload.language),
-          '--model', payload.model,
+          '--model', model,
           '--output-format', 'stream-json',
           '--include-partial-messages',
           '--verbose',

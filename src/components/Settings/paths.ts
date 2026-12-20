@@ -15,6 +15,8 @@ export const FILE_TREE_SETTINGS_TAB_PATH = 'settings://Site Tree'
 export const EDITOR_SETTINGS_TAB_PATH = 'settings://Editor'
 export const GIT_SETTINGS_TAB_PATH = 'settings://Git'
 export const BROWSER_SETTINGS_TAB_PATH = 'settings://Browser'
+// Which model Inline Edit and commit messages use.
+export const MODELS_SETTINGS_TAB_PATH = 'settings://Models'
 export const CLAUDE_SETTINGS_TAB_PATH = 'settings://Claude'
 export const CODEX_SETTINGS_TAB_PATH = 'settings://Codex'
 export const BRIDGE_SETTINGS_TAB_PATH = 'settings://Bridge'

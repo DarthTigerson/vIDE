@@ -1,12 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { useInlineEditStore } from '@/stores/inlineEditStore'
 import { useInlineEditSettingsStore } from '@/stores/inlineEditSettingsStore'
-import { CLAUDE_MODELS } from '@/stores/claudeModels'
+import { useTextModelGroups } from '@/lib/textModels'
 import { Select } from '@/components/ui/Select'
 import { getRecentInlineEdits } from '@/lib/inlineEditRecents'
 import type { InlineEditView } from '@/lib/inlineEditMonaco'
-
-const MODEL_OPTIONS = CLAUDE_MODELS.map((m) => ({ value: m.id, label: m.label }))
 
 const BUTTON = 'shrink-0 rounded-sm border px-2.5 py-1 text-xs transition-colors'
 const PRIMARY = `${BUTTON} border-accent bg-accent text-on-accent hover:opacity-90`
@@ -66,6 +64,7 @@ export function InlineEdit({ view }: { view: InlineEditView }) {
   const hunkCount = useInlineEditStore((s) => s.review?.hunks.length ?? 0)
   const model = useInlineEditSettingsStore((s) => s.model)
   const setModel = useInlineEditSettingsStore((s) => s.setModel)
+  const modelOptions = useTextModelGroups(model).flatMap((g) => g.models)
   const inputRef = useRef<HTMLInputElement>(null)
   const { actions } = view
   const several = hunkCount > 1
@@ -97,7 +96,7 @@ export function InlineEdit({ view }: { view: InlineEditView }) {
           <>
             <RequestInput key="ask" placeholder="Describe the change…" autoFocus inputRef={inputRef} onSubmit={actions.submit} />
             <div className="w-32 shrink-0">
-              <Select compact ariaLabel="Inline Edit Model" value={model} options={MODEL_OPTIONS} onChange={(id) => { setModel(id); inputRef.current?.focus() }} />
+              <Select compact ariaLabel="Inline Edit Model" value={model} options={modelOptions} onChange={(id) => { setModel(id); inputRef.current?.focus() }} />
             </div>
           </>
         )}

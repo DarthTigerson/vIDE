@@ -298,6 +298,7 @@ export function createMobileApi(wsUrl: string): Window['api'] {
 
     // commitMessage — mirrors electron/mobileRelay/channels/commitMessageChannels.ts
     commitMessageGenerate: invoke('commitMessage:generate'),
+    codexModels: invoke('codex:models'),
 
     // inlineEdit — mirrors electron/mobileRelay/channels/inlineEditChannels.ts
     inlineEditStart: invoke('inlineEdit:start'),

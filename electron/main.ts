@@ -20,6 +20,7 @@ import { BridgeManager, getBridgeSettings, setBridgeSettings } from './bridge'
 import { AutocompleteManager } from './autocomplete/manager'
 import { InlineEditManager } from './inlineEdit'
 import { CommitMessageManager } from './commitMessage'
+import { registerTextModelHandlers } from './textModels'
 import { BrowserViewManager } from './browserViews'
 import { LanguageServerManager } from './lsp/manager'
 import { InstalledServers } from './lsp/installed'
@@ -1039,6 +1040,7 @@ app.whenReady().then(async () => {
   inlineEditMgr.registerHandlers()
   commitMessageMgr = new CommitMessageManager()
   commitMessageMgr.registerHandlers()
+  registerTextModelHandlers()
   // Per machine (never synced): which language servers were installed from the Store.
   lspMgr = new LanguageServerManager(new InstalledServers(join(app.getPath('userData'), 'language-servers.json')))
   lspMgr.registerHandlers()
