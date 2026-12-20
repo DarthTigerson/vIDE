@@ -1,4 +1,18 @@
 # vIDE
+## v0.4.2 (2026-12-20)
+- **Selection bar**: highlight code with the mouse and a small bar appears next to it, with icons to send it to the active model, change it with Inline Edit, or have it explained. Explain asks straight away, and is off while the model is working. The same icons are at the top of the editor's right-click menu. Turn the bar off in Settings > Editor
+- **Inline Edit redesigned**: the proposed change now shows in the code itself, with removed lines in red and new ones in green. When there are several changes, accept or reject each one on its own, or all at once. The box where you describe the change has a model menu, and Up and Down bring back your earlier requests
+- **Search on the empty editor's home page**: a search field finds files and web pages you closed, or recent projects when none is open. Icons next to it show everything, only files or only sites. The list now scrolls, and vIDE remembers far more: up to 300 closed items in each project, and 200 recent projects
+- **Type to search**: with a panel or page that has a search field in use, just start typing and the text goes into that field. Works in Search, Scripts, Notes, To Do, All Apps, the Store, Agent Tooling, the commit history and the empty editor's home page
+- **Screenshots come with page details**: sending a browser screenshot to the model now also gives it the page's title and address, the view size and zoom, how far down you scrolled and any text you highlighted
+- **Commands in visible terminals**: Claude is now told to run tests, builds, installs and scripts in a terminal you can see under its session, instead of out of sight
+
+**Bug fixes**
+- Fixed a Claude session failing to open with "Your most recent conversation is running in the background". vIDE now opens that background session for you
+- Fixed Inline Edit closing without a word when the selected code was too long. It now says so
+- Fixed Store apps not being told when a process they stopped had ended, if it was still starting up
+
+
 ## v0.4.1 (2026-12-19)
 - **Codex sessions**: OpenAI's Codex CLI now runs in the agent panel next to Claude, with your last conversation restored after a restart and its own animations while it works. The Rocky tab of the + menu also has Rocky Codex, which is Codex with Rocky's voice. Codex is off by default: turn it on in Settings > Codex. You need the Codex CLI installed and signed in
 - **Claude can use Codex and terminals as sub-agents**: Claude can hand a task to Codex, mainly for visual work or when you ask for it, or run a command in a terminal you can see. Each one gets its own row under the Claude session. Click it to watch or type along. Claude is woken with the result when it is done, and a dot on the row shows when a sub-agent needs your answer. Rocky sessions start Rocky Codex
