@@ -9,6 +9,7 @@ import { useFontSizeStore } from '@/stores/fontSizeStore'
 import { useInstanceFontSizeStore } from '@/stores/instanceFontSizeStore'
 import { buildImagePreviewPath } from '@/components/Viewer/paths'
 import { COMPACT_PROSE_CLASSES } from '@/components/Viewer/proseClasses'
+import { Select } from '@/components/ui/Select'
 import { TerminalContextMenu } from '@/components/Terminal/TerminalContextMenu'
 import { useEditorStore } from '@/stores/editorStore'
 import { ComposerLight, CopyButton, DiffCard, Icon, Spinner, Step, TextPreview } from './BridgeChat'
@@ -26,7 +27,6 @@ const MODES = [
 // What Claude takes: anything larger is refused, so it is stopped here.
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
-const SELECT = 'h-7 max-w-36 rounded-md border border-border bg-bg px-1 text-xs text-fg-muted hover:text-fg disabled:opacity-50'
 const ICON_BUTTON = 'flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-fg-muted transition-colors hover:bg-white/5 hover:text-fg'
 // A step folds only when that saves something.
 const MIN_FOLDED = 3
@@ -418,6 +418,9 @@ function Composer({ id, busy }: { id: string; busy: boolean }) {
   }
 
   const model = info.models?.find((m) => info.model?.includes(m.value))?.value
+  const models = [...(model ? [] : [{ value: '', label: info.model ?? 'Default model' }]), ...(info.models ?? []).map(({ value, label }) => ({ value, label }))]
+  const mode = info.mode ?? 'default'
+  const modes = MODES.some((m) => m.value === mode) ? MODES : [...MODES, { value: mode, label: mode }]
   const pct = info.contextTokens && info.contextWindow ? Math.min(100, Math.round((info.contextTokens / info.contextWindow) * 100)) : null
 
   return (
@@ -472,14 +475,12 @@ function Composer({ id, busy }: { id: string; busy: boolean }) {
           <button type="button" title="Attach image" aria-label="Attach image" className={ICON_BUTTON} onClick={() => fileRef.current?.click()}><Glyph d={CLIP} /></button>
           <button type="button" title="Mode and model" aria-label="Mode and model" aria-expanded={settingsOpen} className={`${ICON_BUTTON} @sm:hidden`} onClick={() => setSettingsOpen((o) => !o)}><Glyph d={SLIDERS} /></button>
           <div className={`gap-1.5 @sm:static @sm:flex @sm:border-0 @sm:bg-transparent @sm:p-0 @sm:shadow-none ${settingsOpen ? 'absolute bottom-11 left-2 z-10 flex flex-col rounded-lg border border-border bg-popover p-2 shadow-2xl shadow-black/50 @sm:flex-row' : 'hidden'}`}>
-            <select aria-label="Permission mode" className={SELECT} value={info.mode ?? 'default'} onChange={(e) => control(id, { action: 'mode', mode: e.target.value })}>
-              {MODES.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
-              {info.mode && !MODES.some((m) => m.value === info.mode) && <option value={info.mode}>{info.mode}</option>}
-            </select>
-            <select aria-label="Model" className={SELECT} value={model ?? ''} onChange={(e) => control(id, { action: 'model', model: e.target.value })}>
-              {!model && <option value="">{info.model ?? 'Default model'}</option>}
-              {info.models?.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
-            </select>
+            <div className="max-w-36">
+              <Select chip ariaLabel="Permission mode" value={mode} options={modes} onChange={(next) => next !== mode && control(id, { action: 'mode', mode: next })} />
+            </div>
+            <div className="max-w-40">
+              <Select chip ariaLabel="Model" value={model ?? ''} options={models} onChange={(next) => next !== (model ?? '') && control(id, { action: 'model', model: next })} />
+            </div>
           </div>
           <div className="ml-auto flex items-center gap-2">
             {pct !== null && <span className="text-xs tabular-nums" title="Context used" style={{ color: pct >= 70 ? 'var(--git-modified)' : 'var(--color-fg-muted)' }}>{pct}%</span>}

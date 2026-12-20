@@ -74,6 +74,15 @@ describe('messages', () => {
     expect(api.claudeChatSend).not.toHaveBeenCalled()
   })
 
+  it('changes the permission mode from its menu', () => {
+    open()
+    fireEvent.click(screen.getByLabelText('Model'))
+    fireEvent.click(screen.getByLabelText('Permission mode'))
+    expect(screen.getAllByRole('listbox')).toHaveLength(1)
+    fireEvent.click(screen.getByRole('option', { name: 'Plan' }))
+    expect(api.claudeChatControl).toHaveBeenCalledWith(ID, { action: 'mode', mode: 'plan' })
+  })
+
   it('stops Claude on Escape', () => {
     open([], true)
     fireEvent.keyDown(box(), { key: 'Escape' })
