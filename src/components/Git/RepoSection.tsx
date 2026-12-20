@@ -18,10 +18,11 @@ import { useGitResetConfirm } from './useGitResetConfirm'
 import { ConfirmUndoCommitModal } from './ConfirmUndoCommitModal'
 import { ConfirmHardResetModal } from './ConfirmHardResetModal'
 import { GitResetPalette } from './GitResetPalette'
+import type { TextModel } from '../../../electron/textModelTypes'
 import { useCommitMessageSettingsStore } from '@/stores/commitMessageSettingsStore'
-import { ClaudeIcon } from '@/components/ActivityBar/ActivityBar'
+import { pickTextModelGif, TextModelIcon } from '@/components/ActivityBar/TextModelIcon'
 import { ContextMenuButton, ContextMenuDivider } from './ContextMenu'
-import { pickClaudeGif } from '@/assets/claudeGifs'
+import { resolveTextModel, textModelType } from '@/lib/textModels'
 import { useGitReposStore } from '@/stores/gitReposStore'
 import { useGitOpenReposStore } from '@/stores/gitOpenReposStore'
 import { useSidebarUiStore } from '@/stores/sidebarUiStore'
@@ -165,6 +166,8 @@ function SplitCommandButton({
   )
 }
 
+const COMMIT_MODEL_NAMES = { claude: 'Claude', codex: 'Codex', bridge: 'Bridge', llama: 'Llama' }
+
 export function RepoSection({ repo, showHeader }: { repo: string; showHeader: boolean }) {
   const selectedRepo = useGitReposStore((s) => s.selectedRepo)
   const selectRepo = useGitReposStore((s) => s.selectRepo)
@@ -210,20 +213,28 @@ export function RepoSection({ repo, showHeader }: { repo: string; showHeader: bo
   const commitMessageEnabled = useCommitMessageSettingsStore((s) => s.enabled)
   const commitMessageModel = useCommitMessageSettingsStore((s) => s.model)
   const commitMessagePrompt = useCommitMessageSettingsStore((s) => s.prompt)
+  const commitMessageRocky = useCommitMessageSettingsStore((s) => s.rules === 'rocky')
   const [generatingMessage, setGeneratingMessage] = useState(false)
   const [generatingGif, setGeneratingGif] = useState<string | null>(null)
 
   async function generateCommitMessage() {
     setGeneratingMessage(true)
-    setGeneratingGif(pickClaudeGif())
+    setGeneratingGif(pickTextModelGif(commitMessageModel, commitMessageRocky))
     setCommitMessageError(repo, null)
     try {
       const diff = await window.api.gitStagedDiff(repo)
-      const result = await window.api.commitMessageGenerate(diff, commitMessageModel, commitMessagePrompt)
+      let model: TextModel
+      try {
+        model = await resolveTextModel(commitMessageModel)
+      } catch (error) {
+        setCommitMessageError(repo, `${COMMIT_MESSAGE_ERROR} (${(error as Error).message})`)
+        return
+      }
+      const result = await window.api.commitMessageGenerate(diff, model, commitMessagePrompt, commitMessageRocky)
       if ('message' in result) {
         setCommitMessage(repo, result.message)
       } else {
-        setCommitMessageError(repo, result.error === 'auth' ? COMMIT_MESSAGE_LOGIN_ERROR : COMMIT_MESSAGE_ERROR)
+        setCommitMessageError(repo, result.error === 'auth' ? COMMIT_MESSAGE_LOGIN_ERROR : result.reason ? `${COMMIT_MESSAGE_ERROR} (${result.reason})` : COMMIT_MESSAGE_ERROR)
       }
     } catch (error) {
       console.error('commit message generation failed', error)
@@ -385,7 +396,7 @@ export function RepoSection({ repo, showHeader }: { repo: string; showHeader: bo
           {commitMessageEnabled && (
             <button
               type="button"
-              title="Generate commit message from staged changes with Claude"
+              title={`Generate commit message from staged changes with ${COMMIT_MODEL_NAMES[textModelType(commitMessageModel)]}`}
               disabled={generatingMessage || status.staged.length === 0}
               onClick={generateCommitMessage}
               className={[
@@ -400,7 +411,9 @@ export function RepoSection({ repo, showHeader }: { repo: string; showHeader: bo
                 // loop natively, so this just plays until the request resolves.
                 <img src={generatingGif} alt="Generating…" className="w-full h-full object-contain" />
               ) : (
-                <ClaudeIcon />
+                <span className={['flex [&>*]:max-h-5 [&>*]:max-w-5', generatingMessage ? 'animate-pulse' : ''].join(' ')}>
+                  <TextModelIcon model={commitMessageModel} rocky={commitMessageRocky} />
+                </span>
               )}
             </button>
           )}

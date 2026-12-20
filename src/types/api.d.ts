@@ -1,5 +1,8 @@
 import type { FileNode, GitStatus, GitCommitResult, GitDiffContent, GitAheadBehind, GitCommandAction, GitCommandPayload, GitBranchList, GitCommit, GitBranchDiff, GitFileBlame, SearchMatch } from './index'
+import type { ChatAnswer, ChatAttachment, ChatControl, ChatEvent } from '../../electron/claudeChatTypes'
+import type { SavedSession } from '../../electron/claudeSessions'
 import type { BrowserViewEvent } from '../../electron/browserViews'
+import type { CodexModelInfo, TextModel } from '../../electron/textModelTypes'
 import type { InlineEditStartPayload, InlineEditEvent } from '../../electron/inlineEdit'
 import type { LatestUsage, UsageSnapshot } from '../../electron/usagePoller'
 import type { UpdateInfo, UpdateCheckStatus } from '../../electron/updateChecker'
@@ -33,6 +36,8 @@ export type AssistantKind = 'claude' | 'bridge' | (string & {})
 
 // A sub-agent Claude starts as a session of its own. Mirrors
 // OpenAgentRequest in electron/videAgent.ts.
+export type { SavedSession }
+
 export interface VideAgentRequest {
   id: string
   parentId: string
@@ -338,6 +343,16 @@ declare global {
       claudeWrite: (instanceId: string, data: string) => void
       claudeResize: (instanceId: string, cols: number, rows: number) => void
       claudeKill: (instanceId: string) => void
+      // The chat view of a Claude session (electron/claudeChat.ts). Spawning it
+      // again on a running chat sends the conversation again.
+      claudeChatSpawn: (cwd: string, instanceId: string, kind?: AssistantKind, codexAgents?: boolean) => Promise<void>
+      // Moves the chat to that conversation, or else the project's last one that isn't open. False if it can't.
+      claudeChatContinue: (cwd: string, instanceId: string, kind?: AssistantKind, codexAgents?: boolean, sessionId?: string) => Promise<boolean>
+      claudeChatSessions: (cwd: string) => Promise<SavedSession[]>
+      claudeChatSend: (instanceId: string, text: string, attachments: ChatAttachment[]) => void
+      claudeChatAnswer: (instanceId: string, askId: string, answer: ChatAnswer) => void
+      claudeChatControl: (instanceId: string, control: ChatControl) => void
+      onClaudeChat: (cb: (instanceId: string, event: ChatEvent) => void) => () => void
       onClaudeData: (cb: (instanceId: string, data: string) => void) => () => void
       onClaudeSubagents: (cb: (instanceId: string, agents: SubagentInfo[]) => void) => () => void
       onClaudeBusy: (cb: (instanceId: string, busy: boolean) => void) => () => void
@@ -539,9 +554,11 @@ declare global {
 
       commitMessageGenerate: (
         diff: string,
-        model: string,
-        customPrompt: string
-      ) => Promise<{ message: string } | { error: 'auth' | 'failed' }>
+        model: TextModel,
+        customPrompt: string,
+        rocky: boolean
+      ) => Promise<{ message: string } | { error: 'auth' | 'failed'; reason?: string }>
+      codexModels: () => Promise<CodexModelInfo[]>
 
       inlineEditStart: (payload: InlineEditStartPayload) => void
       inlineEditCancel: () => void

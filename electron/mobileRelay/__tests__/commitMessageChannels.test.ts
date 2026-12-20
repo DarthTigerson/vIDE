@@ -24,9 +24,9 @@ describe('commitMessageChannels', () => {
       type: 'invoke',
       id: '1',
       method: 'commitMessage:generate',
-      args: [diff, 'claude-3-5-sonnet', 'Keep it short'],
+      args: [diff, 'claude-3-5-sonnet', 'Keep it short', true],
     })
     expect(res).toEqual({ type: 'response', id: '1', result: 'Fixed the bug' })
-    expect(commitMessageManager.generate).toHaveBeenCalledWith(99, diff, 'claude-3-5-sonnet', 'Keep it short')
+    expect(commitMessageManager.generate).toHaveBeenCalledWith(99, diff, 'claude-3-5-sonnet', 'Keep it short', true)
   })
 })

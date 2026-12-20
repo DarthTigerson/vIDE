@@ -15,7 +15,7 @@ import { llamaPhaseCode } from '@/lib/llamaProgress'
 // Activity rail: each assistant turn is a column of steps (reasoning, tool
 // calls, commentary) joined by a line, with the final answer below it.
 
-type Tone = 'accent' | 'muted' | 'ok' | 'warn' | 'err'
+export type Tone = 'accent' | 'muted' | 'ok' | 'warn' | 'err'
 
 const mix = (cssVar: string) => ({
   background: `color-mix(in srgb, var(${cssVar}) 16%, transparent)`,
@@ -32,7 +32,7 @@ const TONE: Record<Tone, CSSProperties> = {
   err: mix('--git-deleted'),
 }
 
-function Icon({ name }: { name: ToolIcon | 'spark' | 'dot' | 'x' | 'sliders' }) {
+export function Icon({ name }: { name: ToolIcon | 'spark' | 'dot' | 'x' | 'check' | 'sliders' }) {
   const p = { width: 12, height: 12, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2.2, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true }
   switch (name) {
     case 'spark': return <svg {...p}><path d="M12 2l2.4 5.6L20 10l-5.6 2.4L12 18l-2.4-5.6L4 10l5.6-2.4z" /></svg>
@@ -44,13 +44,14 @@ function Icon({ name }: { name: ToolIcon | 'spark' | 'dot' | 'x' | 'sliders' }) 
     case 'delete': return <svg {...p}><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg>
     case 'move': return <svg {...p}><path d="M5 12h14M13 6l6 6-6 6" /></svg>
     case 'x': return <svg {...p}><path d="M7 7l10 10M17 7 7 17" /></svg>
+    case 'check': return <svg {...p}><path d="m5 13 4 4L19 7" /></svg>
     case 'sliders': return <svg {...p}><path d="M4 18h4M4 12h10M4 6h16" /></svg>
     case 'dot': return <svg {...p}><circle cx="12" cy="12" r="2.5" fill="currentColor" stroke="none" /></svg>
     default: return <svg {...p}><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z" /></svg>
   }
 }
 
-function Spinner() {
+export function Spinner() {
   return (
     <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" aria-hidden>
       <circle cx="12" cy="12" r="8" fill="none" stroke="var(--color-border)" strokeWidth="2.6" />
@@ -59,10 +60,11 @@ function Spinner() {
   )
 }
 
-function Step({ tone, node, pulse, children }: { tone: Tone; node: ReactNode; pulse?: boolean; children: ReactNode }) {
+// `color` is any CSS colour, used in place of the tone's.
+export function Step({ tone, color, node, pulse, children }: { tone: Tone; color?: string; node: ReactNode; pulse?: boolean; children: ReactNode }) {
   return (
     <div className="bridge-step">
-      <div className={pulse ? 'bridge-node bridge-pulse' : 'bridge-node'} style={TONE[tone]}>{node}</div>
+      <div className={pulse ? 'bridge-node bridge-pulse' : 'bridge-node'} style={color ? { background: `color-mix(in srgb, ${color} 16%, transparent)`, color } : TONE[tone]}>{node}</div>
       <div className="min-w-0">{children}</div>
     </div>
   )
@@ -133,7 +135,7 @@ function ReasoningStep({ message, live }: { message: BridgeChatMessage; live: bo
 
 const MAX_PREVIEW_LINES = 12
 
-function DiffCard({ oldString, newString }: { oldString: string; newString: string }) {
+export function DiffCard({ oldString, newString }: { oldString: string; newString: string }) {
   const { lines } = editDiff(oldString, newString)
   const shown = lines.slice(0, MAX_PREVIEW_LINES)
   return (
@@ -155,7 +157,7 @@ function DiffCard({ oldString, newString }: { oldString: string; newString: stri
   )
 }
 
-function TextPreview({ text, tone }: { text: string; tone?: 'err' }) {
+export function TextPreview({ text, tone }: { text: string; tone?: 'err' }) {
   const lines = text.split('\n')
   const shown = lines.slice(0, MAX_PREVIEW_LINES).join('\n')
   return (
@@ -310,7 +312,7 @@ function CopyIcon({ copied }: { copied: boolean }) {
   )
 }
 
-function CopyButton({ text }: { text: string }) {
+export function CopyButton({ text }: { text: string }) {
   const [copied, setCopied] = useState(false)
   const copy = useCallback(() => {
     navigator.clipboard.writeText(text).then(() => {

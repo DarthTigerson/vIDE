@@ -9,7 +9,7 @@ import { useAppContribStore } from '@/apps/appContribStore'
 import type { AppInfo, StoreListing } from '@/types/api'
 import {
   GENERAL_SETTINGS_TAB_PATH, DISPLAY_TAB_PATH, SOUNDS_SETTINGS_TAB_PATH, EDITOR_SETTINGS_TAB_PATH, GIT_SETTINGS_TAB_PATH,
-  BROWSER_SETTINGS_TAB_PATH, CLAUDE_SETTINGS_TAB_PATH, CODEX_SETTINGS_TAB_PATH, BRIDGE_SETTINGS_TAB_PATH, GRAPHIFY_SETTINGS_TAB_PATH,
+  BROWSER_SETTINGS_TAB_PATH, MODELS_SETTINGS_TAB_PATH, CLAUDE_SETTINGS_TAB_PATH, CODEX_SETTINGS_TAB_PATH, BRIDGE_SETTINGS_TAB_PATH, GRAPHIFY_SETTINGS_TAB_PATH,
   MOBILE_SETTINGS_TAB_PATH, NOTES_SETTINGS_TAB_PATH,
   TODO_SETTINGS_TAB_PATH, LLAMA_SETTINGS_TAB_PATH, FILE_TREE_SETTINGS_TAB_PATH,
   AGENT_TOOLING_SETTINGS_TAB_PATH, buildStoreAppPath,
@@ -21,6 +21,7 @@ const ITEMS: { label: string; path: string }[] = [
   { label: 'Display', path: DISPLAY_TAB_PATH },
   { label: 'Sounds', path: SOUNDS_SETTINGS_TAB_PATH },
   { label: 'Site Tree', path: FILE_TREE_SETTINGS_TAB_PATH },
+  { label: 'Models', path: MODELS_SETTINGS_TAB_PATH },
   { label: 'Claude', path: CLAUDE_SETTINGS_TAB_PATH },
   { label: 'Codex', path: CODEX_SETTINGS_TAB_PATH },
   { label: 'Bridge', path: BRIDGE_SETTINGS_TAB_PATH },
@@ -45,9 +46,9 @@ describe('SettingsPanel', () => {
     for (const { label } of ITEMS) {
       expect(screen.getByRole('button', { name: label })).toBeTruthy()
     }
-    // 'General' is both a group label and an item label, so it appears twice.
-    expect(screen.getAllByText('General')).toHaveLength(2)
-    for (const group of ['Models', 'Source Control', 'Integrations', 'Productivity']) {
+    // These are both a group label and an item label, so they appear twice.
+    for (const label of ['General', 'Models']) expect(screen.getAllByText(label)).toHaveLength(2)
+    for (const group of ['Source Control', 'Integrations', 'Productivity']) {
       expect(screen.getByText(group)).toBeTruthy()
     }
   })

@@ -204,6 +204,13 @@ export function createMobileApi(wsUrl: string): Window['api'] {
     claudeWrite: doSend('claude:write'),
     claudeResize: doSend('claude:resize'),
     claudeKill: doSend('claude:kill'),
+    claudeChatSpawn: invoke('claude:chat-spawn'),
+    claudeChatContinue: invoke('claude:chat-continue'),
+    claudeChatSessions: invoke('claude:chat-sessions'),
+    claudeChatSend: doSend('claude:chat-send'),
+    claudeChatAnswer: doSend('claude:chat-answer'),
+    claudeChatControl: doSend('claude:chat-control'),
+    onClaudeChat: on('claude:chat'),
     onClaudeData: on('claude:data'),
     onClaudeBusy: on('claude:busy'),
     onClaudeDone: on('claude:done'),
@@ -293,6 +300,7 @@ export function createMobileApi(wsUrl: string): Window['api'] {
 
     // commitMessage — mirrors electron/mobileRelay/channels/commitMessageChannels.ts
     commitMessageGenerate: invoke('commitMessage:generate'),
+    codexModels: invoke('codex:models'),
 
     // inlineEdit — mirrors electron/mobileRelay/channels/inlineEditChannels.ts
     inlineEditStart: invoke('inlineEdit:start'),

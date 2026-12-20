@@ -125,6 +125,22 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.send('claude:write', instanceId, data),
   claudeResize: (instanceId: string, cols: number, rows: number) =>
     ipcRenderer.send('claude:resize', instanceId, cols, rows),
+  claudeChatSpawn: (cwd: string, instanceId: string, kind?: string, codexAgents?: boolean) =>
+    ipcRenderer.invoke('claude:chat-spawn', cwd, instanceId, kind, codexAgents),
+  claudeChatContinue: (cwd: string, instanceId: string, kind?: string, codexAgents?: boolean, sessionId?: string) =>
+    ipcRenderer.invoke('claude:chat-continue', cwd, instanceId, kind, codexAgents, sessionId),
+  claudeChatSessions: (cwd: string) => ipcRenderer.invoke('claude:chat-sessions', cwd),
+  claudeChatSend: (instanceId: string, text: string, attachments: unknown[]) =>
+    ipcRenderer.send('claude:chat-send', instanceId, text, attachments),
+  claudeChatAnswer: (instanceId: string, askId: string, answer: unknown) =>
+    ipcRenderer.send('claude:chat-answer', instanceId, askId, answer),
+  claudeChatControl: (instanceId: string, control: unknown) =>
+    ipcRenderer.send('claude:chat-control', instanceId, control),
+  onClaudeChat: (cb: (instanceId: string, event: unknown) => void) => {
+    const handler = (_: unknown, instanceId: string, event: unknown) => cb(instanceId, event)
+    ipcRenderer.on('claude:chat', handler)
+    return () => ipcRenderer.removeListener('claude:chat', handler)
+  },
   claudeKill: (instanceId: string) =>
     ipcRenderer.send('claude:kill', instanceId),
   onClaudeData: (cb: (instanceId: string, data: string) => void) => {
@@ -516,10 +532,11 @@ contextBridge.exposeInMainWorld('api', {
     return () => ipcRenderer.removeListener('autocomplete:state', handler)
   },
 
-  commitMessageGenerate: (diff: string, model: string, customPrompt: string) =>
-    ipcRenderer.invoke('commitMessage:generate', diff, model, customPrompt) as Promise<
-      { message: string } | { error: 'auth' | 'failed' }
+  commitMessageGenerate: (diff: string, model: import('./textModelTypes').TextModel, customPrompt: string, rocky: boolean) =>
+    ipcRenderer.invoke('commitMessage:generate', diff, model, customPrompt, rocky) as Promise<
+      { message: string } | { error: 'auth' | 'failed'; reason?: string }
     >,
+  codexModels: () => ipcRenderer.invoke('codex:models') as Promise<import('./textModelTypes').CodexModelInfo[]>,
 
   inlineEditStart: (payload: import('./inlineEdit').InlineEditStartPayload) =>
     ipcRenderer.send('inlineEdit:start', payload),

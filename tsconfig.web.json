@@ -18,6 +18,8 @@
     "electron/ignoredSegments.ts",
     "electron/searchShared.ts",
     "electron/searchTypes.ts",
+    "electron/claudeChatTypes.ts",
+    "electron/claudeChatItems.ts",
     "electron/autocomplete/catalog.ts",
     "electron/storeRegistry.ts",
     "electron/apps/appManifest.ts",

@@ -6,6 +6,8 @@ import { useGitReposStore } from '@/stores/gitReposStore'
 import { useGitStore, emptyRepoGitState, COMMIT_MESSAGE_LOGIN_ERROR } from '@/stores/gitStore'
 import { useCommitMessageSettingsStore } from '@/stores/commitMessageSettingsStore'
 import { CLAUDE_WORKING_GIFS } from '@/assets/claudeGifs'
+import { CODEX_WORKING_GIFS } from '@/assets/codexGifs'
+import { ROCKY_WORKING_GIFS } from '@/assets/rockyGifs'
 import type { GitStatus } from '@/types/index'
 
 const staged: GitStatus = {
@@ -31,7 +33,7 @@ beforeEach(() => {
       '/proj': { ...emptyRepoGitState, status: staged, commandStatus: 'idle', commitMessage: '', commitError: null },
     },
   })
-  useCommitMessageSettingsStore.setState({ enabled: true, model: 'claude-sonnet-5', prompt: '' })
+  useCommitMessageSettingsStore.setState({ enabled: true, model: 'claude-sonnet-5', prompt: '', rules: 'none' })
 })
 
 afterEach(() => {
@@ -61,7 +63,7 @@ describe('GitPanel — generate commit message', () => {
 
     await waitFor(() => expect(useGitStore.getState().repos['/proj'].commitMessage).toBe('Fix the login bug'))
     expect(window.api.gitStagedDiff).toHaveBeenCalledWith('/proj')
-    expect(window.api.commitMessageGenerate).toHaveBeenCalledWith('diff --git a/x b/x', 'claude-sonnet-5', '')
+    expect(window.api.commitMessageGenerate).toHaveBeenCalledWith('diff --git a/x b/x', 'claude-sonnet-5', '', false)
   })
 
   it('passes the configured model and custom prompt through', async () => {
@@ -73,7 +75,8 @@ describe('GitPanel — generate commit message', () => {
     expect(window.api.commitMessageGenerate).toHaveBeenCalledWith(
       'diff --git a/x b/x',
       'claude-opus-5',
-      'Always mention the ticket number'
+      'Always mention the ticket number',
+      false
     )
   })
 
@@ -194,5 +197,28 @@ describe('GitPanel — generate commit message', () => {
     )
 
     randomSpy.mockRestore()
+  })
+
+  it.each([
+    ['codex:gpt-x', 'none', { codex: 'gpt-x' }, CODEX_WORKING_GIFS],
+    ['codex:', 'rocky', { codex: '' }, ROCKY_WORKING_GIFS],
+    ['claude-opus-5', 'rocky', 'claude-opus-5', ROCKY_WORKING_GIFS],
+  ] as const)('runs %s with rules %s and plays the matching animation', async (model, rules, sent, gifs) => {
+    useCommitMessageSettingsStore.setState({ model, rules })
+    window.api.commitMessageGenerate = vi.fn(() => new Promise<never>(() => {})) as any
+    render(<GitPanel />)
+    const button = screen.getByTitle(/^Generate commit message/)
+    fireEvent.click(button)
+    await waitFor(() => expect(window.api.commitMessageGenerate).toHaveBeenCalledWith('diff --git a/x b/x', sent, '', rules === 'rocky'))
+    expect(gifs).toContain(button.querySelector('img')?.getAttribute('src'))
+  })
+
+  it('says why a model that is not set up could not write one', async () => {
+    useCommitMessageSettingsStore.setState({ model: 'llama:gone' })
+    render(<GitPanel />)
+    fireEvent.click(screen.getByTitle(/^Generate commit message/))
+    await waitFor(() => expect(useGitStore.getState().repos['/proj'].commitMessageError)
+      .toBe('Could not generate a commit message (This model is no longer available)'))
+    expect(window.api.commitMessageGenerate).not.toHaveBeenCalled()
   })
 })

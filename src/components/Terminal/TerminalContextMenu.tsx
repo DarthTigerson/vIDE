@@ -43,7 +43,8 @@ function MenuButton({ children, hint, disabled, onClick }: {
 // `onCopy` replaces the default Copy action and keeps the row enabled with no
 // xterm selection: the Claude panel uses it when Claude Code owns the mouse
 // (fullscreen TUI), where Claude Code has already copied the highlight itself.
-export function TerminalContextMenu({ x, y, selection, terminalId, onPaste, onCopy, copyPasteOnly, onClose }: {
+// `switchView` adds a row that shows a Claude session in its other view.
+export function TerminalContextMenu({ x, y, selection, terminalId, onPaste, onCopy, copyPasteOnly, switchView, onClose }: {
   x: number
   y: number
   selection: string
@@ -51,6 +52,7 @@ export function TerminalContextMenu({ x, y, selection, terminalId, onPaste, onCo
   onPaste?: (text: string) => void
   onCopy?: () => void
   copyPasteOnly?: boolean
+  switchView?: { label: string; onClick: () => void }
   onClose: () => void
 }) {
   useCoverNativeViews()
@@ -115,6 +117,12 @@ export function TerminalContextMenu({ x, y, selection, terminalId, onPaste, onCo
       >
         Send to Claude
       </MenuButton>}
+      {switchView && (
+        <>
+          <div className="my-1 h-px bg-border" />
+          <MenuButton onClick={() => { onClose(); switchView.onClick() }}>{switchView.label}</MenuButton>
+        </>
+      )}
       {terminalId && !copyPasteOnly && (
         <>
           <div className="my-1 h-px bg-border" />

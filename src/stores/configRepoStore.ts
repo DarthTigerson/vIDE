@@ -21,7 +21,7 @@ export const CATEGORY_PREFIXES: Record<string, string[]> = {
   models: [
     // No 'vide:autocomplete:' — autocomplete settings are per machine
     // (autocompleteSettingsStore.ts).
-    'vide:enabledModels', 'vide:bridge:',
+    'vide:enabledModels', 'vide:claude:', 'vide:bridge:',
     'vide:llama:', 'vide:llamaModels', 'vide:notificationSound:',
   ],
   // 'vide:gitpage:' is the Git Page store app (formerly the built-in remote launcher).

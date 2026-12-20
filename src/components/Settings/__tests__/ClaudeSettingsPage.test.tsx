@@ -2,10 +2,9 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
 import { ClaudeSettingsPage } from '../ClaudeSettingsPage'
+import { useClaudeSettingsStore } from '@/stores/claudeSettingsStore'
 import { useModelSettingsStore } from '@/stores/modelSettingsStore'
-import { useInlineEditSettingsStore } from '@/stores/inlineEditSettingsStore'
 import { useUsagePassiveSettingsStore } from '@/stores/usagePassiveSettingsStore'
-import { useCommitMessageSettingsStore } from '@/stores/commitMessageSettingsStore'
 import { useEditorStore } from '@/stores/editorStore'
 import { USAGE_GRAPH_TAB_PATH } from '@/components/Settings/paths'
 
@@ -23,9 +22,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   useModelSettingsStore.setState({ enabled: { claude: true, bridge: true } })
-  useInlineEditSettingsStore.setState({ enabled: true, model: 'claude-sonnet-5' })
   useUsagePassiveSettingsStore.setState({ enabled: false, initialized: false })
-  useCommitMessageSettingsStore.setState({ enabled: false, model: 'claude-sonnet-5', prompt: '' })
 })
 
 describe('ClaudeSettingsPage general section', () => {
@@ -42,64 +39,23 @@ describe('ClaudeSettingsPage general section', () => {
   })
 })
 
+describe('ClaudeSettingsPage chat view', () => {
+  it('is off by default, and is remembered once turned on', () => {
+    render(<ClaudeSettingsPage />)
+    const toggle = screen.getByRole('switch', { name: 'Chat view (Beta)' })
+    expect(toggle).toHaveAttribute('aria-checked', 'false')
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute('aria-checked', 'true')
+    expect(localStorage.getItem('vide:claude:chatView')).toBe('true')
+    useClaudeSettingsStore.getState().setChatView(false)
+  })
+})
+
 describe('ClaudeSettingsPage autocomplete', () => {
   it('has no autocomplete section: autocomplete runs locally, set up in Settings › Editor', () => {
     render(<ClaudeSettingsPage />)
     expect(screen.queryByRole('heading', { name: 'Inline autocomplete' })).toBeNull()
     expect(screen.queryByRole('switch', { name: 'Inline Autocomplete' })).toBeNull()
-  })
-})
-
-describe('ClaudeSettingsPage inline edit section', () => {
-  it('reflects the current enabled state', () => {
-    useInlineEditSettingsStore.setState({ enabled: false })
-    render(<ClaudeSettingsPage />)
-    expect(screen.getByRole('switch', { name: 'Inline Edit (Cmd+K)' })).toHaveAttribute('aria-checked', 'false')
-  })
-
-  it('toggles inline edit on click', () => {
-    render(<ClaudeSettingsPage />)
-    fireEvent.click(screen.getByRole('switch', { name: 'Inline Edit (Cmd+K)' }))
-    expect(useInlineEditSettingsStore.getState().enabled).toBe(false)
-  })
-
-  it('reflects the current model selection', () => {
-    useInlineEditSettingsStore.setState({ model: 'claude-opus-5' })
-    render(<ClaudeSettingsPage />)
-    expect(screen.getByLabelText('Inline Edit Model')).toHaveTextContent('Opus 5')
-  })
-
-  it('updates the model when changed', () => {
-    render(<ClaudeSettingsPage />)
-    fireEvent.click(screen.getByLabelText('Inline Edit Model'))
-    fireEvent.click(screen.getByRole('option', { name: 'Haiku 4.5' }))
-    expect(useInlineEditSettingsStore.getState().model).toBe('claude-haiku-4-5-20251001')
-  })
-})
-
-describe('ClaudeSettingsPage commit messages section', () => {
-  it('reflects the current enabled state', () => {
-    useCommitMessageSettingsStore.setState({ enabled: true })
-    render(<ClaudeSettingsPage />)
-    expect(screen.getByRole('switch', { name: 'Commit Messages' })).toHaveAttribute('aria-checked', 'true')
-  })
-
-  it('toggles on click', () => {
-    render(<ClaudeSettingsPage />)
-    fireEvent.click(screen.getByRole('switch', { name: 'Commit Messages' }))
-    expect(useCommitMessageSettingsStore.getState().enabled).toBe(true)
-  })
-
-  it('reflects the current model selection', () => {
-    useCommitMessageSettingsStore.setState({ model: 'claude-opus-5' })
-    render(<ClaudeSettingsPage />)
-    expect(screen.getByLabelText('Commit Message Model')).toHaveTextContent('Opus 5')
-  })
-
-  it('updates the prompt when changed, leaving empty as the default sentinel', () => {
-    render(<ClaudeSettingsPage />)
-    fireEvent.change(screen.getByLabelText('Prompt'), { target: { value: 'Always mention the ticket number' } })
-    expect(useCommitMessageSettingsStore.getState().prompt).toBe('Always mention the ticket number')
   })
 })
 

@@ -34,6 +34,11 @@ vi.mock('../multiRepoPaths', async (importOriginal) => ({
   isMultiRepoProject: isMultiRepoMock,
 }))
 
+const { chatMock, trustedMock, lastSessionMock, listSessionsMock } = vi.hoisted(() => ({ lastSessionMock: vi.fn(), listSessionsMock: vi.fn(), chatMock: vi.fn(), trustedMock: vi.fn(async () => true) }))
+vi.mock('../claudeSessions', () => ({ lastSession: lastSessionMock, listSessions: listSessionsMock, sessionsDir: (cwd: string) => cwd }))
+vi.mock('../claudeChat', () => ({ CHAT_FLAGS: '--chat-flags', ClaudeChat: function (options: unknown) { return chatMock(options) } }))
+vi.mock('../claudeTrust', () => ({ isTrustedFolder: trustedMock }))
+
 import { ClaudeManager, ECHO_WINDOW_MS, IDLE_TIMEOUT_MS } from '../claude'
 
 beforeEach(() => {
@@ -887,5 +892,103 @@ describe('ClaudeManager opening a conversation that runs in the background', () 
     first.emitExit(1)
 
     expect(spawnMock).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('ClaudeManager chat view', async () => {
+  const fs = await import('fs')
+  const os = await import('os')
+  const path = await import('path')
+  let dir: string
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vide-chat-'))
+    spawnMock.mockReset().mockImplementation(() => fakePty())
+    chatMock.mockReset().mockImplementation(() => ({ pid: 1, kill: vi.fn(), write: vi.fn(), resize: vi.fn(), replay: vi.fn(), modeFlag: ' --permission-mode manual' }))
+    trustedMock.mockReset().mockResolvedValue(true)
+  })
+  afterEach(() => fs.rmSync(dir, { recursive: true, force: true }))
+
+  function session() {
+    new ClaudeManager(undefined, dir).registerHandlers()
+    fs.writeFileSync(path.join(dir, 'a.json'), JSON.stringify({ session_id: 'abc-123', transcript_path: path.join(dir, 'a.json') }))
+    const win = fakeWin(90)
+    return {
+      win,
+      chat: () => handlers['claude:chat-spawn']({ sender: win }, '/project', 'a', 'claude'),
+      terminal: () => handlers['claude:spawn']({ sender: win }, '/project', 'a', 'attach', 'claude'),
+    }
+  }
+
+  it('hands the conversation over in both directions, stopping the other view', async () => {
+    const { chat, terminal } = session()
+    await terminal()
+    const pty = spawnMock.mock.results[0].value
+    await chat()
+    expect(pty.kill).toHaveBeenCalled()
+    expect(chatMock.mock.calls[0][0].command).toMatch(/claude --resume abc-123 .*--chat-flags$/)
+    await terminal()
+    expect(chatMock.mock.results[0].value.kill).toHaveBeenCalled()
+    // In the mode picked in the chat, not the user's default one.
+    expect(spawnMock.mock.calls[1][1][1]).toMatch(/claude --resume abc-123 .*--permission-mode manual$/)
+  })
+
+  it('only sends the conversation again when the window reloads', async () => {
+    const { chat } = session()
+    await chat()
+    await chat()
+    expect(chatMock).toHaveBeenCalledOnce()
+    expect(chatMock.mock.results[0].value.replay).toHaveBeenCalled()
+  })
+
+  it('ignores what a replaced chat still reports', async () => {
+    const { win, chat, terminal } = session()
+    await chat()
+    const { emit, onExit } = chatMock.mock.calls[0][0]
+    await terminal()
+    win.webContents.send.mockClear()
+    emit({ type: 'exit', message: 'x' })
+    onExit()
+    expect(win.webContents.send).not.toHaveBeenCalled()
+  })
+
+  it('moves a chat to the last conversation that is not open', async () => {
+    const { win, chat } = session()
+    await chat()
+    fs.writeFileSync(path.join(dir, 'old-1.jsonl'), '')
+    const next = (sessionId?: string) => handlers['claude:chat-continue']({ sender: win }, dir, 'a', 'claude', false, sessionId)
+    lastSessionMock.mockResolvedValue(null)
+    expect(await next()).toBe(false)
+    expect(chatMock.mock.results[0].value.kill).not.toHaveBeenCalled()
+
+    lastSessionMock.mockResolvedValue('old-1')
+    expect(await next()).toBe(true)
+    expect(lastSessionMock).toHaveBeenLastCalledWith(dir, new Map([['abc-123', 'a']]))
+    expect(chatMock.mock.results[0].value.kill).toHaveBeenCalled()
+    expect(chatMock.mock.calls[1][0].command).toMatch(/claude --resume old-1 .*--chat-flags$/)
+  })
+
+  it('moves a chat to a picked conversation, unless it is open or gone', async () => {
+    const { win, chat } = session()
+    await chat()
+    fs.writeFileSync(path.join(dir, 'old-1.jsonl'), '')
+    fs.writeFileSync(path.join(dir, 'abc-123.jsonl'), '')
+    const pick = (sessionId: string) => handlers['claude:chat-continue']({ sender: win }, dir, 'a', 'claude', false, sessionId)
+    expect(await pick('abc-123')).toBe(false)
+    expect(await pick('gone')).toBe(false)
+    expect(await pick('../old-1')).toBe(false)
+    expect(chatMock).toHaveBeenCalledTimes(1)
+
+    listSessionsMock.mockResolvedValue([{ id: 'abc-123' }, { id: 'old-1' }])
+    expect(await handlers['claude:chat-sessions']({ sender: win }, dir)).toEqual([{ id: 'abc-123', openIn: 'a' }, { id: 'old-1' }])
+    expect(await pick('old-1')).toBe(true)
+    expect(chatMock.mock.calls[1][0].command).toMatch(/claude --resume old-1 /)
+  })
+
+  it('starts nothing in a folder the user has not trusted', async () => {
+    trustedMock.mockResolvedValue(false)
+    const { win, chat } = session()
+    await chat()
+    expect(chatMock).not.toHaveBeenCalled()
+    expect(win.webContents.send).toHaveBeenCalledWith('claude:chat', 'a', expect.objectContaining({ type: 'exit' }))
   })
 })

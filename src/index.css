@@ -975,6 +975,8 @@ body {
   --git-deleted: #f87171;
   --git-wash: 10%;
   --git-word: 22%;
+  /* Steps of a Claude chat that only look at something. */
+  --chat-look: #6aa5dc;
 }
 /* Darker hues for light themes. Luuk Light is secretly dark, so it keeps the
    dark values. Custom colours and Strength (Settings > Git) override these as
@@ -983,6 +985,7 @@ body {
   --git-added: #16a34a;
   --git-modified: #d97706;
   --git-deleted: #dc2626;
+  --chat-look: #2563a8;
 }
 .git-gutter-added { color: var(--git-added) !important; font-weight: 600; }
 .git-gutter-modified { color: var(--git-modified) !important; font-weight: 600; }

@@ -1,6 +1,7 @@
 import { BrowserWindow } from 'electron'
 import { registerChannel } from '../dispatch'
 import type { ClaudeManager } from '../../claude'
+import type { ChatAnswer, ChatAttachment, ChatControl } from '../../claudeChatTypes'
 
 // Claude session channels, mirroring the ipcMain wiring in
 // electron/claude.ts's ClaudeManager.registerHandlers() — same channel
@@ -19,5 +20,16 @@ export function registerClaudeRelayChannels(claudeManager: ClaudeManager, win: B
   registerChannel('claude:write', (instanceId: string, data: string) => claudeManager.write(win, instanceId, data))
   registerChannel('claude:resize', (instanceId: string, cols: number, rows: number) =>
     claudeManager.resize(win, instanceId, cols, rows))
+  registerChannel('claude:chat-spawn', (cwd: string, instanceId: string, kind?: string) =>
+    claudeManager.spawnChat(win, cwd, instanceId, kind))
+  registerChannel('claude:chat-continue', (cwd: string, instanceId: string, kind?: string, _codexAgents?: boolean, sessionId?: string) =>
+    claudeManager.continueChat(win, cwd, instanceId, kind, false, sessionId))
+  registerChannel('claude:chat-sessions', (cwd: string) => claudeManager.chatSessions(cwd))
+  registerChannel('claude:chat-send', (instanceId: string, text: string, attachments: ChatAttachment[]) =>
+    claudeManager.chatOf(win, instanceId)?.send(text, attachments))
+  registerChannel('claude:chat-answer', (instanceId: string, askId: string, answer: ChatAnswer) =>
+    claudeManager.chatOf(win, instanceId)?.answer(askId, answer))
+  registerChannel('claude:chat-control', (instanceId: string, control: ChatControl) =>
+    claudeManager.chatOf(win, instanceId)?.handleControl(control))
   registerChannel('claude:kill', (instanceId: string) => claudeManager.kill(win, instanceId))
 }

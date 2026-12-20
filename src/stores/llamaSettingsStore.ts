@@ -5,14 +5,22 @@ const AGENT_MODE_ON_LAUNCH_KEY = 'vide:llama:agentModeOnLaunch'
 const TOOL_CALL_LIMIT_KEY = 'vide:llama:toolCallLimit'
 
 function getBool(key: string, def: boolean): boolean {
-  const value = localStorage.getItem(key)
-  return value === null ? def : value === 'true'
+  try {
+    const value = localStorage.getItem(key)
+    return value === null ? def : value === 'true'
+  } catch {
+    return def
+  }
 }
 
 function getNumber(key: string, def: number): number {
-  const value = localStorage.getItem(key)
-  const n = Number(value)
-  return value === null || isNaN(n) ? def : n
+  try {
+    const value = localStorage.getItem(key)
+    const n = Number(value)
+    return value === null || isNaN(n) ? def : n
+  } catch {
+    return def
+  }
 }
 
 interface LlamaSettingsStore {

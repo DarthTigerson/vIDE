@@ -1,0 +1,175 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { ClaudeChat } from '../ClaudeChat'
+import { groupChat } from '../claudeToolView'
+import { useClaudeChatStore } from '@/stores/claudeChatStore'
+import { useClaudeStore } from '@/stores/claudeStore'
+import { useFontSizeStore } from '@/stores/fontSizeStore'
+import { useInstanceFontSizeStore } from '@/stores/instanceFontSizeStore'
+import type { ChatEvent, ChatItem } from '../../../../electron/claudeChatTypes'
+
+const ID = 'chat-1'
+const api = { claudeChatSpawn: vi.fn(), claudeChatSend: vi.fn(), claudeChatAnswer: vi.fn(), claudeChatControl: vi.fn(), claudeWrite: vi.fn(), sessionSave: vi.fn() }
+const receive = (event: ChatEvent) => useClaudeChatStore.getState().receive(ID, event)
+const onSwitch = vi.fn()
+
+function open(items: ChatItem[] = [], busy = false) {
+  useClaudeChatStore.getState().start('/project', ID, 'claude')
+  receive({ type: 'reset', items, asks: [], busy, info: { mode: 'default', commands: [{ name: 'compact', description: 'Shorten' }, { name: 'context', description: 'Usage' }] } })
+  return render(<ClaudeChat id={ID} kind="claude" cwd="/project" onSwitchToTerminal={onSwitch} />)
+}
+const box = () => screen.getByLabelText('Message Claude') as HTMLTextAreaElement
+const panel = (container: HTMLElement) => container.firstElementChild as HTMLElement
+
+beforeEach(() => {
+  Object.values(api).forEach((fn) => fn.mockReset())
+  onSwitch.mockReset()
+  ;(window as any).api = { ...(window as any).api, ...api }
+  useClaudeChatStore.setState({ chats: {} })
+  useClaudeStore.setState({ instances: [{ id: ID, kind: 'claude', hue: '#fff', view: 'chat' }], activeInstanceId: ID, busyByInstance: {}, waitingByInstance: {}, titleByInstance: {}, pendingInjection: null })
+  useInstanceFontSizeStore.getState().resetAll()
+  useFontSizeStore.setState({ fontSize: 10 })
+})
+afterEach(() => {
+  cleanup()
+  useFontSizeStore.setState({ fontSize: 13 })
+})
+
+describe('font size', () => {
+  it('zooms only this panel on Cmd and = - 0', () => {
+    const { container } = open()
+    const zoom = () => Number((panel(container).style as any).zoom)
+    expect(zoom()).toBe(1)
+    fireEvent.keyDown(box(), { key: '=', metaKey: true })
+    fireEvent.keyDown(box(), { key: '=', metaKey: true })
+    expect(zoom()).toBe(1.2)
+    fireEvent.keyDown(box(), { key: '-', metaKey: true })
+    expect(zoom()).toBe(1.1)
+    fireEvent.keyDown(box(), { key: '0', metaKey: true })
+    expect(zoom()).toBe(1)
+    expect(useFontSizeStore.getState().fontSize).toBe(10)
+  })
+
+  it('leaves Cmd+Shift for the app-wide size', () => {
+    open()
+    expect(fireEvent.keyDown(box(), { key: '+', metaKey: true, shiftKey: true })).toBe(true)
+    expect(useInstanceFontSizeStore.getState().overrides).toEqual({})
+  })
+})
+
+describe('messages', () => {
+  it('sends on Enter and empties the box', () => {
+    open()
+    fireEvent.change(box(), { target: { value: 'Hello' } })
+    fireEvent.keyDown(box(), { key: 'Enter' })
+    expect(api.claudeChatSend).toHaveBeenCalledWith(ID, 'Hello', [])
+    expect(box().value).toBe('')
+  })
+
+  it('completes a command before sending it', () => {
+    open()
+    fireEvent.change(box(), { target: { value: '/comp' } })
+    fireEvent.keyDown(box(), { key: 'Enter' })
+    expect(box().value).toBe('/compact ')
+    expect(api.claudeChatSend).not.toHaveBeenCalled()
+  })
+
+  it('changes the permission mode from its menu', () => {
+    open()
+    fireEvent.click(screen.getByLabelText('Model'))
+    fireEvent.click(screen.getByLabelText('Permission mode'))
+    expect(screen.getAllByRole('listbox')).toHaveLength(1)
+    fireEvent.click(screen.getByRole('option', { name: 'Plan' }))
+    expect(api.claudeChatControl).toHaveBeenCalledWith(ID, { action: 'mode', mode: 'plan' })
+  })
+
+  it('stops Claude on Escape', () => {
+    open([], true)
+    fireEvent.keyDown(box(), { key: 'Escape' })
+    expect(api.claudeChatControl).toHaveBeenCalledWith(ID, { action: 'interrupt' })
+  })
+
+  it('refuses a picture that is too large until it is removed', async () => {
+    open()
+    const file = new File(['x'], 'big.png', { type: 'image/png' })
+    Object.defineProperty(file, 'size', { value: 8 * 1024 * 1024 })
+    fireEvent.change(box(), { target: { value: 'Look' } })
+    fireEvent.paste(box(), { clipboardData: { files: [file] } })
+    await screen.findByText(/over the 5 MB limit/)
+    expect((screen.getByLabelText('Send') as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.click(screen.getByLabelText('Remove big.png'))
+    expect((screen.getByLabelText('Send') as HTMLButtonElement).disabled).toBe(false)
+  })
+})
+
+describe('requests', () => {
+  it('pins an approval and sends the answer', () => {
+    open([], true)
+    receive({ type: 'ask', ask: { id: 'r', tool: 'Bash', input: { command: 'npm test' }, canAlways: true } })
+    cleanup()
+    render(<ClaudeChat id={ID} kind="claude" cwd="/project" onSwitchToTerminal={onSwitch} />)
+    expect(screen.getByText('$ npm test')).toBeTruthy()
+    fireEvent.click(screen.getByText('Always allow'))
+    expect(api.claudeChatAnswer).toHaveBeenCalledWith(ID, 'r', { allow: true, always: true })
+  })
+
+  it('answers a question with the picked option', () => {
+    open([], true)
+    cleanup()
+    receive({ type: 'ask', ask: { id: 'q', tool: 'AskUserQuestion', input: {}, canAlways: false, questions: [{ question: 'Drink?', options: [{ label: 'Tea' }, { label: 'Coffee' }] }] } })
+    render(<ClaudeChat id={ID} kind="claude" cwd="/project" onSwitchToTerminal={onSwitch} />)
+    expect((screen.getByText('Answer') as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.click(screen.getByText('Tea'))
+    fireEvent.click(screen.getByText('Answer'))
+    expect(api.claudeChatAnswer).toHaveBeenCalledWith(ID, 'q', { allow: true, answers: { 'Drink?': 'Tea' } })
+  })
+})
+
+describe('turns', () => {
+  const ran = (n: number): ChatItem => ({ kind: 'tool', id: `t${n}`, name: 'Bash', input: { command: `c${n}` }, status: 'done' })
+  it('folds routine steps once the turn is over and keeps the edit and the answer', () => {
+    open([
+      { kind: 'user', id: 'u', text: 'Fix it' }, ran(1), ran(2), ran(3),
+      { kind: 'tool', id: 'e', name: 'Edit', input: { file_path: '/project/src/a.ts', old_string: 'old', new_string: 'new' }, status: 'done' },
+      { kind: 'text', id: 'a', text: 'Fixed.' }, { kind: 'end', id: 'end', ms: 2000 },
+    ])
+    expect(screen.getByText('3 routine steps')).toBeTruthy()
+    expect(screen.getByText('ran 3')).toBeTruthy()
+    expect(screen.getByText('+1')).toBeTruthy()
+    expect(screen.getByText('−1')).toBeTruthy()
+    expect(screen.getByText('Edited').closest('details')).toBeNull()
+    expect(screen.getByText('Fixed.')).toBeTruthy()
+    expect(screen.getByText('Worked 2.0s · 1 file changed')).toBeTruthy()
+  })
+
+  it('keeps what Claude wrote before it was stopped', () => {
+    open([ran(1), ran(2), ran(3), { kind: 'text', id: 'a', text: 'Half an answer' }, { kind: 'note', id: 'n', text: 'Stopped' }])
+    expect(screen.getByText('Half an answer').closest('details')).toBeNull()
+    expect(screen.getByText('Stopped').closest('details')).toBeNull()
+  })
+
+  it('keeps a finished answer apart from what comes after it', () => {
+    const groups = groupChat([
+      { kind: 'text', id: 'a', text: 'Fixed.' }, { kind: 'end', id: 'end', ms: 5 }, { kind: 'note', id: 'n', text: 'Set model' },
+    ])
+    expect(groups).toMatchObject([{ answer: [{ id: 'a' }], steps: [], ms: 5 }, { answer: [], steps: [{ id: 'n' }] }])
+  })
+})
+
+it('switches views, keeping the session, and saves the choice', () => {
+  open()
+  fireEvent.click(screen.getByLabelText('Switch to Terminal'))
+  expect(onSwitch).toHaveBeenCalled()
+  useClaudeStore.getState().setSessionView('/project', ID, 'terminal')
+  expect(useClaudeStore.getState().instances).toEqual([{ id: ID, kind: 'claude', hue: '#fff' }])
+  expect(useClaudeChatStore.getState().chats[ID]).toBeUndefined()
+  useClaudeStore.getState().setSessionView('/project', ID, 'chat')
+  expect(api.sessionSave).toHaveBeenLastCalledWith('/project', { agentSessions: [{ id: ID, kind: 'claude', hue: '#fff', view: 'chat' }] })
+})
+
+it('runs Compact and Clear in the chat', () => {
+  open()
+  useClaudeStore.getState().compact()
+  expect(api.claudeChatSend).toHaveBeenCalledWith(ID, '/compact', [])
+  expect(api.claudeWrite).not.toHaveBeenCalled()
+})

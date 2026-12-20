@@ -5,11 +5,13 @@ import { create } from 'zustand'
 import type { AssistantKind, SubagentInfo, VideAgentRequest } from '@/types/api'
 import { hueForInstanceIndex, nextHueForInstances } from '@/lib/claudeInstanceHues'
 import { cleanSessionTitle } from '@/lib/claudeSessionName'
-import { agentModeOnLaunchFor, isBridgeLike, isCliKind, isCodexKind, isTerminalKind, llamaConnectionFor } from '@/lib/agentKinds'
+import { agentModeOnLaunchFor, isBridgeLike, isClaudeLike, isCliKind, isCodexKind, isTerminalKind, llamaConnectionFor } from '@/lib/agentKinds'
 import { newSubSessions } from '@/lib/subSessions'
 import { pendingTerminalCommands } from '@/lib/pendingTerminalCommands'
 import { clearLiveTerminal } from '@/lib/liveTerminals'
 import { useBridgeStore } from './bridgeStore'
+import { useClaudeChatStore } from './claudeChatStore'
+import { useClaudeSettingsStore } from './claudeSettingsStore'
 import { codexAgentsEnabled } from './modelSettingsStore'
 
 const AGENT_BAR_COLLAPSED_KEY = 'vide-agent-bar-collapsed'
@@ -37,6 +39,10 @@ export interface AgentSession {
   // The Claude session that started this one as a sub-agent (Codex or a
   // terminal, electron/videAgent.ts): its row is nested under that session.
   parentId?: string
+  // Claude only: shown as vIDE's own chat (ClaudeChat) instead of the CLI's
+  // terminal. Starts as Settings › Claude says (claudeSettingsStore); saved
+  // only when it differs from that.
+  view?: 'chat'
 }
 
 // Older name, kept so existing imports keep compiling.
@@ -44,9 +50,12 @@ export type ClaudeInstance = AgentSession
 
 const ROCKY_CLI_KINDS: Record<string, AssistantKind> = { claude: 'rocky', codex: 'rocky-codex' }
 
+const defaultView = () => (useClaudeSettingsStore.getState().chatView ? 'chat' : 'terminal')
+
 function createInstance(kind: AssistantKind, hue: string, rocky = false): AgentSession {
   const session: AgentSession = { id: crypto.randomUUID(), kind: (rocky && ROCKY_CLI_KINDS[kind]) || kind, hue }
   if (rocky && isBridgeLike(kind)) session.rocky = true
+  if (isClaudeLike(session.kind) && defaultView() === 'chat') session.view = 'chat'
   return session
 }
 
@@ -60,6 +69,7 @@ function parseSaved(raw: unknown, defaultKind?: AssistantKind): AgentSession[] {
     if (typeof inst.name === 'string' && inst.name) session.name = inst.name
     if (inst.rocky === true && isBridgeLike(kind)) session.rocky = true
     if (typeof inst.parentId === 'string') session.parentId = inst.parentId
+    if ((inst.view ?? defaultView()) === 'chat' && isClaudeLike(kind)) session.view = 'chat'
     return [session]
   })
 }
@@ -70,7 +80,9 @@ function parseSaved(raw: unknown, defaultKind?: AssistantKind): AgentSession[] {
 // back after a relaunch as a fresh one in the same place in the bar.
 // Except a sub-agent's: without its command it would be an empty shell.
 function persist(cwd: string, sessions: AgentSession[]) {
-  const agentSessions = sessions.filter((inst) => !(inst.parentId && isTerminalKind(inst.kind)))
+  const agentSessions = sessions
+    .filter((inst) => !(inst.parentId && isTerminalKind(inst.kind)))
+    .map(({ view = 'terminal', ...inst }) => (isClaudeLike(inst.kind) && view !== defaultView() ? { ...inst, view } : inst))
   window.api.sessionSave(cwd, { agentSessions })
 }
 
@@ -141,6 +153,16 @@ interface ClaudeState {
   setSubagents: (instanceId: string, agents: SubagentInfo[]) => void
   setTitle: (instanceId: string, rawTitle: string) => void
   renameInstance: (cwd: string, id: string, name: string) => void
+  // Shows a Claude session as a chat or as its terminal. Chat.tsx then starts
+  // the other view, which picks the conversation up where this one left it.
+  setSessionView: (cwd: string, id: string, view: 'chat' | 'terminal') => void
+  // The same, picked by the user from a menu: the Settings › Claude toggle
+  // follows, so new sessions open this way too. Other open ones stay.
+  switchSessionView: (cwd: string, id: string, view: 'chat' | 'terminal') => void
+  // The Settings › Claude toggle: new sessions open this way, and open ones
+  // switch too, except those at work or asking something, as switching
+  // restarts Claude. cwd is null when no project is open.
+  setChatView: (cwd: string | null, on: boolean) => void
 }
 
 export function selectActiveSession(s: Pick<ClaudeState, 'instances' | 'activeInstanceId'>): AgentSession | undefined {
@@ -165,7 +187,10 @@ function canShowUsage(active: AgentSession | undefined): boolean {
 function endSession(inst: AgentSession) {
   if (isBridgeLike(inst.kind)) useBridgeStore.getState().closeConversation(inst.id)
   else if (isTerminalKind(inst.kind)) window.api.termKill(inst.id)
-  else window.api.claudeKill(inst.id)
+  else {
+    window.api.claudeKill(inst.id)
+    useClaudeChatStore.getState().drop(inst.id)
+  }
 }
 
 // Codex takes text and Enter arriving together for a paste and leaves the
@@ -173,6 +198,7 @@ function endSession(inst: AgentSession) {
 const CODEX_ENTER_DELAY_MS = 300
 
 function runSlashCommand(session: AgentSession, command: string) {
+  if (session.view === 'chat') return useClaudeChatStore.getState().send(session.id, command)
   if (!isCodexKind(session.kind)) return window.api.claudeWrite(session.id, `${command}\r`)
   window.api.claudeWrite(session.id, command)
   setTimeout(() => window.api.claudeWrite(session.id, '\r'), CODEX_ENTER_DELAY_MS)
@@ -240,6 +266,36 @@ export const useClaudeStore = create<ClaudeState>((set, get) => ({
     persist(cwd, nextInstances)
   },
 
+  setSessionView: (cwd, id, view) => {
+    const current = get().instances.find((inst) => inst.id === id)
+    if (!current || !isClaudeLike(current.kind) || (current.view ?? 'terminal') === view) return
+    const nextInstances = get().instances.map((inst) => {
+      if (inst.id !== id) return inst
+      const { view: _old, ...rest } = inst
+      return view === 'chat' ? { ...rest, view } : rest
+    })
+    if (view === 'terminal') useClaudeChatStore.getState().drop(id)
+    get().setWaiting(id, false)
+    set({ instances: nextInstances })
+    persist(cwd, nextInstances)
+  },
+
+  switchSessionView: (cwd, id, view) => {
+    // First, as what is saved for each session depends on it.
+    useClaudeSettingsStore.getState().setChatView(view === 'chat')
+    get().setSessionView(cwd, id, view)
+  },
+
+  setChatView: (cwd, on) => {
+    useClaudeSettingsStore.getState().setChatView(on)
+    if (!cwd) return
+    const { instances, busyByInstance, waitingByInstance, setSessionView } = get()
+    instances
+      .filter(({ id }) => !busyByInstance[id] && !waitingByInstance[id])
+      .forEach(({ id }) => setSessionView(cwd, id, on ? 'chat' : 'terminal'))
+    persist(cwd, get().instances)
+  },
+
   loadInstancesFromSession: (data) => {
     const fromAgent = parseSaved(data?.agentSessions)
     const saved = fromAgent.length > 0 ? fromAgent : parseSaved(data?.claudeInstances, 'claude')
@@ -301,15 +357,25 @@ export const useClaudeStore = create<ClaudeState>((set, get) => ({
   },
 
   previousSession: (cwd) => {
-    if (!isCliKind(selectActiveSession(get())?.kind)) return
+    const active = selectActiveSession(get())
+    if (!active || !isCliKind(active.kind)) return
+    if (active.view === 'chat') {
+      void useClaudeChatStore.getState().continueSession(cwd, active.id, active.kind)
+      return
+    }
     set((s) => ({ restartToken: s.restartToken + 1 }))
     window.api.claudeSpawn(cwd, get().activeInstanceId, 'continue', selectActiveSession(get())?.kind, codexAgentsEnabled())
   },
 
   resumeSession: (cwd) => {
-    if (!isCliKind(selectActiveSession(get())?.kind)) return
+    const active = selectActiveSession(get())
+    if (!active || !isCliKind(active.kind)) return
+    if (active.view === 'chat') {
+      useClaudeChatStore.getState().pickSession(cwd, active.id, active.kind)
+      return
+    }
     set((s) => ({ restartToken: s.restartToken + 1 }))
-    window.api.claudeSpawn(cwd, get().activeInstanceId, 'resume', selectActiveSession(get())?.kind, codexAgentsEnabled())
+    window.api.claudeSpawn(cwd, get().activeInstanceId, 'resume', active.kind, codexAgentsEnabled())
   },
 
   setActiveInstance: (id) => {

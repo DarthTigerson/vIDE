@@ -1,4 +1,6 @@
 import { useInlineEditStore } from '@/stores/inlineEditStore'
+import { resolveTextModel, textModelType } from './textModels'
+import type { TextModel } from '../../electron/textModelTypes'
 
 let nextRequestId = 0
 
@@ -31,15 +33,15 @@ export function startInlineEdit(params: {
 }): void {
   const requestId = generateRequestId()
   useInlineEditStore.getState().startGenerating(requestId, params.instruction)
-  window.api.inlineEditStart({
-    requestId,
-    prefix: params.prefix,
-    suffix: params.suffix,
-    selection: params.selection,
-    instruction: params.instruction,
-    language: params.language,
-    model: params.model,
-  })
+  const { model, ...request } = params
+  const send = (resolved: TextModel) => window.api.inlineEditStart({ requestId, ...request, model: resolved })
+  if (textModelType(model) === 'claude') return send(model)
+  // A llama model's server may have to start first.
+  resolveTextModel(model).then(
+    // Not when it was cancelled or asked again meanwhile.
+    (resolved) => { if (useInlineEditStore.getState().requestId === requestId) send(resolved) },
+    (err: Error) => useInlineEditStore.getState().fail(requestId, err.message),
+  )
 }
 
 export function cancelInlineEdit(): void {

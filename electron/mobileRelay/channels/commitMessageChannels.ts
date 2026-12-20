@@ -1,6 +1,8 @@
 import type { BrowserWindow } from 'electron'
 import { registerChannel } from '../dispatch'
 import type { CommitMessageManager } from '../../commitMessage'
+import { listCodexModels } from '../../textModels'
+import type { TextModel } from '../../textModelTypes'
 
 // CommitMessage channel, mirroring the ipcMain wiring in
 // electron/commitMessage.ts's CommitMessageManager.registerHandlers() — same
@@ -11,6 +13,7 @@ import type { CommitMessageManager } from '../../commitMessage'
 // (threaded through RelayChannelDeps), not a private instance owned by this
 // file.
 export function registerCommitMessageRelayChannels(commitMessageManager: CommitMessageManager, win: BrowserWindow): void {
-  registerChannel('commitMessage:generate', (diff: string, model: string, customPrompt: string) =>
-    commitMessageManager.generate(win.id, diff, model, customPrompt))
+  registerChannel('commitMessage:generate', (diff: string, model: TextModel, customPrompt: string, rocky?: boolean) =>
+    commitMessageManager.generate(win.id, diff, model, customPrompt, rocky))
+  registerChannel('codex:models', () => listCodexModels())
 }

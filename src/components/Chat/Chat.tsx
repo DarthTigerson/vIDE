@@ -11,12 +11,15 @@ import { useInstanceFontSizeStore } from '@/stores/instanceFontSizeStore'
 import { useDisplayStore, type PanelStyle } from '@/stores/displayStore'
 import { usePeekEventStore } from '@/stores/peekEventStore'
 import { BridgeChat } from './BridgeChat'
+import { ClaudeChat } from './ClaudeChat'
+import { ensureLlamaServer } from '@/lib/ensureLlamaServer'
+import { useClaudeChatStore } from '@/stores/claudeChatStore'
 import { toLaunchConfig, useLlamaModelsStore } from '@/stores/llamaModelsStore'
 import { useLlamaStore } from '@/stores/llamaStore'
 import { useLlamaSettingsStore } from '@/stores/llamaSettingsStore'
 import { newSubSessions } from '@/lib/subSessions'
 import { codexAgentsEnabled } from '@/stores/modelSettingsStore'
-import { agentLabel, isBridgeLike, isCliKind, isLlamaKind, isTerminalKind, llamaConnectionFor, llamaModelId } from '@/lib/agentKinds'
+import { agentLabel, isBridgeLike, isClaudeLike, isCliKind, isLlamaKind, isTerminalKind, llamaConnectionFor, llamaModelId } from '@/lib/agentKinds'
 import type { AssistantKind } from '@/types/api'
 import { TerminalTab } from '@/components/Terminal/TerminalTab'
 import { TerminalContextMenu } from '@/components/Terminal/TerminalContextMenu'
@@ -94,45 +97,15 @@ export function Chat() {
   const llamaServerRunning = useLlamaStore((s) => (isLlama ? s.runs[llamaModelId(activeKind)]?.running ?? false : false))
   // Claude and Codex sessions own an xterm/PTY here; Bridge/llama render BridgeChat;
   // terminal sessions render a plain TerminalTab each.
-  const cliInstances = instances.filter((inst) => isCliKind(inst.kind))
+  const cliInstances = instances.filter((inst) => isCliKind(inst.kind) && inst.view !== 'chat')
+  // Claude sessions switched to vIDE's own chat have no terminal.
+  const isChatActive = activeSession?.view === 'chat'
   const terminalSessions = instances.filter((inst) => isTerminalKind(inst.kind))
   const isTerminalActive = isTerminalKind(activeKind)
 
   // Auto-launch the llama server when sending a message if it isn't running.
-  // Health-checks first so a server started externally (or in a prior session)
-  // is discovered without a redundant relaunch.
   const llamaBeforeSend = useCallback(async () => {
-    const modelId = llamaModelId(activeKind)
-    const model = useLlamaModelsStore.getState().models.find((m) => m.id === modelId)
-    if (!model?.enabled) return
-
-    const healthUrl = `http://${model.host}:${model.port}/health`
-
-    // Fast path: server already reachable — just sync the run state so the UI
-    // shows the green dot, then proceed immediately.
-    try {
-      const probe = await fetch(healthUrl, { signal: AbortSignal.timeout(1500) })
-      if (probe.ok) {
-        const runs = useLlamaStore.getState().runs
-        if (!runs[modelId]?.running) {
-          useLlamaStore.setState((s) => ({
-            runs: { ...s.runs, [modelId]: { ...(s.runs[modelId] ?? { output: '', error: null, exitCode: null }), running: true } },
-          }))
-        }
-        return
-      }
-    } catch {}
-
-    // Server not reachable — launch it, then poll until ready (up to 60 s).
-    useLlamaStore.getState().startModel(modelId, toLaunchConfig(model))
-
-    for (let i = 0; i < 120; i++) {
-      await new Promise((r) => setTimeout(r, 500))
-      try {
-        const resp = await fetch(healthUrl, { signal: AbortSignal.timeout(1000) })
-        if (resp.ok) return
-      } catch {}
-    }
+    await ensureLlamaServer(llamaModelId(activeKind))
   }, [activeKind])
   const usageOpen = useClaudeStore((s) => s.usageOpen)
   const costOpen = useClaudeStore((s) => s.costOpen)
@@ -169,6 +142,27 @@ export function Chat() {
   useEffect(() => {
     activeInstanceRef.current = activeInstanceId
   }, [activeInstanceId])
+
+  // Chats run in the background like terminals do, with the same low-RAM
+  // exception (see the next effect).
+  useEffect(() => {
+    if (!projectRoot) return
+    const { chats: known, start, drop } = useClaudeChatStore.getState()
+    // Right after a project switch `instances` is still the old project's:
+    // its chats end here rather than start again in the new folder.
+    const old = Object.keys(known).filter((id) => known[id].cwd !== projectRoot || !instances.some((inst) => inst.id === id))
+    old.forEach((id) => {
+      drop(id)
+      window.api.claudeKill(id)
+    })
+    instances.forEach(({ id, kind, view }) => {
+      if (view === 'chat' && !old.includes(id) && (!isLowRam() || id === activeInstanceId)) start(projectRoot, id, kind)
+    })
+  }, [projectRoot, instances, activeInstanceId])
+
+  const switchView = useCallback((id: string, view: 'chat' | 'terminal') => {
+    if (projectRoot) useClaudeStore.getState().switchSessionView(projectRoot, id, view)
+  }, [projectRoot])
 
   useEffect(() => {
     // Not "instances.length === 0" — every instance can now be closed, and
@@ -328,7 +322,9 @@ export function Chat() {
       terminal.host.remove()
       delete terminalsRef.current[id]
       clearCliDraft(id)
-      window.api.claudeKill(id)
+      // Switched to a chat: starting that stops the terminal's CLI, and a kill
+      // from here could hit the chat instead.
+      if (!instances.some((inst) => inst.id === id)) window.api.claudeKill(id)
     })
 
     const activeTerminal = terminalsRef.current[activeInstanceId]
@@ -342,7 +338,7 @@ export function Chat() {
   }, [projectRoot, instances, activeInstanceId])
 
   useEffect(() => {
-    if (isBridgeLikeActive) return
+    if (isBridgeLikeActive || isChatActive) return
     if (isTerminalActive) {
       // Pasted at the prompt, not run — the user decides whether to hit Enter.
       const injection = useClaudeStore.getState().pendingInjection
@@ -368,7 +364,7 @@ export function Chat() {
     if (focusToken === seenFocusTokenRef.current) return
     seenFocusTokenRef.current = focusToken
     terminal.xterm.focus()
-  }, [focusToken, activeKind, activeInstanceId])
+  }, [focusToken, activeKind, activeInstanceId, isChatActive])
 
   useEffect(() => {
     Object.values(terminalsRef.current).forEach((terminal) => {
@@ -460,7 +456,7 @@ export function Chat() {
           <div
             ref={containerRef}
             className="flex-1 overflow-hidden p-1"
-            style={{ display: isBridgeLikeActive || isTerminalActive ? 'none' : 'block' }}
+            style={{ display: isBridgeLikeActive || isTerminalActive || isChatActive ? 'none' : 'block' }}
             onContextMenu={(event) => {
               event.preventDefault()
               const instanceId = activeInstanceRef.current
@@ -486,6 +482,8 @@ export function Chat() {
               onPaste={pasteIntoClaude}
               onCopy={menu.appOwnsMouse ? showCopyNotice : undefined}
               copyPasteOnly
+              switchView={isClaudeLike(instances.find((inst) => inst.id === menu.instanceId)?.kind)
+                ? { label: 'Switch to Chat (Beta)', onClick: () => switchView(menu.instanceId, 'chat') } : undefined}
               onClose={closeMenu}
             />
           )}
@@ -504,6 +502,17 @@ export function Chat() {
               />
             </div>
           ))}
+          {activeSession && isChatActive && (
+            <div className="flex-1 overflow-hidden">
+              <ClaudeChat
+                key={activeSession.id}
+                id={activeSession.id}
+                kind={activeKind}
+                cwd={projectRoot}
+                onSwitchToTerminal={() => switchView(activeSession.id, 'terminal')}
+              />
+            </div>
+          )}
           {activeSession && isBridgeLikeActive && (
             <div className="flex-1 overflow-hidden">
               {isLlama && !llamaModel ? (
