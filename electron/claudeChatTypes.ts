@@ -24,7 +24,7 @@ export type ChatItem =
       result?: string
       images?: ChatImage[]
     }
-  | { kind: 'note'; id: string; text: string; tone?: 'error' }
+  | { kind: 'note'; id: string; text: string; tone?: 'ok' | 'error' }
   | { kind: 'compacted'; id: string }
   | { kind: 'end'; id: string; ms: number }
 

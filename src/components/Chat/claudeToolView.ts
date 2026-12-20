@@ -66,6 +66,15 @@ export function isKeptStep(item: ChatItem): boolean {
   return item.kind === 'tool' && item.status === 'done' && (editsOf(item.name, item.input).length > 0 || item.name === 'Write' || !!item.images?.length)
 }
 
+// What the folded steps were, e.g. "read 2" and "ran 3".
+export function countSteps(items: ChatItem[]): { icon: ToolView['icon']; label: string }[] {
+  const of = (icon: ToolView['icon']) => items.filter((i) => i.kind === 'tool' && describeClaudeTool(i.name, i.input, '').icon === icon).length
+  return ([['read', 'read'], ['search', 'searched'], ['run', 'ran']] as const)
+    .map(([icon, verb]) => ({ icon, label: `${verb} ${of(icon)}`, count: of(icon) }))
+    .filter((s) => s.count > 0)
+    .map(({ icon, label }) => ({ icon, label }))
+}
+
 export function changedFiles(items: ChatItem[]): number {
   const files = items.flatMap((i) =>
     i.kind === 'tool' && i.status === 'done' && ['Edit', 'MultiEdit', 'Write', 'NotebookEdit'].includes(i.name)

@@ -48,7 +48,8 @@ function userText(id: string, raw: string, rawImages: RawImage[]): RawItem[] {
   if (output !== undefined) return output ? [{ kind: 'note', id, text: clip(stripAnsi(output), MAX_RESULT) }] : []
   if (text.startsWith('<task-notification>')) {
     const summary = tag(text, 'summary')
-    return summary ? [{ kind: 'note', id, text: summary }] : []
+    const tone = ({ completed: 'ok', failed: 'error' } as const)[tag(text, 'status') ?? '']
+    return summary ? [{ kind: 'note', id, text: summary, ...(tone ? { tone } : {}) }] : []
   }
   if (text.startsWith('<local-command-caveat>')) return []
   if (!text && rawImages.length === 0) return []

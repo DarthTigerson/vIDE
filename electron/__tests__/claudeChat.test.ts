@@ -39,6 +39,7 @@ describe('ChatItems', () => {
     const reader = new ChatItems()
     expect(reader.read(user('1', '<command-name>/model</command-name><command-args>opus</command-args>'))).toEqual([{ kind: 'user', id: '1', text: '/model opus' }])
     expect(reader.read(user('2', '<local-command-stdout>Set model</local-command-stdout>'))).toEqual([{ kind: 'note', id: '2', text: 'Set model' }])
+    expect(reader.read(user('3', '<task-notification><status>failed</status><summary>Tests failed</summary></task-notification>'))).toEqual([{ kind: 'note', id: '3', text: 'Tests failed', tone: 'error' }])
     expect(reader.read(user('3', [{ type: 'text', text: '[Request interrupted by user]' }]))).toEqual([{ kind: 'note', id: '3', text: 'Stopped' }])
     expect(reader.read(user('4', 'x', { isMeta: true }))).toEqual([])
     expect(reader.read(user('5', '<system-reminder>x</system-reminder>'))).toEqual([])

@@ -125,6 +125,9 @@ describe('turns', () => {
       { kind: 'text', id: 'a', text: 'Fixed.' }, { kind: 'end', id: 'end', ms: 2000 },
     ])
     expect(screen.getByText('3 routine steps')).toBeTruthy()
+    expect(screen.getByText('ran 3')).toBeTruthy()
+    expect(screen.getByText('+1')).toBeTruthy()
+    expect(screen.getByText('−1')).toBeTruthy()
     expect(screen.getByText('Edited').closest('details')).toBeNull()
     expect(screen.getByText('Fixed.')).toBeTruthy()
     expect(screen.getByText('Worked 2.0s · 1 file changed')).toBeTruthy()

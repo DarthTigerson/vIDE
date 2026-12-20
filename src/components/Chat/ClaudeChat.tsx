@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type CSSProperties, type DragEvent, type KeyboardEvent, type ReactNode } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import type { AssistantKind } from '@/types/api'
@@ -12,8 +12,9 @@ import { COMPACT_PROSE_CLASSES } from '@/components/Viewer/proseClasses'
 import { TerminalContextMenu } from '@/components/Terminal/TerminalContextMenu'
 import { useEditorStore } from '@/stores/editorStore'
 import { ComposerLight, CopyButton, DiffCard, Icon, Spinner, Step, TextPreview } from './BridgeChat'
-import { formatDuration } from './bridgeToolView'
-import { changedFiles, describeClaudeTool, editsOf, groupChat, isKeptStep, type ToolItem } from './claudeToolView'
+import { ClaudeIcon, RockyIcon } from '@/components/ActivityBar/ActivityBar'
+import { editDiff, formatDuration, type ToolIcon } from './bridgeToolView'
+import { changedFiles, countSteps, describeClaudeTool, editsOf, groupChat, isKeptStep, type ToolItem } from './claudeToolView'
 import { createFilePathActivateHandler, openUrlInBrowserTab } from './terminalLinks'
 
 const MODES = [
@@ -29,6 +30,11 @@ const SELECT = 'h-7 max-w-36 rounded-md border border-border bg-bg px-1 text-xs 
 const ICON_BUTTON = 'flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-fg-muted transition-colors hover:bg-white/5 hover:text-fg'
 // A step folds only when that saves something.
 const MIN_FOLDED = 3
+
+// Each kind of step has its colour; edits are green (tone 'ok'). What Claude says
+// and its other tools take the session's own colour, set on the panel.
+const SESSION_COLOR = 'var(--chat-session)'
+const STEP_COLOR: Partial<Record<ToolIcon, string>> = { read: 'var(--chat-look)', search: 'var(--chat-look)', run: 'rgb(var(--color-accent))' }
 
 const openPath = createFilePathActivateHandler()
 
@@ -91,6 +97,7 @@ const ToolStep = memo(function ToolStep({ item, cwd, waiting }: { item: ToolItem
   const [allImages, setAllImages] = useState(false)
   const view = describeClaudeTool(item.name, item.input, cwd)
   const edits = editsOf(item.name, item.input)
+  const changed = edits.map((e) => editDiff(e.oldString, e.newString))
   const running = item.status === 'running'
   const failed = item.status === 'error'
   const file = typeof item.input.file_path === 'string' ? item.input.file_path : undefined
@@ -99,6 +106,7 @@ const ToolStep = memo(function ToolStep({ item, cwd, waiting }: { item: ToolItem
   return (
     <Step
       tone={waiting ? 'warn' : failed ? 'err' : !running && view.icon === 'edit' ? 'ok' : 'muted'}
+      color={waiting || failed || view.icon === 'edit' ? undefined : STEP_COLOR[view.icon] ?? SESSION_COLOR}
       node={running && !waiting ? <Spinner /> : <Icon name={failed ? 'x' : view.icon} />}
       pulse={waiting}
     >
@@ -109,6 +117,12 @@ const ToolStep = memo(function ToolStep({ item, cwd, waiting }: { item: ToolItem
         {view.target && (file
           ? <PathChip path={view.target} range={view.range} onOpen={() => void openPath(new MouseEvent('click'), file)} />
           : <span className="truncate text-fg-muted">{view.target}</span>)}
+        {!waiting && !failed && changed.length > 0 && (
+          <span className="ml-auto shrink-0 font-mono text-[0.75rem]">
+            <span style={{ color: 'var(--git-added)' }}>+{changed.reduce((n, d) => n + d.added, 0)}</span>{' '}
+            <span style={{ color: 'var(--git-deleted)' }}>−{changed.reduce((n, d) => n + d.removed, 0)}</span>
+          </span>
+        )}
         {(waiting || failed) && (
           <span className="ml-auto shrink-0 text-[0.75rem]" style={{ color: `var(${failed ? '--git-deleted' : '--git-modified'})` }}>
             {failed ? 'failed' : 'waiting for you'}
@@ -151,10 +165,10 @@ function ChatStep({ item, cwd, asks }: { item: ChatItem; cwd: string; asks: Chat
       </Step>
     )
   }
-  if (item.kind === 'text') return <Step tone="muted" node={<Icon name="dot" />}><div className="[&_*]:text-xs!"><Markdown>{item.text}</Markdown></div></Step>
+  if (item.kind === 'text') return <Step tone="muted" color={SESSION_COLOR} node={<Icon name="dot" />}><div className="[&_*]:text-xs!"><Markdown>{item.text}</Markdown></div></Step>
   if (item.kind === 'note') {
     return (
-      <Step tone={item.tone === 'error' ? 'err' : 'muted'} node={<Icon name={item.tone === 'error' ? 'x' : 'dot'} />}>
+      <Step tone={item.tone === 'error' ? 'err' : item.tone ?? 'muted'} node={<Icon name={item.tone === 'error' ? 'x' : item.tone ? 'check' : 'dot'} />}>
         <div className="select-text whitespace-pre-wrap break-words text-xs leading-[1.375rem] text-fg-muted">{item.text}</div>
       </Step>
     )
@@ -184,7 +198,14 @@ const Turn = memo(function Turn({ group, cwd, live, asks }: {
     <div className="flex flex-col gap-2.5 self-stretch">
       {fold && (
         <details className="rounded-lg border border-border px-2.5 py-1.5">
-          <summary className="cursor-pointer text-xs text-fg-muted hover:text-fg">{folded.length} routine steps</summary>
+          <summary className="cursor-pointer text-xs text-fg-muted hover:text-fg">
+            <span className="align-middle">{folded.length} routine steps</span>
+            {countSteps(folded).map(({ icon, label }) => (
+              <span key={icon} className="ml-3 inline-flex items-center gap-1 whitespace-nowrap align-middle">
+                <span style={{ color: STEP_COLOR[icon] }}><Icon name={icon} /></span>{label}
+              </span>
+            ))}
+          </summary>
           <div className="mt-2 flex flex-col">{folded.map(step)}</div>
         </details>
       )}
@@ -484,6 +505,7 @@ function Composer({ id, busy }: { id: string; busy: boolean }) {
 export function ClaudeChat({ id, kind, cwd, onSwitchToTerminal }: { id: string; kind: AssistantKind; cwd: string; onSwitchToTerminal: () => void }) {
   const chat = useClaudeChatStore((s) => s.chats[id])
   const busy = useClaudeStore((s) => s.busyByInstance[id] ?? false)
+  const hue = useClaudeStore((s) => s.instances.find((i) => i.id === id)?.hue)
   const title = useClaudeStore((s) => s.instances.find((i) => i.id === id)?.name ?? s.titleByInstance[id])
   const globalSize = useFontSizeStore((s) => s.fontSize)
   const ownSize = useInstanceFontSizeStore((s) => s.overrides[id])
@@ -541,7 +563,7 @@ export function ClaudeChat({ id, kind, cwd, onSwitchToTerminal }: { id: string; 
     <div
       // Everything inside is sized in rem, which follows the app-wide size;
       // zoom adds this panel's own on top.
-      style={{ zoom: (ownSize ?? globalSize) / globalSize }}
+      style={{ zoom: (ownSize ?? globalSize) / globalSize, '--chat-session': hue ?? 'rgb(var(--color-accent))' } as CSSProperties}
       tabIndex={-1}
       className={`@container flex h-full flex-col outline-hidden ${dragging ? 'bg-white/5' : ''}`}
       onKeyDown={onKeyDown}
@@ -554,6 +576,7 @@ export function ClaudeChat({ id, kind, cwd, onSwitchToTerminal }: { id: string; 
       }}
     >
       <div className="flex items-center gap-2.5 border-b border-border px-3 py-2">
+        <span className="shrink-0">{kind === 'rocky' ? <RockyIcon color={hue} /> : <ClaudeIcon color={hue} />}</span>
         <div className="min-w-0 flex-1">
           <div className="truncate text-[0.8125rem] font-semibold text-fg">{title || 'New conversation'}</div>
           <div className="text-[0.75rem] text-fg-muted">{kind === 'rocky' ? 'Rocky Code' : 'Claude'}</div>
