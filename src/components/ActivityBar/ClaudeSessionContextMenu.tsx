@@ -121,7 +121,7 @@ export function ClaudeSessionContextMenu({
             className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-xs text-fg-muted transition-colors hover:bg-white/5 hover:text-fg"
           >
             <PreviousSessionIcon />
-            Continue Previous Session
+            Continue Last Session
           </button>
           <button
             type="button"
@@ -129,7 +129,7 @@ export function ClaudeSessionContextMenu({
             className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-xs text-fg-muted transition-colors hover:bg-white/5 hover:text-fg"
           >
             <ResumeSessionIcon />
-            Resume Session…
+            Continue a Session…
           </button>
         </>
       ) : !isTerminal && (

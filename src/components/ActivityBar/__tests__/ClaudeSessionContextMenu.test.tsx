@@ -13,8 +13,8 @@ const props = {
 describe('ClaudeSessionContextMenu', () => {
   it('Claude sessions get Continue/Resume/Compact', () => {
     render(<ClaudeSessionContextMenu {...props} kind="claude" />)
-    expect(screen.getByText('Continue Previous Session')).toBeInTheDocument()
-    expect(screen.getByText('Resume Session…')).toBeInTheDocument()
+    expect(screen.getByText('Continue Last Session')).toBeInTheDocument()
+    expect(screen.getByText('Continue a Session…')).toBeInTheDocument()
     expect(screen.getByText('Compact')).toBeInTheDocument()
     expect(screen.queryByText('Restore Previous Conversation')).toBeNull()
   })
@@ -22,14 +22,14 @@ describe('ClaudeSessionContextMenu', () => {
   it('Bridge/llama sessions get Restore Previous Conversation and vIDE Compact', () => {
     render(<ClaudeSessionContextMenu {...props} kind="llama:q1" />)
     expect(screen.getByText('Restore Previous Conversation')).toBeInTheDocument()
-    expect(screen.queryByText('Continue Previous Session')).toBeNull()
+    expect(screen.queryByText('Continue Last Session')).toBeNull()
     expect(screen.getByText('Compact')).toBeInTheDocument()
     expect(screen.getByText('Clear')).toBeInTheDocument()
   })
 
   it('terminal sessions get only Rename, Clear and the Close options', () => {
     render(<ClaudeSessionContextMenu {...props} kind="terminal" />)
-    for (const gone of ['Continue Previous Session', 'Resume Session…', 'Restore Previous Conversation', 'Compact']) {
+    for (const gone of ['Continue Last Session', 'Continue a Session…', 'Restore Previous Conversation', 'Compact']) {
       expect(screen.queryByText(gone)).toBeNull()
     }
     expect(screen.getByText('Rename…')).toBeInTheDocument()
