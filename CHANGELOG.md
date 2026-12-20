@@ -1,4 +1,11 @@
 # vIDE
+## v0.4.3 (2026-12-20)
+- **Chat view for Claude (Beta)**: Claude sessions can now run in vIDE's own chat instead of the terminal. Each step Claude takes has its own icon, edits show as diffs with the number of lines added and removed, and Claude's questions and permission requests come with buttons. Attach, paste or drop in images, and pick the model and permission mode under the message box. The terminal stays the default: turn the chat on in Settings > Claude, or right-click a session and choose Switch to Chat (Beta). You can switch back at any time and keep the conversation
+- **Continue earlier sessions in the chat view**: right-click a session and choose Continue Last Session, or Continue a Session… for a searchable list of the project's earlier conversations. A conversation that is already open is marked, and picking it takes you there
+- **Models page**: Settings > Models is the new home for Inline Edit and commit messages, which were on the Claude page. Both can now use Codex, Bridge or Llama models as well as Claude, once those are turned on in their own settings. Commit messages can also be written in Rocky's voice
+- The right-click menu of terminal sessions now uses the same names, Continue Last Session and Continue a Session…
+
+
 ## v0.4.2 (2026-12-20)
 - **Selection bar**: highlight code with the mouse and a small bar appears next to it, with icons to send it to the active model, change it with Inline Edit, or have it explained. Explain asks straight away, and is off while the model is working. The same icons are at the top of the editor's right-click menu. Turn the bar off in Settings > Editor
 - **Inline Edit redesigned**: the proposed change now shows in the code itself, with removed lines in red and new ones in green. When there are several changes, accept or reject each one on its own, or all at once. The box where you describe the change has a model menu, and Up and Down bring back your earlier requests
