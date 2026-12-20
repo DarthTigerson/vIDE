@@ -161,7 +161,7 @@ export function Chat() {
   }, [projectRoot, instances, activeInstanceId])
 
   const switchView = useCallback((id: string, view: 'chat' | 'terminal') => {
-    if (projectRoot) useClaudeStore.getState().setSessionView(projectRoot, id, view)
+    if (projectRoot) useClaudeStore.getState().switchSessionView(projectRoot, id, view)
   }, [projectRoot])
 
   useEffect(() => {

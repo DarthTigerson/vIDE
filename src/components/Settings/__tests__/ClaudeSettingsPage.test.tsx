@@ -2,6 +2,7 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
 import { ClaudeSettingsPage } from '../ClaudeSettingsPage'
+import { useClaudeSettingsStore } from '@/stores/claudeSettingsStore'
 import { useModelSettingsStore } from '@/stores/modelSettingsStore'
 import { useUsagePassiveSettingsStore } from '@/stores/usagePassiveSettingsStore'
 import { useEditorStore } from '@/stores/editorStore'
@@ -35,6 +36,18 @@ describe('ClaudeSettingsPage general section', () => {
     render(<ClaudeSettingsPage />)
     fireEvent.click(screen.getByRole('switch', { name: 'Claude' }))
     expect(useModelSettingsStore.getState().enabled.claude).toBe(false)
+  })
+})
+
+describe('ClaudeSettingsPage chat view', () => {
+  it('is off by default, and is remembered once turned on', () => {
+    render(<ClaudeSettingsPage />)
+    const toggle = screen.getByRole('switch', { name: 'Chat view (Beta)' })
+    expect(toggle).toHaveAttribute('aria-checked', 'false')
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute('aria-checked', 'true')
+    expect(localStorage.getItem('vide:claude:chatView')).toBe('true')
+    useClaudeSettingsStore.getState().setChatView(false)
   })
 })
 

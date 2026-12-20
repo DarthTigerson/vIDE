@@ -1,4 +1,7 @@
 import { useEffect } from 'react'
+import { useClaudeSettingsStore } from '@/stores/claudeSettingsStore'
+import { useClaudeStore } from '@/stores/claudeStore'
+import { useFileStore } from '@/stores/fileStore'
 import { useModelSettingsStore } from '@/stores/modelSettingsStore'
 import { useUsagePassiveSettingsStore } from '@/stores/usagePassiveSettingsStore'
 import { useEditorStore } from '@/stores/editorStore'
@@ -8,13 +11,13 @@ import { FeatureBlock } from './FeatureBlock'
 export function ClaudeSettingsPage() {
   const claudeEnabled = useModelSettingsStore((s) => s.enabled.claude)
   const setModelEnabled = useModelSettingsStore((s) => s.setEnabled)
+  const chatView = useClaudeSettingsStore((s) => s.chatView)
   const passiveUsageEnabled = useUsagePassiveSettingsStore((s) => s.enabled)
   const setPassiveUsageEnabled = useUsagePassiveSettingsStore((s) => s.setEnabled)
 
   useEffect(() => {
     useUsagePassiveSettingsStore.getState().init()
   }, [])
-
 
   return (
     <div className="h-full overflow-auto bg-panel p-6">
@@ -26,6 +29,12 @@ export function ClaudeSettingsPage() {
           title="Claude"
           description="Show Claude Code in the model dropdown."
           toggle={{ checked: claudeEnabled, onChange: (value) => setModelEnabled('claude', value), label: 'Claude' }}
+        />
+
+        <FeatureBlock
+          title="Chat view (Beta)"
+          description="Show Claude sessions in vIDE's own chat instead of the terminal. A session that is working or waiting for you stays as it is. Switching a session from its right-click menu changes this too."
+          toggle={{ checked: chatView, onChange: (value) => useClaudeStore.getState().setChatView(useFileStore.getState().projectRoot, value) }}
         />
 
         <FeatureBlock

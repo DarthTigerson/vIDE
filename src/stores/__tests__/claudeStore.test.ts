@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 
 const { store } = vi.hoisted(() => {
   const store: Record<string, string> = {}
@@ -12,6 +12,7 @@ const { store } = vi.hoisted(() => {
 
 import { useClaudeStore } from '../claudeStore'
 import { useBridgeStore } from '../bridgeStore'
+import { useClaudeSettingsStore } from '../claudeSettingsStore'
 import { groupSessions } from '@/lib/subSessions'
 import { pendingTerminalCommands } from '@/lib/pendingTerminalCommands'
 
@@ -692,5 +693,63 @@ describe('sub-agents Claude starts as sessions', () => {
     expect(useClaudeStore.getState().waitingByInstance['codex-1']).toBe(true)
     useClaudeStore.getState().setBusy('codex-1', true)
     expect(useClaudeStore.getState().waitingByInstance['codex-1']).toBe(false)
+  })
+})
+
+describe('claudeStore chat view setting', () => {
+  const views = () => useClaudeStore.getState().instances.map((i) => i.view)
+  beforeEach(() => useClaudeStore.setState({ instances: [], activeInstanceId: '' }))
+  afterEach(() => useClaudeSettingsStore.setState({ chatView: false }))
+
+  const saved = () => vi.mocked(window.api.sessionSave).mock.calls.at(-1)![1] as { agentSessions: { view?: string }[] }
+
+  it('opens new Claude sessions as a chat only while it is on', () => {
+    const { newSession, setChatView } = useClaudeStore.getState()
+    newSession('/proj', 'claude')
+    expect(views()).toEqual([undefined])
+    setChatView(null, true)
+    newSession('/proj', 'claude', true)
+    newSession('/proj', 'codex')
+    newSession('/proj', 'terminal')
+    expect(views()).toEqual([undefined, 'chat', undefined, undefined])
+  })
+
+  it('switches open Claude sessions both ways, but not one at work or waiting', () => {
+    useClaudeStore.setState({
+      instances: ['idle', 'busy', 'asking'].map((id) => ({ id, kind: 'claude' as const, hue: '#fff' })),
+      busyByInstance: { busy: true },
+      waitingByInstance: { asking: true },
+    })
+    useClaudeStore.getState().setChatView('/proj', true)
+    expect(views()).toEqual(['chat', undefined, undefined])
+    useClaudeStore.getState().setChatView('/proj', false)
+    expect(views()).toEqual([undefined, undefined, undefined])
+    useClaudeStore.setState({ busyByInstance: {}, waitingByInstance: {} })
+  })
+
+  it('applies to saved sessions, except ones switched on their own', () => {
+    const { loadInstancesFromSession, setChatView, setSessionView } = useClaudeStore.getState()
+    const session = (id: string) => ({ id, kind: 'claude', hue: '#fff' })
+    setChatView(null, true)
+    loadInstancesFromSession({ agentSessions: [session('a'), session('b')] })
+    expect(views()).toEqual(['chat', 'chat'])
+
+    setSessionView('/proj', 'b', 'terminal')
+    expect(saved().agentSessions.map((s) => s.view)).toEqual([undefined, 'terminal'])
+    loadInstancesFromSession(saved())
+    expect(views()).toEqual(['chat', undefined])
+  })
+
+  it('follows a switch made from a session menu, leaving other open sessions as they are', () => {
+    useClaudeStore.setState({ instances: ['a', 'b'].map((id) => ({ id, kind: 'claude' as const, hue: '#fff' })) })
+    useClaudeStore.getState().switchSessionView('/proj', 'a', 'chat')
+    expect(useClaudeSettingsStore.getState().chatView).toBe(true)
+    expect(views()).toEqual(['chat', undefined])
+    useClaudeStore.getState().loadInstancesFromSession(saved())
+    expect(views()).toEqual(['chat', undefined])
+
+    useClaudeStore.getState().switchSessionView('/proj', 'a', 'terminal')
+    expect(useClaudeSettingsStore.getState().chatView).toBe(false)
+    expect(views()).toEqual([undefined, undefined])
   })
 })

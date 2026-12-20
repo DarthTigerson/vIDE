@@ -1587,11 +1587,11 @@ export default function App() {
           view={instances.find((inst) => inst.id === sessionMenu.instanceId)?.view ?? 'terminal'}
           onSwitchView={isClaudeLike(sessionMenu.kind) ? () => {
             if (!projectRoot) return
-            const { setActiveInstance, setChatVisible, setSessionView } = useClaudeStore.getState()
+            const { setActiveInstance, setChatVisible, switchSessionView } = useClaudeStore.getState()
             const inChat = instances.find((inst) => inst.id === sessionMenu.instanceId)?.view === 'chat'
             setActiveInstance(sessionMenu.instanceId)
             setChatVisible(true)
-            setSessionView(projectRoot, sessionMenu.instanceId, inChat ? 'terminal' : 'chat')
+            switchSessionView(projectRoot, sessionMenu.instanceId, inChat ? 'terminal' : 'chat')
           } : undefined}
           onContinuePreviousSession={() => {
             if (!projectRoot) return

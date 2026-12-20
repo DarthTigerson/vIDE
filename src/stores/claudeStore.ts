@@ -11,6 +11,7 @@ import { pendingTerminalCommands } from '@/lib/pendingTerminalCommands'
 import { clearLiveTerminal } from '@/lib/liveTerminals'
 import { useBridgeStore } from './bridgeStore'
 import { useClaudeChatStore } from './claudeChatStore'
+import { useClaudeSettingsStore } from './claudeSettingsStore'
 import { codexAgentsEnabled } from './modelSettingsStore'
 
 const AGENT_BAR_COLLAPSED_KEY = 'vide-agent-bar-collapsed'
@@ -39,7 +40,8 @@ export interface AgentSession {
   // terminal, electron/videAgent.ts): its row is nested under that session.
   parentId?: string
   // Claude only: shown as vIDE's own chat (ClaudeChat) instead of the CLI's
-  // terminal. Switched from the right-click menus; the terminal is the default.
+  // terminal. Starts as Settings › Claude says (claudeSettingsStore); saved
+  // only when it differs from that.
   view?: 'chat'
 }
 
@@ -48,9 +50,12 @@ export type ClaudeInstance = AgentSession
 
 const ROCKY_CLI_KINDS: Record<string, AssistantKind> = { claude: 'rocky', codex: 'rocky-codex' }
 
+const defaultView = () => (useClaudeSettingsStore.getState().chatView ? 'chat' : 'terminal')
+
 function createInstance(kind: AssistantKind, hue: string, rocky = false): AgentSession {
   const session: AgentSession = { id: crypto.randomUUID(), kind: (rocky && ROCKY_CLI_KINDS[kind]) || kind, hue }
   if (rocky && isBridgeLike(kind)) session.rocky = true
+  if (isClaudeLike(session.kind) && defaultView() === 'chat') session.view = 'chat'
   return session
 }
 
@@ -64,7 +69,7 @@ function parseSaved(raw: unknown, defaultKind?: AssistantKind): AgentSession[] {
     if (typeof inst.name === 'string' && inst.name) session.name = inst.name
     if (inst.rocky === true && isBridgeLike(kind)) session.rocky = true
     if (typeof inst.parentId === 'string') session.parentId = inst.parentId
-    if (inst.view === 'chat' && isClaudeLike(kind)) session.view = 'chat'
+    if ((inst.view ?? defaultView()) === 'chat' && isClaudeLike(kind)) session.view = 'chat'
     return [session]
   })
 }
@@ -75,7 +80,9 @@ function parseSaved(raw: unknown, defaultKind?: AssistantKind): AgentSession[] {
 // back after a relaunch as a fresh one in the same place in the bar.
 // Except a sub-agent's: without its command it would be an empty shell.
 function persist(cwd: string, sessions: AgentSession[]) {
-  const agentSessions = sessions.filter((inst) => !(inst.parentId && isTerminalKind(inst.kind)))
+  const agentSessions = sessions
+    .filter((inst) => !(inst.parentId && isTerminalKind(inst.kind)))
+    .map(({ view = 'terminal', ...inst }) => (isClaudeLike(inst.kind) && view !== defaultView() ? { ...inst, view } : inst))
   window.api.sessionSave(cwd, { agentSessions })
 }
 
@@ -149,6 +156,13 @@ interface ClaudeState {
   // Shows a Claude session as a chat or as its terminal. Chat.tsx then starts
   // the other view, which picks the conversation up where this one left it.
   setSessionView: (cwd: string, id: string, view: 'chat' | 'terminal') => void
+  // The same, picked by the user from a menu: the Settings › Claude toggle
+  // follows, so new sessions open this way too. Other open ones stay.
+  switchSessionView: (cwd: string, id: string, view: 'chat' | 'terminal') => void
+  // The Settings › Claude toggle: new sessions open this way, and open ones
+  // switch too, except those at work or asking something, as switching
+  // restarts Claude. cwd is null when no project is open.
+  setChatView: (cwd: string | null, on: boolean) => void
 }
 
 export function selectActiveSession(s: Pick<ClaudeState, 'instances' | 'activeInstanceId'>): AgentSession | undefined {
@@ -264,6 +278,22 @@ export const useClaudeStore = create<ClaudeState>((set, get) => ({
     get().setWaiting(id, false)
     set({ instances: nextInstances })
     persist(cwd, nextInstances)
+  },
+
+  switchSessionView: (cwd, id, view) => {
+    // First, as what is saved for each session depends on it.
+    useClaudeSettingsStore.getState().setChatView(view === 'chat')
+    get().setSessionView(cwd, id, view)
+  },
+
+  setChatView: (cwd, on) => {
+    useClaudeSettingsStore.getState().setChatView(on)
+    if (!cwd) return
+    const { instances, busyByInstance, waitingByInstance, setSessionView } = get()
+    instances
+      .filter(({ id }) => !busyByInstance[id] && !waitingByInstance[id])
+      .forEach(({ id }) => setSessionView(cwd, id, on ? 'chat' : 'terminal'))
+    persist(cwd, get().instances)
   },
 
   loadInstancesFromSession: (data) => {

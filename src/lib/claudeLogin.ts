@@ -15,6 +15,8 @@ export function startClaudeLogin(): void {
   if (!root) return
   const claude = useClaudeStore.getState()
   const id = claude.newSession(root, 'claude')
+  // /login only works in the CLI's own terminal.
+  claude.setSessionView(root, id, 'terminal')
   claude.setChatVisible(true)
 
   let sent = false

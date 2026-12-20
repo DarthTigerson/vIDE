@@ -11,6 +11,7 @@ vi.hoisted(() => {
 
 import { startClaudeLogin } from '../claudeLogin'
 import { useClaudeStore } from '@/stores/claudeStore'
+import { useClaudeSettingsStore } from '@/stores/claudeSettingsStore'
 import { useFileStore } from '@/stores/fileStore'
 
 const claudeWrite = vi.fn()
@@ -54,6 +55,13 @@ describe('startClaudeLogin', () => {
     startClaudeLogin()
     vi.advanceTimersByTime(15000)
     expect(claudeWrite).toHaveBeenCalledWith(newSessionId(), '/login\r')
+  })
+
+  it('uses the terminal even when new sessions open as a chat', () => {
+    useClaudeSettingsStore.setState({ chatView: true })
+    startClaudeLogin()
+    useClaudeSettingsStore.setState({ chatView: false })
+    expect(useClaudeStore.getState().instances[0].view).toBeUndefined()
   })
 
   it('does nothing without an open project', () => {
