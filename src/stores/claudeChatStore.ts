@@ -27,6 +27,8 @@ export interface ClaudeChatState {
   exited: string | null
   draft: string
   images: DraftImage[]
+  // The list of earlier sessions is shown in its place.
+  picking?: boolean
 }
 
 const blank = (cwd: string): ClaudeChatState => ({ cwd, loaded: false, items: [], live: '', asks: [], info: {}, exited: null, draft: '', images: [] })
@@ -38,8 +40,10 @@ interface Store {
   chats: Record<string, ClaudeChatState>
   // Starts the session's chat, once; `force` starts it again after it ended.
   start: (cwd: string, id: string, kind: AssistantKind, force?: boolean) => void
-  // Moves the chat to the project's last conversation that isn't open.
-  continueLast: (cwd: string, id: string, kind: AssistantKind) => Promise<void>
+  // Moves the chat to that conversation, or else the project's last one that isn't open.
+  continueSession: (cwd: string, id: string, kind: AssistantKind, sessionId?: string) => Promise<void>
+  // Shows the list of earlier sessions in place of the chat.
+  pickSession: (cwd: string, id: string, kind: AssistantKind) => void
   drop: (id: string) => void
   receive: (id: string, event: ChatEvent) => void
   send: (id: string, text: string, images?: DraftImage[]) => void
@@ -74,13 +78,23 @@ export const useClaudeChatStore = create<Store>((set, get) => ({
     void window.api.claudeChatSpawn(cwd, id, kind, codexAgentsEnabled())
   },
 
-  continueLast: async (cwd, id, kind) => {
+  continueSession: async (cwd, id, kind, sessionId) => {
+    // A chat not shown yet would otherwise start its own conversation first.
+    const isNew = !get().chats[id]
+    if (isNew) set((s) => ({ chats: { ...s.chats, [id]: blank(cwd) } }))
+    get().update(id, { picking: false })
     // The other conversation brings its own title.
     const { titleByInstance, setTitle } = useClaudeStore.getState()
     setTitle(id, '')
-    if (await window.api.claudeChatContinue(cwd, id, kind, codexAgentsEnabled())) return
+    if (await window.api.claudeChatContinue(cwd, id, kind, codexAgentsEnabled(), sessionId)) return
+    if (isNew) get().start(cwd, id, kind, true)
     setTitle(id, titleByInstance[id] ?? '')
-    usePeekEventStore.getState().show('No earlier session to continue', 'claude')
+    usePeekEventStore.getState().show(sessionId ? 'That session is open in another window or no longer there' : 'No earlier session to continue', 'claude')
+  },
+
+  pickSession: (cwd, id, kind) => {
+    get().start(cwd, id, kind)
+    get().update(id, { picking: true })
   },
 
   drop: (id) => set((s) => {

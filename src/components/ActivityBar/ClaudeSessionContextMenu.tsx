@@ -122,15 +122,14 @@ export function ClaudeSessionContextMenu({
             <PreviousSessionIcon />
             Continue Last Session
           </button>
-          {/* Its list is the CLI's own screen, which a chat doesn't have. */}
-          {view !== 'chat' && <button
+          <button
             type="button"
             onClick={() => { onResumeSession(); onClose() }}
             className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-xs text-fg-muted transition-colors hover:bg-white/5 hover:text-fg"
           >
             <ResumeSessionIcon />
             Continue a Session…
-          </button>}
+          </button>
         </>
       ) : !isTerminal && (
         <button

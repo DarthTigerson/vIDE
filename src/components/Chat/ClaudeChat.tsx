@@ -16,6 +16,7 @@ import { ComposerLight, CopyButton, DiffCard, Icon, Spinner, Step, TextPreview }
 import { ClaudeIcon, RockyIcon } from '@/components/ActivityBar/ActivityBar'
 import { editDiff, formatDuration, type ToolIcon } from './bridgeToolView'
 import { changedFiles, countSteps, describeClaudeTool, editsOf, groupChat, isKeptStep, type ToolItem } from './claudeToolView'
+import { SessionPicker } from './SessionPicker'
 import { createFilePathActivateHandler, openUrlInBrowserTab } from './terminalLinks'
 
 const MODES = [
@@ -521,10 +522,10 @@ export function ClaudeChat({ id, kind, cwd, onSwitchToTerminal }: { id: string; 
   useLayoutEffect(() => {
     const el = scrollRef.current
     if (el && atEnd.current) el.scrollTop = el.scrollHeight
-  }, [chat?.items, chat?.live, chat?.asks])
+  }, [chat?.items, chat?.live, chat?.asks, chat?.picking])
 
   // Also when the pane is resized, or the message box grows into the list.
-  const hasChat = !!chat
+  const hasChat = !!chat && !chat.picking
   useEffect(() => {
     const el = scrollRef.current
     if (!el || typeof ResizeObserver === 'undefined') return
@@ -576,6 +577,7 @@ export function ClaudeChat({ id, kind, cwd, onSwitchToTerminal }: { id: string; 
         setMenu({ x: e.clientX, y: e.clientY, selection: window.getSelection()?.toString() ?? '' })
       }}
     >
+      {chat.picking ? <SessionPicker id={id} kind={kind} cwd={cwd} /> : <>
       <div className="flex items-center gap-2.5 border-b border-border px-3 py-2">
         <span className="shrink-0">{kind === 'rocky' ? <RockyIcon color={hue} /> : <ClaudeIcon color={hue} />}</span>
         <div className="min-w-0 flex-1">
@@ -624,6 +626,7 @@ export function ClaudeChat({ id, kind, cwd, onSwitchToTerminal }: { id: string; 
       </div>
       {chat.asks[0] && <AskPanel id={id} ask={chat.asks[0]} more={chat.asks.length - 1} cwd={cwd} />}
       <Composer id={id} busy={busy} />
+      </>}
       {menu && (
         <TerminalContextMenu
           x={menu.x}

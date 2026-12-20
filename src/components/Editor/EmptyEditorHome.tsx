@@ -11,7 +11,7 @@ import { openUrlInBrowserTab } from '@/components/Chat/terminalLinks'
 import { useTypeToSearch } from '@/hooks/useTypeToSearch'
 import { BrowserIcon } from '@/components/ActivityBar/ActivityBar'
 import { BrowserTabIcon, FileIcon, FolderIcon } from '@/components/Sidebar/FileIcon'
-import { formatRelativeTime } from '@/components/Browser/formatRelativeTime'
+import { HeadingButton, RecentRow, RecentSearch } from '@/components/ui/RecentList'
 
 interface Row {
   id: string
@@ -27,19 +27,6 @@ interface Row {
 const basename = (path: string) => path.split('/').pop() || path
 const dirname = (path: string) => path.slice(0, path.lastIndexOf('/'))
 const tildify = (path: string) => path.replace(/^\/(?:Users|home)\/[^/]+/, '~')
-
-function shortAge(at: number): string {
-  const age = formatRelativeTime(at)
-  return age === 'Yesterday' ? '1d' : age
-}
-
-// The time of day, or the date once it's from another day.
-function exactTime(at: number): string {
-  const date = new Date(at)
-  return date.toDateString() === new Date().toDateString()
-    ? date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
-    : date.toLocaleDateString([], { day: 'numeric', month: 'short' })
-}
 
 function hostOf(url: string): string {
   try { return new URL(url).host || url } catch { return url }
@@ -163,32 +150,16 @@ export function EmptyEditorHome({ onNewBrowser }: { onNewBrowser: () => void }) 
         </div>
         {rows.length > 0 && (
           <div className="mb-2 flex gap-2">
-            <div className="flex h-7 @5xl:h-8 min-w-0 flex-1 items-center gap-2 rounded-sm border border-border bg-bg pl-2 pr-1 text-fg-subtle focus-within:ring-1 focus-within:ring-accent/70">
-              <svg className="size-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" /></svg>
-              <input
-                ref={searchRef}
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.nativeEvent.isComposing) return
-                  if (e.key === 'Escape') setQuery('')
-                  if (e.key === 'Enter' && needle && shown[0]) void openRow(shown[0])
-                }}
-                placeholder={searchLabel}
-                aria-label={searchLabel}
-                className="min-w-0 flex-1 bg-transparent text-xs @5xl:text-sm text-fg outline-none placeholder:text-fg-subtle"
-              />
-              {query && (
-                <button
-                  type="button"
-                  aria-label="Clear search"
-                  onClick={() => setQuery('')}
-                  className="flex size-5 shrink-0 items-center justify-center rounded-sm hover:bg-white/10 hover:text-fg"
-                >
-                  ×
-                </button>
-              )}
-            </div>
+            <RecentSearch
+              inputRef={searchRef}
+              value={query}
+              label={searchLabel}
+              onChange={setQuery}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') setQuery('')
+                if (e.key === 'Enter' && needle && shown[0]) void openRow(shown[0])
+              }}
+            />
             {projectRoot && (
               <div role="radiogroup" aria-label="Show" className="flex h-7 @5xl:h-8 shrink-0 items-center gap-0.5 rounded-sm border border-border bg-bg px-0.5">
                 {FILTERS.map(({ id, label, icon }) => (
@@ -221,22 +192,9 @@ export function EmptyEditorHome({ onNewBrowser }: { onNewBrowser: () => void }) 
             <ul aria-label={projectRoot ? 'Closed recently' : 'Recent projects'}>
               {shown.map((row) => (
                 <li key={row.id}>
-                  <button
-                    type="button"
-                    onClick={() => { void openRow(row) }}
-                    className="group relative flex h-(--row) w-full items-center gap-3 rounded-sm px-2 text-left outline-none transition-colors hover:bg-white/5 focus-visible:bg-white/5"
-                  >
-                    <time dateTime={new Date(row.at).toISOString()} className="w-14 @5xl:w-16 shrink-0 whitespace-nowrap text-right text-xs @5xl:text-sm tabular-nums text-fg-subtle">
-                      <span className="group-hover:hidden group-focus-visible:hidden">{shortAge(row.at)}</span>
-                      <span className="hidden text-accent group-hover:inline group-focus-visible:inline">{exactTime(row.at)}</span>
-                    </time>
-                    <span className="flex w-[1.125rem] shrink-0 justify-center text-fg-muted">{row.icon}</span>
-                    <span className="min-w-0 truncate text-sm @5xl:text-base font-medium text-fg">
-                      {row.name}
-                      {row.detail && <span className="ml-2 text-xs @5xl:text-sm font-normal text-fg-subtle">{row.detail}</span>}
-                    </span>
+                  <RecentRow at={row.at} icon={row.icon} name={row.name} detail={row.detail} onClick={() => { void openRow(row) }}>
                     {opening === row.id && <span className="project-opening-line" aria-hidden="true" />}
-                  </button>
+                  </RecentRow>
                 </li>
               ))}
             </ul>
@@ -244,21 +202,5 @@ export function EmptyEditorHome({ onNewBrowser }: { onNewBrowser: () => void }) 
         </div>
       </div>
     </div>
-  )
-}
-
-const PLUS = <svg viewBox="0 0 12 12" stroke="currentColor" strokeWidth="1.3"><path d="M6 1v10M1 6h10" /></svg>
-
-function HeadingButton({ label, title, icon, onClick }: { label: string; title: string; icon?: ReactNode; onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      title={title}
-      onClick={onClick}
-      className="flex h-7 shrink-0 items-center gap-1.5 rounded-sm px-2 text-sm @5xl:text-base text-fg-muted outline-none transition-colors hover:bg-white/5 hover:text-fg focus-visible:bg-white/5 focus-visible:text-fg"
-    >
-      <span className={`text-accent ${icon ? '[&>svg]:size-4' : '[&>svg]:size-3'}`} aria-hidden="true">{icon ?? PLUS}</span>
-      {label}
-    </button>
   )
 }

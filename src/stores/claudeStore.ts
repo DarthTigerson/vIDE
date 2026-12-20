@@ -360,7 +360,7 @@ export const useClaudeStore = create<ClaudeState>((set, get) => ({
     const active = selectActiveSession(get())
     if (!active || !isCliKind(active.kind)) return
     if (active.view === 'chat') {
-      void useClaudeChatStore.getState().continueLast(cwd, active.id, active.kind)
+      void useClaudeChatStore.getState().continueSession(cwd, active.id, active.kind)
       return
     }
     set((s) => ({ restartToken: s.restartToken + 1 }))
@@ -368,9 +368,14 @@ export const useClaudeStore = create<ClaudeState>((set, get) => ({
   },
 
   resumeSession: (cwd) => {
-    if (!isCliKind(selectActiveSession(get())?.kind)) return
+    const active = selectActiveSession(get())
+    if (!active || !isCliKind(active.kind)) return
+    if (active.view === 'chat') {
+      useClaudeChatStore.getState().pickSession(cwd, active.id, active.kind)
+      return
+    }
     set((s) => ({ restartToken: s.restartToken + 1 }))
-    window.api.claudeSpawn(cwd, get().activeInstanceId, 'resume', selectActiveSession(get())?.kind, codexAgentsEnabled())
+    window.api.claudeSpawn(cwd, get().activeInstanceId, 'resume', active.kind, codexAgentsEnabled())
   },
 
   setActiveInstance: (id) => {

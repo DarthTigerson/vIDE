@@ -12,7 +12,7 @@ import { REFUSAL_MAX_OUTPUT, refusedBackgroundSession } from './backgroundSessio
 import { isMultiRepoProject, MULTI_REPO_PATHS_PROMPT } from './multiRepoPaths'
 import { CHAT_FLAGS, ClaudeChat } from './claudeChat'
 import { ChatImageStore } from './chatImages'
-import { lastSession } from './claudeSessions'
+import { lastSession, listSessions, sessionsDir, type SavedSession } from './claudeSessions'
 import { isTrustedFolder } from './claudeTrust'
 import type { ChatAnswer, ChatAttachment, ChatControl, ChatEvent } from './claudeChatTypes'
 
@@ -194,10 +194,12 @@ export class ClaudeManager {
       if (win) await this.spawnChat(win, cwd, instanceId, kind, codexAgents)
     })
 
-    ipcMain.handle('claude:chat-continue', async (event, cwd: string, instanceId: string, kind?: string, codexAgents = false) => {
+    ipcMain.handle('claude:chat-continue', async (event, cwd: string, instanceId: string, kind?: string, codexAgents = false, sessionId?: string) => {
       const win = BrowserWindow.fromWebContents(event.sender)
-      return win ? this.continueChat(win, cwd, instanceId, kind, codexAgents) : false
+      return win ? this.continueChat(win, cwd, instanceId, kind, codexAgents, sessionId) : false
     })
+
+    ipcMain.handle('claude:chat-sessions', (_event, cwd: string) => this.chatSessions(cwd))
 
     ipcMain.on('claude:chat-send', (event, instanceId: string, text: string, attachments: ChatAttachment[]) => {
       const win = BrowserWindow.fromWebContents(event.sender)
@@ -248,20 +250,43 @@ export class ClaudeManager {
     this.spawn(win, cwd, instanceId, 'attach', kind, multiRepo, codexAgents, undefined, true)
   }
 
-  // Moves a chat to the project's last conversation that no session has open.
-  // False when there is none.
-  async continueChat(win: BrowserWindow, cwd: string, instanceId: string, kind?: string, codexAgents = false): Promise<boolean> {
+  // Moves a chat to another of the project's conversations: `sessionId`, or else
+  // the last one. Never to one that a session has open, as two processes would
+  // then write to it. False when there is none.
+  async continueChat(win: BrowserWindow, cwd: string, instanceId: string, kind?: string, codexAgents = false, sessionId?: string): Promise<boolean> {
     if (!this.sessionDir || !SAFE_ID.test(instanceId)) return false
-    const running = [...this.byWindow.values()].flatMap((w) => [...w.instances]).filter(([id, inst]) => inst.proc || id === instanceId)
-    const last = await lastSession(cwd, new Set(running.map(([id]) => this.sessionIdOf(id)).filter((id) => id !== undefined)))
-    if (!last || win.isDestroyed()) return false
+    const open = this.openSessions()
+    const own = this.sessionIdOf(instanceId)
+    if (own) open.set(own, instanceId)
+    const next = sessionId ?? await lastSession(cwd, open)
+    if (!next || !SAFE_ID.test(next) || open.has(next) || win.isDestroyed()) return false
+    const transcript_path = join(sessionsDir(cwd), `${next}.jsonl`)
+    if (!existsSync(transcript_path)) return false
     const inst = this.stateFor(win.id).instances.get(instanceId)
     inst?.proc?.kill()
     if (inst) inst.proc = inst.chat = undefined
     // Starting the chat resumes whatever this names.
-    writeFileSync(join(this.sessionDir, `${instanceId}.json`), JSON.stringify(last))
+    writeFileSync(join(this.sessionDir, `${instanceId}.json`), JSON.stringify({ session_id: next, transcript_path }))
     await this.spawnChat(win, cwd, instanceId, kind, codexAgents)
     return true
+  }
+
+  // The project's conversations, with the session that has each one open.
+  async chatSessions(cwd: string): Promise<SavedSession[]> {
+    const open = this.openSessions()
+    return (await listSessions(cwd)).map((session) => ({ ...session, openIn: open.get(session.id) }))
+  }
+
+  // Conversations with a running process, and whose it is.
+  private openSessions(): Map<string, string> {
+    const open = new Map<string, string>()
+    for (const { instances } of this.byWindow.values()) {
+      for (const [id, { proc }] of instances) {
+        const sessionId = proc && this.sessionIdOf(id)
+        if (sessionId) open.set(sessionId, id)
+      }
+    }
+    return open
   }
 
   private sessionIdOf(instanceId: string): string | undefined {

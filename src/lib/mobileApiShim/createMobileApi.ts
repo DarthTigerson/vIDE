@@ -206,6 +206,7 @@ export function createMobileApi(wsUrl: string): Window['api'] {
     claudeKill: doSend('claude:kill'),
     claudeChatSpawn: invoke('claude:chat-spawn'),
     claudeChatContinue: invoke('claude:chat-continue'),
+    claudeChatSessions: invoke('claude:chat-sessions'),
     claudeChatSend: doSend('claude:chat-send'),
     claudeChatAnswer: doSend('claude:chat-answer'),
     claudeChatControl: doSend('claude:chat-control'),

@@ -34,8 +34,8 @@ vi.mock('../multiRepoPaths', async (importOriginal) => ({
   isMultiRepoProject: isMultiRepoMock,
 }))
 
-const { chatMock, trustedMock, lastSessionMock } = vi.hoisted(() => ({ lastSessionMock: vi.fn(), chatMock: vi.fn(), trustedMock: vi.fn(async () => true) }))
-vi.mock('../claudeSessions', () => ({ lastSession: lastSessionMock }))
+const { chatMock, trustedMock, lastSessionMock, listSessionsMock } = vi.hoisted(() => ({ lastSessionMock: vi.fn(), listSessionsMock: vi.fn(), chatMock: vi.fn(), trustedMock: vi.fn(async () => true) }))
+vi.mock('../claudeSessions', () => ({ lastSession: lastSessionMock, listSessions: listSessionsMock, sessionsDir: (cwd: string) => cwd }))
 vi.mock('../claudeChat', () => ({ CHAT_FLAGS: '--chat-flags', ClaudeChat: function (options: unknown) { return chatMock(options) } }))
 vi.mock('../claudeTrust', () => ({ isTrustedFolder: trustedMock }))
 
@@ -954,16 +954,34 @@ describe('ClaudeManager chat view', async () => {
   it('moves a chat to the last conversation that is not open', async () => {
     const { win, chat } = session()
     await chat()
-    const next = () => handlers['claude:chat-continue']({ sender: win }, '/project', 'a', 'claude')
+    fs.writeFileSync(path.join(dir, 'old-1.jsonl'), '')
+    const next = (sessionId?: string) => handlers['claude:chat-continue']({ sender: win }, dir, 'a', 'claude', false, sessionId)
     lastSessionMock.mockResolvedValue(null)
     expect(await next()).toBe(false)
     expect(chatMock.mock.results[0].value.kill).not.toHaveBeenCalled()
 
-    lastSessionMock.mockResolvedValue({ session_id: 'old-1', transcript_path: path.join(dir, 'a.json') })
+    lastSessionMock.mockResolvedValue('old-1')
     expect(await next()).toBe(true)
-    expect(lastSessionMock).toHaveBeenLastCalledWith('/project', new Set(['abc-123']))
+    expect(lastSessionMock).toHaveBeenLastCalledWith(dir, new Map([['abc-123', 'a']]))
     expect(chatMock.mock.results[0].value.kill).toHaveBeenCalled()
     expect(chatMock.mock.calls[1][0].command).toMatch(/claude --resume old-1 .*--chat-flags$/)
+  })
+
+  it('moves a chat to a picked conversation, unless it is open or gone', async () => {
+    const { win, chat } = session()
+    await chat()
+    fs.writeFileSync(path.join(dir, 'old-1.jsonl'), '')
+    fs.writeFileSync(path.join(dir, 'abc-123.jsonl'), '')
+    const pick = (sessionId: string) => handlers['claude:chat-continue']({ sender: win }, dir, 'a', 'claude', false, sessionId)
+    expect(await pick('abc-123')).toBe(false)
+    expect(await pick('gone')).toBe(false)
+    expect(await pick('../old-1')).toBe(false)
+    expect(chatMock).toHaveBeenCalledTimes(1)
+
+    listSessionsMock.mockResolvedValue([{ id: 'abc-123' }, { id: 'old-1' }])
+    expect(await handlers['claude:chat-sessions']({ sender: win }, dir)).toEqual([{ id: 'abc-123', openIn: 'a' }, { id: 'old-1' }])
+    expect(await pick('old-1')).toBe(true)
+    expect(chatMock.mock.calls[1][0].command).toMatch(/claude --resume old-1 /)
   })
 
   it('starts nothing in a folder the user has not trusted', async () => {

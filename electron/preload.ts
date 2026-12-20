@@ -127,8 +127,9 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.send('claude:resize', instanceId, cols, rows),
   claudeChatSpawn: (cwd: string, instanceId: string, kind?: string, codexAgents?: boolean) =>
     ipcRenderer.invoke('claude:chat-spawn', cwd, instanceId, kind, codexAgents),
-  claudeChatContinue: (cwd: string, instanceId: string, kind?: string, codexAgents?: boolean) =>
-    ipcRenderer.invoke('claude:chat-continue', cwd, instanceId, kind, codexAgents),
+  claudeChatContinue: (cwd: string, instanceId: string, kind?: string, codexAgents?: boolean, sessionId?: string) =>
+    ipcRenderer.invoke('claude:chat-continue', cwd, instanceId, kind, codexAgents, sessionId),
+  claudeChatSessions: (cwd: string) => ipcRenderer.invoke('claude:chat-sessions', cwd),
   claudeChatSend: (instanceId: string, text: string, attachments: unknown[]) =>
     ipcRenderer.send('claude:chat-send', instanceId, text, attachments),
   claudeChatAnswer: (instanceId: string, askId: string, answer: unknown) =>
