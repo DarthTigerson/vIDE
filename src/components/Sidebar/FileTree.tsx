@@ -227,8 +227,11 @@ export function FileTree({
               <button
                 id={`file-tree-node:${node.path}`}
                 draggable
-                className={`flex items-center gap-1 w-full text-left py-0.5 text-sm hover:bg-white/5 rounded-sm truncate ${
-                  multiSelected ? 'bg-accent/30 text-fg' : activeFilePath === node.path ? 'bg-accent/20 text-fg' : menuPath === node.path ? 'bg-white/5 text-fg' : 'text-fg'
+                // A selected row gets no hover tint: it would replace the selection colour.
+                className={`flex items-center gap-1 w-full text-left py-0.5 text-sm rounded-sm truncate ${
+                  multiSelected ? 'bg-accent/30 text-fg' : `hover:bg-white/5 ${
+                    activeFilePath === node.path ? 'bg-accent/20 text-fg' : menuPath === node.path ? 'bg-white/5 text-fg' : 'text-fg'
+                  }`
                 } ${ignored || ruleHidden ? 'opacity-45' : ''} ${ruleHidden ? 'italic' : ''} ${
                   revealedPath === node.path ? 'ring-1 ring-inset ring-accent/70' : ''
                 } ${dragOverPath === node.path ? treeRowDropTargetClass : ''}`}
