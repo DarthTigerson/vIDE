@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, useCallback } from 'react'
-import { createPortal } from 'react-dom'
+import { createPortal, flushSync } from 'react-dom'
+import { useTypeToSearch } from '@/hooks/useTypeToSearch'
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent, ReactNode } from 'react'
 import type { FileNode } from '@/types/index'
 import type { NotesSearchResult } from '@/types/api'
@@ -151,7 +152,10 @@ export function NotesPanel() {
   const [expandedPaths, setExpandedPaths] = useState<Set<string>>(new Set())
   const [searchOpen, setSearchOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
+  const areaRef = useRef<HTMLDivElement>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
+  const revealSearch = useCallback(() => flushSync(() => setSearchOpen(true)), [])
+  useTypeToSearch(areaRef, searchInputRef, revealSearch)
   const [searchResults, setSearchResults] = useState<NotesSearchResult[]>([])
   const [searching, setSearching] = useState(false)
   const [menu, setMenu] = useState<ContextMenuState | null>(null)
@@ -459,6 +463,7 @@ export function NotesPanel() {
 
   return (
     <div
+      ref={areaRef}
       className="relative h-full flex flex-col bg-sidebar border-r border-border overflow-hidden"
       tabIndex={-1}
       onContextMenu={(e) => openContextMenu(e, null)}

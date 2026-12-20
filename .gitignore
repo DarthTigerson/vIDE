@@ -8,8 +8,8 @@ release/
 
 # TypeScript composite build artifacts (electron-vite handles the real build,
 # tsc -b is only used for type-checking). tsconfig.web.json/tsconfig.node.json
-# route emit to .tsbuild/ via outDir, so nothing should land in src/ or
-# electron/ directly anymore — the patterns below are just a safety net for
+# set noEmit and keep only their build info in .tsbuild/, so nothing should land
+# in src/ or electron/ directly anymore — the patterns below are just a safety net for
 # anyone still holding an out-of-date checkout or an old-style tsc invocation
 # (a stray .js sitting next to its .tsx/.ts source gets silently preferred by
 # Vite's dev server over the real source, serving stale code with no error).

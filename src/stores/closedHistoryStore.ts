@@ -11,7 +11,7 @@ import { getBrowserId, isBrowserTab } from '@/components/Settings/paths'
 // files and web pages. Per machine, never synced.
 
 const KEY = 'vide:closedHistory'
-const MAX_ITEMS = 20
+const MAX_ITEMS = 300
 const MAX_PROJECTS = 30
 // The browser tab Claude drives: its pages were never opened by the user.
 const CLAUDE_BROWSER_ID = 'claude-controlled'

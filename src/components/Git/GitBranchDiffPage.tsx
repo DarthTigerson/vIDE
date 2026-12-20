@@ -238,6 +238,7 @@ interface RowMenuState {
 }
 
 export function GitBranchDiffPage() {
+  const areaRef = useRef<HTMLDivElement>(null)
   const selectedRepo = useGitReposStore((s) => s.selectedRepo)
   const currentBranch = useRepoGitState(selectedRepo).branch
   const getListDiffTargetBranch = useGitSettingsStore((s) => s.getListDiffTargetBranch)
@@ -381,7 +382,7 @@ export function GitBranchDiffPage() {
   }
 
   return (
-    <div className="h-full flex flex-col overflow-hidden bg-panel">
+    <div ref={areaRef} className="h-full flex flex-col overflow-hidden bg-panel">
       <div className="h-11 px-4 border-b border-border shrink-0 flex items-center justify-between">
         <span className="text-[0.625rem] font-semibold text-fg-muted uppercase tracking-wider">
           Branch Diff
@@ -431,6 +432,7 @@ export function GitBranchDiffPage() {
 
       {source && target && source !== target && (
         <CommitFilterBar
+          areaRef={areaRef}
           commits={commits}
           filters={filters}
           onSearchTextChange={(searchText) => updateFilters({ searchText })}

@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { AppInfo } from '@/types/api'
 import { accentSolidColor } from '@/components/ui/pillButton'
+import { useTypeToSearch } from '@/hooks/useTypeToSearch'
 import { Modal } from '@/components/ui/Modal'
 import { MoreButton, useRowMenu } from '@/components/ui/RowMenu'
 import { useMcpCatalogStore } from '@/stores/mcpCatalogStore'
@@ -50,6 +51,9 @@ export function AgentToolingSettingsPage() {
   const apps = useAppContribStore((s) => s.apps)
   const registry = useStoreStore((s) => s.registry)
   const openWithCategory = useStoreStore((s) => s.openWithCategory)
+  const areaRef = useRef<HTMLDivElement>(null)
+  const searchRef = useRef<HTMLInputElement>(null)
+  useTypeToSearch(areaRef, searchRef)
   const [query, setQuery] = useState('')
 
   useEffect(() => { loadCatalog().catch(() => {}) }, [loadCatalog])
@@ -73,7 +77,7 @@ export function AgentToolingSettingsPage() {
   })
 
   return (
-    <div className="h-full overflow-auto bg-panel p-6">
+    <div ref={areaRef} className="h-full overflow-auto bg-panel p-6">
       <div className="max-w-[1000px]">
         <div className="mb-4 flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
           <div className="min-w-0 flex-[1_1_300px]">
@@ -86,6 +90,7 @@ export function AgentToolingSettingsPage() {
         </div>
 
         <input
+          ref={searchRef}
           type="search"
           aria-label="Search tools"
           placeholder="Search tools"

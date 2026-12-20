@@ -284,6 +284,7 @@ declare global {
       onSearchResults: (cb: (batch: SearchBatch) => void) => () => void
       onSearchDone: (cb: (done: SearchDone) => void) => () => void
       openFolder: () => Promise<string | null>
+      openFile: (opts: { defaultPath?: string; filters?: { name: string; extensions: string[] }[] }) => Promise<string | null>
       getSystemMemoryUsage: () => Promise<{ usedBytes: number; totalBytes: number; appBytes: number; swapUsedBytes: number; compressedBytes: number; pressure: 'normal' | 'warn' | 'critical' }>
       getMemoryBreakdown: () => Promise<MemoryBreakdown>
       // null on a machine without a battery (iMac, desktop PC).

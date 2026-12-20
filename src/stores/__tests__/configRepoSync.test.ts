@@ -22,7 +22,7 @@ const { api, storage } = vi.hoisted(() => {
     })),
     configRepoSetSettings: vi.fn(async () => {}),
     configRepoConnect: vi.fn(async () => {}),
-    configRepoPush: vi.fn(async () => {}),
+    configRepoPush: vi.fn(async (_settings: Record<string, Record<string, string>>) => {}),
     configRepoPull: vi.fn(async () => ({})),
     configRepoGetSchemaVersion: vi.fn(async () => 2),
     configRepoGetRemoteSchemaVersion: vi.fn(async () => 1),
@@ -160,7 +160,7 @@ describe('category toggles — disabled category excluded from push (SYNC-20)', 
     useConfigRepoStore.setState({ categories: { ...ALL_CATS, docker: false } })
     await useConfigRepoStore.getState().push()
 
-    const payload = api.configRepoPush.mock.calls[0][0] as Record<string, Record<string, string>>
+    const payload = api.configRepoPush.mock.calls[0][0]
     expect(payload.general?.['vide:theme']).toBe('claude-dark')
     expect(payload.docker).toBeUndefined()
   })
@@ -172,7 +172,7 @@ describe('category toggles — disabled category excluded from push (SYNC-20)', 
     useConfigRepoStore.setState({ categories: { ...ALL_CATS, docker: true } })
     await useConfigRepoStore.getState().push()
 
-    const payload = api.configRepoPush.mock.calls[0][0] as Record<string, Record<string, string>>
+    const payload = api.configRepoPush.mock.calls[0][0]
     expect(payload.docker?.['vide:docker:enabled']).toBe('true')
   })
 })
@@ -197,7 +197,7 @@ describe('models category — bridge and model keys synced (SYNC-21)', () => {
     storage.setItem('vide:enabledModels', '["claude-opus-4-8"]')
 
     await useConfigRepoStore.getState().push()
-    const payload = api.configRepoPush.mock.calls[0][0] as Record<string, Record<string, string>>
+    const payload = api.configRepoPush.mock.calls[0][0]
     expect(payload.models?.['vide:bridge:endpoint']).toBe('http://127.0.0.1:8080/v1')
     expect(payload.models?.['vide:bridge:apiKey']).toBe('sk-test')
     expect(payload.models?.['vide:enabledModels']).toBe('["claude-opus-4-8"]')
@@ -219,7 +219,7 @@ describe('git category — git blame settings synced with the Git page they live
     useEditorSettingsStore.getState().setBlameDisplayMode('editor')
 
     await useConfigRepoStore.getState().push()
-    const payload = api.configRepoPush.mock.calls.at(-1)![0] as Record<string, Record<string, string>>
+    const payload = api.configRepoPush.mock.calls.at(-1)![0]
     expect(Object.values(payload.git ?? {})).toEqual(expect.arrayContaining(['false', 'editor']))
     expect(Object.keys(payload.git ?? {}).filter((k) => /blame/i.test(k))).toHaveLength(2)
     expect(Object.keys(payload.general ?? {}).filter((k) => /blame/i.test(k))).toHaveLength(0)
@@ -230,7 +230,7 @@ describe('git category — git blame settings synced with the Git page they live
     useEditorSettingsStore.getState().setBlameDisplayMode('editor')
 
     await useConfigRepoStore.getState().push()
-    const payload = api.configRepoPush.mock.calls.at(-1)![0] as Record<string, Record<string, string>>
+    const payload = api.configRepoPush.mock.calls.at(-1)![0]
     expect(Object.values(payload.git ?? {})).toContain('editor')
   })
 })
@@ -249,7 +249,7 @@ describe('general category — file tree git status setting', () => {
     useGeneralSettingsStore.getState().setFileTreeGitStatus('letter')
 
     await useConfigRepoStore.getState().push()
-    const payload = api.configRepoPush.mock.calls.at(-1)![0] as Record<string, Record<string, string>>
+    const payload = api.configRepoPush.mock.calls.at(-1)![0]
     expect(payload.general?.['vide:general:fileTreeGitStatus']).toBe('letter')
   })
 

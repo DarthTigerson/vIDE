@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useTypeToSearch } from '@/hooks/useTypeToSearch'
 import { useTodoStore, EMPTY_TODOS } from '@/stores/todoStore'
 import { useEditorStore } from '@/stores/editorStore'
 import { buildTodoDetailPath } from '@/components/Settings/paths'
@@ -33,7 +34,9 @@ export function TodoBoardPage({ projectId }: { projectId: string }) {
 
   const [addingStatus, setAddingStatus] = useState<TodoStatus | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
+  const areaRef = useRef<HTMLDivElement>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
+  useTypeToSearch(areaRef, searchInputRef)
   // Keyed per column so each column's in-progress "+ Add issue" text survives
   // closing the composer (blur, switching columns) without being committed —
   // only Enter actually creates a todo; Escape is the one thing that clears it.
@@ -173,6 +176,7 @@ export function TodoBoardPage({ projectId }: { projectId: string }) {
 
   return (
     <div
+      ref={areaRef}
       className="h-full flex flex-col bg-panel overflow-hidden relative"
       tabIndex={-1}
       onKeyDown={handleContainerKeyDown}

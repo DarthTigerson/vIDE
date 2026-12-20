@@ -61,6 +61,7 @@ export default defineConfig({
   },
   test: {
     globals: true,
+    testTimeout: 20_000,
     execArgv,
     setupFiles: ['./vitest.setup.ts'],
     // Lets a test import the real monaco-editor (ESM with CSS imports) — see

@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { useTypeToSearch } from '@/hooks/useTypeToSearch'
 import type { GitCommit } from '@/types/index'
 import type { CommitFilters } from './commitFilter'
 import { distinctAuthors, distinctBranches, distinctTags } from './commitFilter'
@@ -105,7 +106,9 @@ function MultiSelectDropdown({ label, options, selected, onChange }: {
   )
 }
 
-export function CommitFilterBar({ commits, filters, onSearchTextChange, onBranchesChange, onTagsChange, onAuthorsChange }: {
+export function CommitFilterBar({ areaRef, commits, filters, onSearchTextChange, onBranchesChange, onTagsChange, onAuthorsChange }: {
+  // The page whose typing goes to this bar's search field.
+  areaRef: RefObject<HTMLElement | null>
   commits: GitCommit[]
   filters: CommitFilters
   onSearchTextChange: (text: string) => void
@@ -113,6 +116,8 @@ export function CommitFilterBar({ commits, filters, onSearchTextChange, onBranch
   onTagsChange: (tags: string[]) => void
   onAuthorsChange: (authors: string[]) => void
 }) {
+  const searchRef = useRef<HTMLInputElement>(null)
+  useTypeToSearch(areaRef, searchRef)
   const branchOptions = useMemo(() => distinctBranches(commits), [commits])
   const tagOptions = useMemo(() => distinctTags(commits), [commits])
   const authorOptions = useMemo(() => distinctAuthors(commits), [commits])
@@ -120,6 +125,7 @@ export function CommitFilterBar({ commits, filters, onSearchTextChange, onBranch
   return (
     <div className="flex items-center gap-1.5 px-4 py-2 border-b border-border shrink-0">
       <input
+        ref={searchRef}
         value={filters.searchText}
         onChange={(e) => onSearchTextChange(e.target.value)}
         placeholder="Search subject, hash, author, refs…"

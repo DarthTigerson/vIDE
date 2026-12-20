@@ -603,7 +603,7 @@ function darwinMenuIcon(imageName: string): Electron.NativeImage | undefined {
 
 async function buildMenu(): Promise<void> {
   try {
-  const recents = await readRecents()
+  const recents = (await readRecents()).slice(0, 10)
   const template: Electron.MenuItemConstructorOptions[] = [
     {
       label: 'vIDE',

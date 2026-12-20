@@ -12,6 +12,7 @@ import { MenuButton, MenuDivider } from '@/components/ui/MenuItems'
 import { ConfirmTrashModal } from '@/components/ui/ConfirmTrashModal'
 import { clampToViewport } from '@/components/ui/clampToViewport'
 import { useCoverNativeViews } from '@/lib/nativeViewCover'
+import { useTypeToSearch } from '@/hooks/useTypeToSearch'
 import { NewScriptModal } from './NewScriptModal'
 
 function openScript(id: string) {
@@ -60,6 +61,9 @@ export function ScriptsPanel() {
   const scripts = useScriptsStore((s) => s.scripts)
   const tags = useScriptsStore((s) => s.tags)
   const projectRoot = useFileStore((s) => s.projectRoot)
+  const areaRef = useRef<HTMLDivElement>(null)
+  const searchRef = useRef<HTMLInputElement>(null)
+  useTypeToSearch(areaRef, searchRef)
   const [query, setQuery] = useState('')
   const [menu, setMenu] = useState<{ x: number; y: number; script: Script } | null>(null)
   const [renamingId, setRenamingId] = useState<string | null>(null)
@@ -136,7 +140,7 @@ export function ScriptsPanel() {
   )
 
   return (
-    <div className="h-full flex flex-col bg-sidebar border-r border-border overflow-hidden">
+    <div ref={areaRef} className="h-full flex flex-col bg-sidebar border-r border-border overflow-hidden">
       <div className="h-9 px-3 border-b border-border shrink-0 flex items-center justify-between">
         <span className="text-xs font-semibold text-fg-muted uppercase tracking-wider">Scripts</span>
         <button
@@ -151,6 +155,7 @@ export function ScriptsPanel() {
       </div>
       <div className="px-3 py-2 border-b border-border shrink-0">
         <input
+          ref={searchRef}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search scripts"

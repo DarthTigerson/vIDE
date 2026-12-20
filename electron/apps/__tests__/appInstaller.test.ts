@@ -88,12 +88,14 @@ describe('AppInstaller', () => {
   })
 
   it('maps an oversized package to invalid-app', async () => {
-    const big = zipSync({ 'manifest.json': strToU8(manifest()), 'renderer.js': strToU8('x'), 'pad.bin': new Uint8Array(300 * 1024 * 1024) })
+    // Only claims to unpack to 300 MB, which is what the limit goes by. Really
+    // zipping that much starved every other test on an 8 GB machine.
+    const big = zipSync({ 'manifest.json': strToU8(manifest()), 'renderer.js': strToU8('x'), 'pad.bin': new Uint8Array(1) })
+    const lastEntry = Buffer.from(big.buffer, big.byteOffset, big.byteLength).lastIndexOf('PK\x01\x02', undefined, 'latin1')
+    new DataView(big.buffer, big.byteOffset).setUint32(lastEntry + 24, 300 * 1024 * 1024, true)
     const res = await installer(big).install(listing(big))
     expect(res).toEqual({ ok: false, error: 'The downloaded package is not a valid app.' })
-    // Zipping/inflating 300 MB takes ~4s alone but 20-35s under full-suite
-    // load on an 8 GB machine, past the 5s default.
-  }, 120_000)
+  })
 
   it('same-version reinstall leaves a working install and no .old leftovers', async () => {
     const zip = makeZip()

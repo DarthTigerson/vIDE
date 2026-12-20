@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { MouseEvent } from 'react'
 import type { GitCommit } from '@/types/index'
 import { useGitGraphStore, useRepoGraphState } from '@/stores/gitGraphStore'
@@ -354,6 +354,7 @@ interface RowMenuState {
 }
 
 export function GitGraphPage() {
+  const areaRef = useRef<HTMLDivElement>(null)
   const selectedRepo = useGitReposStore((s) => s.selectedRepo)
   const { commits, selectedHash, loading, loadingMore, hasMore, filters } = useRepoGraphState(selectedRepo)
   const load = useGitGraphStore((s) => s.load)
@@ -397,7 +398,7 @@ export function GitGraphPage() {
   }
 
   return (
-    <div className="h-full flex overflow-hidden bg-panel">
+    <div ref={areaRef} className="h-full flex overflow-hidden bg-panel">
       <div className="flex-1 flex flex-col overflow-hidden">
         <div className="h-11 px-4 border-b border-border shrink-0 flex items-center justify-between">
           <span className="text-[0.625rem] font-semibold text-fg-muted uppercase tracking-wider">
@@ -416,6 +417,7 @@ export function GitGraphPage() {
         </div>
 
         <CommitFilterBar
+          areaRef={areaRef}
           commits={commits}
           filters={filters}
           onSearchTextChange={(searchText) => selectedRepo && setFilters(selectedRepo, { searchText })}

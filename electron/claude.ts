@@ -8,6 +8,7 @@ import { ROCKY_CODEX_FLAGS, ROCKY_FLAGS, ROCKY_SETTINGS, rockyCodexSpawnEnv, roc
 import { CODEX_NOTIFY_FLAGS, codexSessionFor, createNotificationScanner } from './codexSession'
 import { videAgentPrompt, type VideAgents } from './videAgent'
 import { SubagentTracker } from './subagents'
+import { REFUSAL_MAX_OUTPUT, refusedBackgroundSession } from './backgroundSession'
 import { isMultiRepoProject, MULTI_REPO_PATHS_PROMPT } from './multiRepoPaths'
 
 type SessionMode = 'attach' | 'new' | 'continue' | 'resume'
@@ -199,7 +200,9 @@ export class ClaudeManager {
   // flags. 'codex' is OpenAI's
   // CLI: same PTY handling, but none of Claude's flags or hooks;
   // 'rocky-codex' adds Rocky's voice to it.
-  spawn(win: BrowserWindow, cwd: string, instanceId: string, mode: SessionMode = 'attach', kind?: string, multiRepo = false, codexAgents = false): void {
+  // backgroundId opens that background session, which keeps the flags it was
+  // started with; only the refusal check below passes it.
+  spawn(win: BrowserWindow, cwd: string, instanceId: string, mode: SessionMode = 'attach', kind?: string, multiRepo = false, codexAgents = false, backgroundId?: string): void {
     const rocky = kind === 'rocky'
     const rockyCodex = kind === 'rocky-codex'
     const codex = kind === 'codex' || rockyCodex
@@ -258,6 +261,7 @@ export class ClaudeManager {
       else if (rockyCodex) baseCommand += ` ${ROCKY_CODEX_FLAGS}`
       else if (prompts && !codex) baseCommand += ' --append-system-prompt "$VIDE_SYSTEM_PROMPT"'
       if (task) baseCommand += ' -- "$VIDE_CODEX_TASK"'
+      if (backgroundId) baseCommand = `claude attach ${backgroundId}`
       const command = shimEnv ? `export PATH="${shimEnv.VIDE_BROWSER_SHIM_BIN}:$PATH"; ${baseCommand}` : baseCommand
       const proc = pty.spawn(shell, ['-lic', command], {
         name: 'xterm-color',
@@ -278,7 +282,9 @@ export class ClaudeManager {
       inst.proc = proc
       inst.cwd = cwd
       const notified = codex ? createNotificationScanner() : undefined
+      let firstOutput = ''
       proc.onData((data) => {
+        if (firstOutput.length <= REFUSAL_MAX_OUTPUT) firstOutput += data
         const event = notified?.(data)
         if (codex) this.agents?.handleOutput(instanceId, data)
         if (event === 'approval') {
@@ -307,7 +313,8 @@ export class ClaudeManager {
           if (codex) void this.agents?.handleQuiet(instanceId, proc.pid)
         }, IDLE_TIMEOUT_MS)
       })
-      proc.onExit(() => {
+      proc.onExit((exit) => {
+        const current = inst.proc === proc && state.instances.get(instanceId) === inst
         if (inst.proc === proc) {
           inst.proc = undefined
           inst.cwd = undefined
@@ -318,6 +325,12 @@ export class ClaudeManager {
         inst.busyTimer = undefined
         inst.turnEnded = false // quitting isn't finishing
         this.setBusy(win, inst, instanceId, false)
+
+        // The conversation is running in the background: open it there instead
+        // of leaving the panel on the CLI's refusal.
+        if (codex || backgroundId || !current || win.isDestroyed() || exit.exitCode === 0 || firstOutput.length > REFUSAL_MAX_OUTPUT) return
+        const refused = refusedBackgroundSession(firstOutput)
+        if (refused) this.spawn(win, cwd, instanceId, mode, kind, multiRepo, codexAgents, refused)
       })
     } catch {
       const errorMessage = codex

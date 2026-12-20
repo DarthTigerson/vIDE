@@ -26,7 +26,7 @@ const find = (id: string) => {
 
 describe('settings pages', () => {
   it('covers every settings:// tab path defined in paths.ts', () => {
-    const defined = Object.values(paths).filter(
+    const defined = Object.values<unknown>(paths).filter(
       (v): v is string => typeof v === 'string' && v.startsWith('settings://'),
     )
     const covered = new Set(SETTINGS_PAGES.map((p) => p.path))

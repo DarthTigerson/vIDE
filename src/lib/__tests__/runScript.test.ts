@@ -64,7 +64,7 @@ describe('runScriptInAgentTerminal', () => {
   it('opens a new agent-bar terminal session named after the script, with the script queued in it', async () => {
     const { runScriptInAgentTerminal } = await import('../runScript')
     const { useClaudeStore } = await import('@/stores/claudeStore')
-    useClaudeStore.setState({ instances: [], activeInstanceId: null, chatVisible: false })
+    useClaudeStore.setState({ instances: [], activeInstanceId: '', chatVisible: false })
     const id = runScriptInAgentTerminal(script, '/p')
     const inst = useClaudeStore.getState().instances.find((i) => i.id === id)
     expect(inst).toMatchObject({ kind: 'terminal', name: 'Hi' })

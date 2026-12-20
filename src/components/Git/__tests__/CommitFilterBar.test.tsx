@@ -30,6 +30,7 @@ describe('CommitFilterBar', () => {
     const onSearchTextChange = vi.fn()
     render(
       <CommitFilterBar
+        areaRef={{ current: null }}
         commits={commits}
         filters={EMPTY_COMMIT_FILTERS}
         onSearchTextChange={onSearchTextChange}
@@ -45,6 +46,7 @@ describe('CommitFilterBar', () => {
   it('branch dropdown lists distinct branch names derived from the commits, excluding tags', () => {
     render(
       <CommitFilterBar
+        areaRef={{ current: null }}
         commits={commits}
         filters={EMPTY_COMMIT_FILTERS}
         onSearchTextChange={vi.fn()}
@@ -63,6 +65,7 @@ describe('CommitFilterBar', () => {
     const onBranchesChange = vi.fn()
     render(
       <CommitFilterBar
+        areaRef={{ current: null }}
         commits={commits}
         filters={EMPTY_COMMIT_FILTERS}
         onSearchTextChange={vi.fn()}
@@ -80,6 +83,7 @@ describe('CommitFilterBar', () => {
     const onAuthorsChange = vi.fn()
     render(
       <CommitFilterBar
+        areaRef={{ current: null }}
         commits={commits}
         filters={{ ...EMPTY_COMMIT_FILTERS, authors: ['Ada'] }}
         onSearchTextChange={vi.fn()}
@@ -96,6 +100,7 @@ describe('CommitFilterBar', () => {
   it('shows a selection count badge and a Clear button once something is selected', () => {
     render(
       <CommitFilterBar
+        areaRef={{ current: null }}
         commits={commits}
         filters={{ ...EMPTY_COMMIT_FILTERS, tags: ['v1.0'] }}
         onSearchTextChange={vi.fn()}
@@ -113,6 +118,7 @@ describe('CommitFilterBar', () => {
     const onTagsChange = vi.fn()
     render(
       <CommitFilterBar
+        areaRef={{ current: null }}
         commits={commits}
         filters={{ ...EMPTY_COMMIT_FILTERS, tags: ['v1.0'] }}
         onSearchTextChange={vi.fn()}
@@ -129,6 +135,7 @@ describe('CommitFilterBar', () => {
   it('disables a dropdown with no options', () => {
     render(
       <CommitFilterBar
+        areaRef={{ current: null }}
         commits={[]}
         filters={EMPTY_COMMIT_FILTERS}
         onSearchTextChange={vi.fn()}

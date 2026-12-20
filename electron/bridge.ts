@@ -737,7 +737,7 @@ export class BridgeManager {
 
       const compactAt = compactThreshold(contextWindow ?? null, settings.compactAtTokens)
       if (compactAt !== null && usedTokens >= compactAt) {
-        if (!(await this.compactInTurn(key, live, emit, messages, settings, contextWindow))) return
+        if (!(await this.compactInTurn(key, live, emit, messages, settings, contextWindow ?? null))) return
         usedTokens = 0
       }
     }

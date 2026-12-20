@@ -51,14 +51,48 @@ describe('EmptyEditorHome with a project', () => {
       .forEach((texts, i) => texts.forEach((text) => expect(rows[i]).toHaveTextContent(text)))
   })
 
-  it('shows the five newest files that still exist', async () => {
+  it('lists every closed file that still exists, not just the five that fit', async () => {
     withProject(['gone', 'a', 'b', 'c', 'd', 'e', 'f'].map((name, i) => file(`${ROOT}/${name}.ts`, i * MIN)))
     api.pathExists.mockImplementation(async (path: string) => !path.includes('gone'))
     render(<EmptyEditorHome onNewBrowser={vi.fn()} />)
     await screen.findByText('a.ts')
-    expect(screen.getByText('e.ts')).toBeInTheDocument()
     expect(screen.queryByText('gone.ts')).toBeNull()
-    expect(screen.queryByText('f.ts')).toBeNull()
+    expect(screen.getByText('f.ts')).toBeInTheDocument()
+  })
+
+  it('searches names and folders, opens the top match with Enter and clears with Escape', async () => {
+    withProject([file(`${ROOT}/src/Editor.tsx`, 0), file(`${ROOT}/electron/git.ts`, MIN), file(`${ROOT}/README.md`, 2 * MIN)])
+    render(<EmptyEditorHome onNewBrowser={vi.fn()} />)
+    const field = await screen.findByRole('textbox', { name: 'Search closed files and pages' })
+    const names = () => within(screen.getByRole('list')).getAllByRole('button').length
+
+    fireEvent.change(field, { target: { value: 'ELECTRON' } })
+    expect(names()).toBe(1)
+    expect(screen.getByText('git.ts')).toBeInTheDocument()
+
+    fireEvent.change(field, { target: { value: 'nothing here' } })
+    expect(screen.getByText('No matches')).toBeInTheDocument()
+    fireEvent.keyDown(field, { key: 'Escape' })
+    expect(names()).toBe(3)
+
+    fireEvent.keyDown(field, { key: 'Enter' })
+    expect(useEditorStore.getState().tabs).toHaveLength(0)
+    fireEvent.change(field, { target: { value: 'readme' } })
+    fireEvent.keyDown(field, { key: 'Enter' })
+    await waitFor(() => expect(useEditorStore.getState().activeTabPath).toBe(`${ROOT}/README.md`))
+  })
+
+  it('shows only files or only sites', async () => {
+    withProject([file(`${ROOT}/a.ts`, 0), { kind: 'page', url: 'https://example.com/x', title: 'Example', closedAt: 0 }])
+    render(<EmptyEditorHome onNewBrowser={vi.fn()} />)
+    await screen.findByText('a.ts')
+    expect(screen.getByRole('radio', { name: 'All' })).toBeChecked()
+    fireEvent.click(screen.getByRole('radio', { name: 'Sites' }))
+    expect(screen.getByText('Example')).toBeInTheDocument()
+    expect(screen.queryByText('a.ts')).toBeNull()
+    fireEvent.click(screen.getByRole('radio', { name: 'Files' }))
+    expect(screen.getByText('a.ts')).toBeInTheDocument()
+    expect(screen.queryByText('Example')).toBeNull()
   })
 
   it('opens the file or page that is clicked', async () => {
@@ -80,6 +114,7 @@ describe('EmptyEditorHome with a project', () => {
     fireEvent.click(screen.getByRole('button', { name: 'File' }))
     expect(useEditorStore.getState().tabs).toHaveLength(1)
     expect(screen.queryByRole('list')).toBeNull()
+    expect(screen.queryByRole('textbox')).toBeNull()
   })
 
   it('stays away until the project has its own tabs back', async () => {
@@ -104,6 +139,7 @@ describe('EmptyEditorHome without a project', () => {
     expect(await screen.findByRole('heading', { name: 'No project open' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Open project' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'File' })).toBeNull()
+    expect(screen.queryByRole('radiogroup')).toBeNull()
     fireEvent.click(screen.getByText('two'))
     await waitFor(() => expect(openRecentProject).toHaveBeenCalledWith('/Users/me/Code/two'))
   })

@@ -109,7 +109,7 @@ describe('AutocompleteFooter', () => {
   })
 
   it('has no Start or Stop for a server vIDE does not run', () => {
-    runtime({ source: { kind: 'server', url: 'http://127.0.0.1:8012', api: 'infill', apiKey: '' }, ramBytes: null })
+    runtime({ source: { kind: 'server', baseUrl: 'http://127.0.0.1:8012', api: 'infill', apiKey: '' }, ramBytes: null })
     openPanel()
     expect(screen.queryByRole('button', { name: /Stop model/ })).toBeNull()
     expect(screen.getByRole('button', { name: '15 min' })).toBeInTheDocument()

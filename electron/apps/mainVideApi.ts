@@ -115,11 +115,12 @@ export function createMainVideApi(appId: string, deps: MainVideApiDeps): MainVid
         const untrack = deps.trackChild?.(handle, opts?.windowId)
         void start(bin, args).then((c) => {
           child = c
-          if (killed) { c.kill(); return }
           c.stdout?.on('data', (d) => handlers.onStdout?.(d.toString()))
           c.stderr?.on('data', (d) => handlers.onStderr?.(d.toString()))
           c.on('error', () => handlers.onExit?.(null))
           c.on('close', (code) => { untrack?.(); handlers.onExit?.(code) })
+          // Killed while it was still starting; the app still hears that it ended.
+          if (killed) c.kill()
         }, () => { untrack?.(); handlers.onExit?.(null) })
         return handle
       }

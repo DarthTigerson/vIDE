@@ -316,6 +316,7 @@ export function createMobileApi(wsUrl: string): Window['api'] {
 
     // Native OS dialogs/menus — no phone equivalent
     openFolder: stubInvoke<string | null>(null),
+    openFile: stubInvoke<string | null>(null),
     onMenuOpenProject: stubOn(),
     onMenuCloseActiveTab: stubOn(),
     onMenuZoomIn: stubOn(),

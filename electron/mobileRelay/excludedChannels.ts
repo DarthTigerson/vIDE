@@ -24,6 +24,7 @@ export const EXCLUDED_CHANNELS = new Set<string>([
   'browserView:zoomOut', 'browserView:zoomReset', 'browserView:setMobileMode', 'browserView:clearCache',
   'browserView:clearCookies', 'browserView:destroy', 'browserView:find', 'browserView:stopFind',  // native Electron BrowserView instances — composite ON THE MAC'S SCREEN, not visible to phone user
   'dialog:openFolder',  // native macOS/Linux folder picker — no phone equivalent
+  'dialog:openFile',  // the same, for a file
   'dialog:openFile',  // native file picker — no phone equivalent
   'dialog:saveFile',  // native save-as picker — no phone equivalent
   'window:setUnsavedState',  // desktop window-close guard — the phone has no window to close

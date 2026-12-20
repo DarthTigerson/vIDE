@@ -52,13 +52,6 @@ const ALLOWED_CATEGORIES = new Set([
   'general', 'models', 'git', 'docker', 'integrations', 'notes', 'todo', 'scripts',
 ])
 
-export interface ConflictEntry {
-  category: string
-  diffKeys: string[]
-  localData: Record<string, string>
-  remoteData: Record<string, string>
-}
-
 function settingsPath(): string {
   return join(app.getPath('userData'), 'config-repo-settings.json')
 }
