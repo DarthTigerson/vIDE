@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type CSSProperties, type DragEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import type { Element, ElementContent } from 'hast'
 import type { AssistantKind } from '@/types/api'
 import type { ChatAsk, ChatImage, ChatItem } from '../../../electron/claudeChatTypes'
 import { useClaudeStore } from '@/stores/claudeStore'
@@ -12,6 +13,7 @@ import { COMPACT_PROSE_CLASSES } from '@/components/Viewer/proseClasses'
 import { Select } from '@/components/ui/Select'
 import { TerminalContextMenu } from '@/components/Terminal/TerminalContextMenu'
 import { useEditorStore } from '@/stores/editorStore'
+import { CodeBlock } from './CodeBlock'
 import { ComposerLight, CopyButton, DiffCard, Icon, Spinner, Step, TextPreview } from './BridgeChat'
 import { ClaudeIcon, RockyIcon } from '@/components/ActivityBar/ActivityBar'
 import { editDiff, formatDuration, type ToolIcon } from './bridgeToolView'
@@ -47,12 +49,23 @@ const ARROW_DOWN = 'M12 5v14M6 13l6 6 6-6'
 const SLIDERS = 'M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4'
 const TERMINAL = 'm5 17 5-5-5-5M12 19h7'
 
+// All the text under a markdown (hast) node.
+function textOf(node: ElementContent | Element): string {
+  if (node.type === 'text') return node.value
+  return 'children' in node ? node.children.map(textOf).join('') : ''
+}
+
 const Markdown = memo(function Markdown({ children }: { children: string }) {
   return (
-    <div className={`${COMPACT_PROSE_CLASSES} px-0! py-0! select-text break-words [&>:last-child]:mb-0 [&_pre]:my-2 [&_pre]:overflow-x-auto [&_pre]:rounded-lg [&_pre]:border [&_pre]:border-border [&_pre]:bg-panel [&_pre]:p-2.5 [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_table]:my-2 [&_table]:block [&_table]:overflow-x-auto [&_td]:border [&_td]:border-border [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-border [&_th]:px-2 [&_th]:py-1 [&_th]:text-left`}>
+    <div className={`${COMPACT_PROSE_CLASSES} px-0! py-0! select-text break-words [&>:last-child]:mb-0 [&_pre_code]:rounded-none [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_table]:my-2 [&_table]:block [&_table]:overflow-x-auto [&_td]:border [&_td]:border-border [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-border [&_th]:px-2 [&_th]:py-1 [&_th]:text-left`}>
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         components={{
+          pre: ({ node }) => {
+            const code = node?.children.find((c): c is Element => c.type === 'element' && c.tagName === 'code')
+            const lang = (code?.properties.className as string[] | undefined)?.find((c) => c.startsWith('language-'))?.slice('language-'.length) ?? ''
+            return <CodeBlock code={code ? textOf(code).replace(/\n$/, '') : ''} language={lang} />
+          },
           // Never a navigation: that would replace vIDE itself.
           a: ({ href = '', children }) => (
             <a href={href} onClick={(e) => {

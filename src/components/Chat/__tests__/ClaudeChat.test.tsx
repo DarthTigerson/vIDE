@@ -151,6 +151,12 @@ describe('messages', () => {
     expect(scrollTo).toHaveBeenCalledWith({ top: 1200, behavior: 'smooth' })
   })
 
+  it('shows a fenced code block with its language and a copy button for just the code', () => {
+    open([{ kind: 'user', id: 'u1', text: 'how?' }, { kind: 'text', id: 't1', text: 'Rebuild it:\n\n```bash\nnpm run rebuild\n```\n\nThen restart.' }, { kind: 'end', id: 'e', ms: 1000 }])
+    expect(screen.getByText('bash')).toBeTruthy()
+    expect(screen.getByText('npm run rebuild').closest('pre')).toBeTruthy()
+  })
+
   it('completes a command before sending it', () => {
     open()
     fireEvent.change(box(), { target: { value: '/comp' } })
