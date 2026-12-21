@@ -195,6 +195,7 @@ const Turn = memo(function Turn({ group, cwd, live, asks }: {
   const step = (item: ChatItem) => <ChatStep key={item.id} item={item} cwd={cwd} asks={asks} />
   const files = changedFiles(steps)
   const text = answer.map((i) => (i.kind === 'text' ? i.text : '')).join('\n\n')
+  const summary = [ms !== undefined && `Worked ${formatDuration(ms)}`, files > 0 && `${files} ${files === 1 ? 'file' : 'files'} changed`].filter(Boolean).join(' · ')
   return (
     <div className="flex flex-col gap-2.5 self-stretch">
       {fold && (
@@ -211,10 +212,12 @@ const Turn = memo(function Turn({ group, cwd, live, asks }: {
         </details>
       )}
       {shown.length > 0 && <div className="flex flex-col">{shown.map(step)}</div>}
-      {text && <div className="text-sm text-fg"><Markdown>{text}</Markdown>{!live && <div className="mt-1 flex"><CopyButton text={text} /></div>}</div>}
-      {!live && (ms !== undefined || files > 0) && (
-        <div className="text-[0.75rem] text-fg-muted">
-          {[ms !== undefined && `Worked ${formatDuration(ms)}`, files > 0 && `${files} ${files === 1 ? 'file' : 'files'} changed`].filter(Boolean).join(' · ')}
+      {text && <div className="text-sm text-fg"><Markdown>{text}</Markdown></div>}
+      {/* One row under the answer: its copy button, then how long the turn took. */}
+      {!live && (text || summary) && (
+        <div className="-mt-1.5 flex items-center gap-2 text-[0.75rem] text-fg-muted">
+          {text && <CopyButton text={text} />}
+          {summary && <span>{summary}</span>}
         </div>
       )}
     </div>
@@ -616,10 +619,14 @@ export function ClaudeChat({ id, kind, cwd, onSwitchToTerminal }: { id: string; 
             return <div key={group.id} className="flex items-center gap-2 text-xs text-fg-muted"><span className="h-px flex-1 bg-border" />Context compacted<span className="h-px flex-1 bg-border" /></div>
           }
           const { item } = group
+          // Copy sits under the bubble, as in Bridge chat. Picture-only messages have no text to copy.
           return (
-            <div key={item.id} className="max-w-[88%] self-end rounded-[14px] rounded-br-[4px] border border-border bg-accent/10 px-3 py-2 text-sm text-fg">
-              {item.images?.map((image, i) => <div key={i} className="mb-1.5"><Picture image={image} className="max-h-24 max-w-36" /></div>)}
-              <div className="select-text whitespace-pre-wrap break-words">{item.text}</div>
+            <div key={item.id} className="max-w-[88%] self-end">
+              <div className="rounded-[14px] rounded-br-[4px] border border-border bg-accent/10 px-3 py-2 text-sm text-fg">
+                {item.images?.map((image, i) => <div key={i} className="mb-1.5"><Picture image={image} className="max-h-24 max-w-36" /></div>)}
+                <div className="select-text whitespace-pre-wrap break-words">{item.text}</div>
+              </div>
+              {item.text.trim() && <div className="mt-1 flex justify-end"><CopyButton text={item.text} /></div>}
             </div>
           )
         })}

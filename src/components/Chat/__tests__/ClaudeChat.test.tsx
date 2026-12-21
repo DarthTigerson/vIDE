@@ -79,6 +79,19 @@ describe('messages', () => {
     expect(list.scrollTop).toBe(1000)
   })
 
+  it('copies the user\'s own message, and offers no copy for a picture-only one', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+    open([
+      { kind: 'user', id: 'u1', text: 'Fix the login bug' },
+      { kind: 'user', id: 'u2', text: '', images: [{ thumb: 'data:image/png;base64,AAAA', path: '/tmp/shot.png', width: 10, height: 10 }] },
+    ])
+    const copies = screen.getAllByTitle('Copy')
+    expect(copies).toHaveLength(1)
+    fireEvent.click(copies[0])
+    expect(writeText).toHaveBeenCalledWith('Fix the login bug')
+  })
+
   it('completes a command before sending it', () => {
     open()
     fireEvent.change(box(), { target: { value: '/comp' } })
@@ -153,6 +166,8 @@ describe('turns', () => {
     expect(screen.getByText('Edited').closest('details')).toBeNull()
     expect(screen.getByText('Fixed.')).toBeTruthy()
     expect(screen.getByText('Worked 2.0s · 1 file changed')).toBeTruthy()
+    // The answer's copy button sits on the same row, to the left of the summary.
+    expect(screen.getByText('Worked 2.0s · 1 file changed').previousElementSibling?.getAttribute('title')).toBe('Copy')
   })
 
   it('keeps what Claude wrote before it was stopped', () => {
