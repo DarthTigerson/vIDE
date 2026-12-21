@@ -92,6 +92,38 @@ describe('messages', () => {
     expect(writeText).toHaveBeenCalledWith('Fix the login bug')
   })
 
+  it('walks earlier messages with Up and Down, then gives back what was typed', () => {
+    open([
+      { kind: 'user', id: 'u1', text: 'first' },
+      { kind: 'user', id: 'u2', text: '/compact' },
+      { kind: 'user', id: 'u3', text: 'third' },
+    ])
+    fireEvent.change(box(), { target: { value: 'typing' } })
+    const key = (k: string) => fireEvent.keyDown(box(), { key: k })
+    key('ArrowUp')
+    expect(box().value).toBe('third')
+    key('ArrowUp')
+    expect(box().value).toBe('/compact')
+    expect(screen.queryByRole('listbox')).toBeNull()
+    key('ArrowUp')
+    expect(box().value).toBe('first')
+    key('ArrowUp')
+    expect(box().value).toBe('first')
+    key('ArrowDown')
+    key('ArrowDown')
+    expect(box().value).toBe('third')
+    key('ArrowDown')
+    expect(box().value).toBe('typing')
+  })
+
+  it('leaves Up to the caret when it is not on the first line', () => {
+    open([{ kind: 'user', id: 'u1', text: 'earlier' }])
+    fireEvent.change(box(), { target: { value: 'one\ntwo' } })
+    box().setSelectionRange(6, 6)
+    fireEvent.keyDown(box(), { key: 'ArrowUp' })
+    expect(box().value).toBe('one\ntwo')
+  })
+
   it('completes a command before sending it', () => {
     open()
     fireEvent.change(box(), { target: { value: '/comp' } })

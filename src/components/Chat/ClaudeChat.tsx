@@ -352,10 +352,25 @@ function Composer({ id, busy, onSend }: { id: string; busy: boolean; onSend: () 
   const focusToken = useClaudeStore((s) => s.focusToken)
   const { draft, images, info } = chat
 
+  // Up/Down walk through earlier messages, as in Claude Code's terminal: `at`
+  // is the one shown, `saved` what was typed before the walk began.
+  const [recall, setRecall] = useState<{ at: number; saved: string } | null>(null)
+  const sent = useMemo(
+    () => chat.items.flatMap((i) => (i.kind === 'user' && i.text.trim() ? [i.text] : [])),
+    [chat.items],
+  )
+
   const setDraft = (text: string) => {
     update(id, { draft: text })
     setPicked(0)
     setMenuClosed(false)
+    setRecall(null)
+  }
+  const showRecalled = (at: number | null, saved: string) => {
+    setRecall(at === null ? null : { at, saved })
+    update(id, { draft: at === null ? saved : sent[at] })
+    // A recalled /command is being browsed, not typed: no command menu.
+    setMenuClosed(true)
   }
   const add = async (files: File[]) => {
     const added = await readImages(files)
@@ -389,6 +404,7 @@ function Composer({ id, busy, onSend }: { id: string; busy: boolean; onSend: () 
   const canSend = !blocked && chat.loaded && !chat.exited && (!!draft.trim() || images.length > 0)
   const submit = () => {
     if (!canSend) return
+    setRecall(null)
     onSend()
     send(id, draft, images)
     update(id, { draft: '', images: [] })
@@ -410,6 +426,24 @@ function Composer({ id, busy, onSend }: { id: string; busy: boolean; onSend: () 
     } else if (menu && (e.key === 'Tab' || (e.key === 'Enter' && matches[picked].name.toLowerCase() !== typed)) && !e.shiftKey) {
       e.preventDefault()
       setDraft(`/${matches[picked].name} `)
+    } else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey) {
+      // Only from the box's first line (Up) or last line (Down), so arrows
+      // still move the caret inside a message of several lines.
+      const el = e.currentTarget as HTMLTextAreaElement
+      const up = e.key === 'ArrowUp'
+      const caret = el.selectionStart
+      const edge = el.selectionStart === el.selectionEnd && !(up ? el.value.slice(0, caret) : el.value.slice(caret)).includes('\n')
+      if (!edge) return
+      if (up) {
+        const at = (recall ? recall.at : sent.length) - 1
+        if (at < 0) return
+        e.preventDefault()
+        showRecalled(at, recall ? recall.saved : draft)
+      } else if (recall) {
+        e.preventDefault()
+        const at = recall.at + 1
+        showRecalled(at < sent.length ? at : null, recall.saved)
+      }
     } else if (e.key === 'Escape') {
       // As in the terminal: Escape stops Claude.
       if (menu) setMenuClosed(true)
