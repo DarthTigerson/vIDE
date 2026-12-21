@@ -35,7 +35,7 @@ describe('handleRunScriptRequest', () => {
     expect(order).toEqual(['watch', 'send'])
     const req = vi.mocked(base.sendRunRequest).mock.calls[0][1]
     expect(req.scriptId).toBe(script.id)
-    expect(req.command.startsWith('echo hi\nprintf')).toBe(true)
+    expect(req.command.startsWith('{\necho hi\n}; printf')).toBe(true)
     expect(out).toEqual({ text: 'Script "Hello" finished with exit code 0 (success).\n\nOutput:\nhi' })
   })
 

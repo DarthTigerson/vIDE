@@ -206,7 +206,7 @@ describe('terminal sub-agents', () => {
     const { call, opened, print, written } = setup()
     const id = idOf(await call(['terminal', 'Tests', 'npm test']))
     expect(opened[0]).toMatchObject({ id, kind: 'terminal', name: 'Tests' })
-    expect(opened[0].command).toMatch(/^npm test\n/)
+    expect(opened[0].command).toMatch(/^{\nnpm test\n}; printf/)
     const waiting = call(['wait', id])
     print(`2 passed\r\n\x1b]6973;${token(opened[0].command!)};1\x07`)
     expect(await waiting).toMatch(/exit code 1[\s\S]*2 passed/)

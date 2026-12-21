@@ -5,8 +5,12 @@ const ESC = '\x1b'
 const BEL = '\x07'
 
 describe('buildMarkedCommand', () => {
-  it('appends a printf of $? with the token after the normalized body', () => {
-    expect(buildMarkedCommand('echo hi\r\n', 'tok')).toBe(`echo hi\nprintf '\\033]6973;tok;%s\\007' "$?"\n`)
+  it('groups the normalized body and puts the printf of $? on the closing line', () => {
+    expect(buildMarkedCommand('echo hi\r\n', 'tok')).toBe(`{\necho hi\n}; printf '\\033]6973;tok;%s\\007' "$?"\n`)
+  })
+
+  it('sends just the printf for an empty body', () => {
+    expect(buildMarkedCommand('  \n', 'tok')).toBe(`printf '\\033]6973;tok;%s\\007' "$?"\n`)
   })
 })
 
