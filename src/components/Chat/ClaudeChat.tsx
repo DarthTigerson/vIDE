@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type CSSProperties, type DragEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type CSSProperties, type DragEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import type { AssistantKind } from '@/types/api'
@@ -43,6 +43,7 @@ const LINE = { fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinec
 const Glyph = ({ d }: { d: string }) => <svg width="0.9375rem" height="0.9375rem" viewBox="0 0 24 24" {...LINE}><path d={d} /></svg>
 const CLIP = 'M20 11l-8.5 8.5a5 5 0 0 1-7-7L13 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a1.7 1.7 0 0 1-2.5-2.500L14.500 7.500'
 const CROSS = 'M6 6l12 12M18 6 6 18'
+const ARROW_DOWN = 'M12 5v14M6 13l6 6 6-6'
 const SLIDERS = 'M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4'
 const TERMINAL = 'm5 17 5-5-5-5M12 19h7'
 
@@ -180,6 +181,76 @@ function ChatStep({ item, cwd, asks }: { item: ChatItem; cwd: string; asks: Chat
 // The request doesn't name its call in what we keep, so match on what it asks to run.
 function isAskedAbout(item: ToolItem, asks: ChatAsk[]): boolean {
   return asks.some((a) => a.tool === item.name && (a.input.command ?? a.input.file_path) === (item.input.command ?? item.input.file_path))
+}
+
+// Shown while the user has scrolled up to read. The dot is a scroll gauge: at
+// 12 o'clock at the end, going anticlockwise as the user reads further up, and
+// round to 12 again at the top, trailed by an arc. It pulses once more of the
+// conversation arrives below.
+function JumpToEnd({ list, items, live, onJump }: { list: RefObject<HTMLDivElement | null>; items: ChatItem[]; live: string; onJump: () => void }) {
+  // 0 at the end, 1 at the top.
+  const [up, setUp] = useState(0)
+  const [fresh, setFresh] = useState(false)
+
+  const measure = useCallback((): number => {
+    const el = list.current
+    if (!el) return 0
+    const max = el.scrollHeight - el.clientHeight
+    const away = max - el.scrollTop
+    const next = max > 0 && away >= 40 ? Math.min(1, away / max) : 0
+    setUp(next)
+    if (next === 0) setFresh(false)
+    return next
+  }, [list])
+
+  useEffect(() => {
+    const el = list.current
+    if (!el) return
+    el.addEventListener('scroll', measure, { passive: true })
+    return () => el.removeEventListener('scroll', measure)
+  }, [list, measure])
+
+  // The chat has already followed new output if the user was at the end, so
+  // still being away means it landed out of sight.
+  useEffect(() => {
+    if (measure() > 0) setFresh(true)
+  }, [items, live, measure])
+  // Not for what was there before the button first showed.
+  useEffect(() => { measure(); setFresh(false) }, [measure])
+
+  const shown = up > 0
+  const turned = up * 360
+  return (
+    <button
+      type="button"
+      title="Jump to latest"
+      aria-label="Jump to latest"
+      tabIndex={shown ? 0 : -1}
+      onClick={onJump}
+      className={[
+        'absolute bottom-3 right-3 grid h-8 w-8 place-items-center rounded-full border bg-popover shadow-lg shadow-black/40 transition-[opacity,transform,color,border-color] duration-200',
+        shown ? '' : 'pointer-events-none translate-y-1.5 scale-90 opacity-0',
+        fresh ? 'border-accent/55 text-accent' : 'border-border text-fg-muted hover:text-fg',
+      ].join(' ')}
+    >
+      {fresh && <span aria-hidden className="pointer-events-none absolute -inset-px animate-ping rounded-full border border-accent/60" />}
+      <span
+        aria-hidden
+        className="pointer-events-none absolute -inset-1 rounded-full text-accent opacity-85"
+        style={{
+          background: `conic-gradient(from ${-turned}deg, currentColor 0deg ${turned}deg, transparent ${turned}deg)`,
+          // Relative to the ring's own size: the button is in rem, which follows
+          // the text size, so a fixed px hole can swallow the whole ring.
+          mask: 'radial-gradient(closest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px))',
+        }}
+      />
+      {/* Same box as the arc, so the dot rides on it whatever the text size. */}
+      <span aria-hidden className="pointer-events-none absolute -inset-1" style={{ transform: `rotate(${-turned}deg)` }}>
+        <span className="absolute left-1/2 top-px h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-accent ring-2 ring-panel" />
+      </span>
+      <Glyph d={ARROW_DOWN} />
+    </button>
+  )
 }
 
 const Turn = memo(function Turn({ group, cwd, live, asks }: {
@@ -572,6 +643,12 @@ export function ClaudeChat({ id, kind, cwd, onSwitchToTerminal }: { id: string; 
     if (el) el.scrollTop = el.scrollHeight
   }, [])
 
+  // The jump button glides there; following resumes once the scroll lands.
+  const jumpToEnd = useCallback(() => {
+    const el = scrollRef.current
+    el?.scrollTo?.({ top: el.scrollHeight, behavior: 'smooth' })
+  }, [])
+
   // Also when the pane is resized, or the message box grows into the list.
   const hasChat = !!chat && !chat.picking
   useEffect(() => {
@@ -634,47 +711,50 @@ export function ClaudeChat({ id, kind, cwd, onSwitchToTerminal }: { id: string; 
         </div>
         <button type="button" title="Switch to Terminal" aria-label="Switch to Terminal" className={ICON_BUTTON} onClick={onSwitchToTerminal}><Glyph d={TERMINAL} /></button>
       </div>
-      <div
-        ref={scrollRef}
-        className="flex flex-1 flex-col gap-4 overflow-y-auto p-3"
-        onScroll={(e) => {
-          const el = e.currentTarget
-          atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40
-        }}
-      >
-        {!chat.loaded && <p className="m-auto text-xs text-fg-muted">Starting Claude…</p>}
-        {chat.loaded && groups.length === 0 && !chat.exited && <p className="m-auto text-xs text-fg-muted">Ask Claude about this project</p>}
-        {groups.map((group) => {
-          if (group.kind === 'turn') {
-            const live = busy && group === last
-            return <Turn key={group.id} group={group} cwd={cwd} live={live} asks={live ? chat.asks : NO_ASKS} />
-          }
-          if (group.kind === 'compacted') {
-            return <div key={group.id} className="flex items-center gap-2 text-xs text-fg-muted"><span className="h-px flex-1 bg-border" />Context compacted<span className="h-px flex-1 bg-border" /></div>
-          }
-          const { item } = group
-          // Copy sits under the bubble, as in Bridge chat. Picture-only messages have no text to copy.
-          return (
-            <div key={item.id} className="max-w-[88%] self-end">
-              <div className="rounded-[14px] rounded-br-[4px] border border-border bg-accent/10 px-3 py-2 text-sm text-fg">
-                {item.images?.map((image, i) => <div key={i} className="mb-1.5"><Picture image={image} className="max-h-24 max-w-36" /></div>)}
-                <div className="select-text whitespace-pre-wrap break-words">{item.text}</div>
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <div
+          ref={scrollRef}
+          className="flex flex-1 flex-col gap-4 overflow-y-auto p-3"
+          onScroll={(e) => {
+            const el = e.currentTarget
+            atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40
+          }}
+        >
+          {!chat.loaded && <p className="m-auto text-xs text-fg-muted">Starting Claude…</p>}
+          {chat.loaded && groups.length === 0 && !chat.exited && <p className="m-auto text-xs text-fg-muted">Ask Claude about this project</p>}
+          {groups.map((group) => {
+            if (group.kind === 'turn') {
+              const live = busy && group === last
+              return <Turn key={group.id} group={group} cwd={cwd} live={live} asks={live ? chat.asks : NO_ASKS} />
+            }
+            if (group.kind === 'compacted') {
+              return <div key={group.id} className="flex items-center gap-2 text-xs text-fg-muted"><span className="h-px flex-1 bg-border" />Context compacted<span className="h-px flex-1 bg-border" /></div>
+            }
+            const { item } = group
+            // Copy sits under the bubble, as in Bridge chat. Picture-only messages have no text to copy.
+            return (
+              <div key={item.id} className="max-w-[88%] self-end">
+                <div className="rounded-[14px] rounded-br-[4px] border border-border bg-accent/10 px-3 py-2 text-sm text-fg">
+                  {item.images?.map((image, i) => <div key={i} className="mb-1.5"><Picture image={image} className="max-h-24 max-w-36" /></div>)}
+                  <div className="select-text whitespace-pre-wrap break-words">{item.text}</div>
+                </div>
+                {item.text.trim() && <div className="mt-1 flex justify-end"><CopyButton text={item.text} /></div>}
               </div>
-              {item.text.trim() && <div className="mt-1 flex justify-end"><CopyButton text={item.text} /></div>}
+            )
+          })}
+          {chat.live && <div className="text-sm text-fg"><Markdown>{chat.live}</Markdown></div>}
+          {waiting && <div role="status" className="text-xs"><span className="bridge-shimmer font-medium">Working</span></div>}
+          {chat.exited && (
+            <div role="alert" className="rounded-lg border px-3 py-2 text-xs text-fg" style={{ borderColor: 'var(--git-deleted)' }}>
+              <p className="select-text whitespace-pre-wrap break-words">{chat.exited}</p>
+              <div className="mt-2 flex gap-1.5">
+                <AskButton onClick={() => useClaudeChatStore.getState().start(cwd, id, kind, true)}>Restart</AskButton>
+                <AskButton onClick={onSwitchToTerminal}>Switch to Terminal</AskButton>
+              </div>
             </div>
-          )
-        })}
-        {chat.live && <div className="text-sm text-fg"><Markdown>{chat.live}</Markdown></div>}
-        {waiting && <div role="status" className="text-xs"><span className="bridge-shimmer font-medium">Working</span></div>}
-        {chat.exited && (
-          <div role="alert" className="rounded-lg border px-3 py-2 text-xs text-fg" style={{ borderColor: 'var(--git-deleted)' }}>
-            <p className="select-text whitespace-pre-wrap break-words">{chat.exited}</p>
-            <div className="mt-2 flex gap-1.5">
-              <AskButton onClick={() => useClaudeChatStore.getState().start(cwd, id, kind, true)}>Restart</AskButton>
-              <AskButton onClick={onSwitchToTerminal}>Switch to Terminal</AskButton>
-            </div>
-          </div>
-        )}
+          )}
+        </div>
+        <JumpToEnd list={scrollRef} items={chat.items} live={chat.live} onJump={jumpToEnd} />
       </div>
       {chat.asks[0] && <AskPanel id={id} ask={chat.asks[0]} more={chat.asks.length - 1} cwd={cwd} />}
       <Composer id={id} busy={busy} onSend={followEnd} />

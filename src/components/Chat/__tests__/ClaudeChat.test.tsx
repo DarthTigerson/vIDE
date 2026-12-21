@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { ClaudeChat } from '../ClaudeChat'
 import { groupChat } from '../claudeToolView'
 import { useClaudeChatStore } from '@/stores/claudeChatStore'
@@ -122,6 +122,33 @@ describe('messages', () => {
     box().setSelectionRange(6, 6)
     fireEvent.keyDown(box(), { key: 'ArrowUp' })
     expect(box().value).toBe('one\ntwo')
+  })
+
+  it('shows the jump button while scrolled up, with the dot turned by how far, and pulses on new output', () => {
+    const { container } = open([{ kind: 'user', id: 'u1', text: 'hi' }])
+    const list = container.querySelector('.overflow-y-auto') as HTMLElement
+    Object.defineProperty(list, 'scrollHeight', { configurable: true, value: 1200 })
+    Object.defineProperty(list, 'clientHeight', { configurable: true, value: 200 })
+    const jump = screen.getByLabelText('Jump to latest')
+    const orbit = () => (jump.children[jump.children.length - 2] as HTMLElement).style.transform
+
+    list.scrollTop = 1000
+    fireEvent.scroll(list)
+    expect(jump.className).toContain('opacity-0')
+
+    list.scrollTop = 750 // 25% of the way up
+    fireEvent.scroll(list)
+    expect(jump.className).not.toContain('opacity-0')
+    expect(orbit()).toBe('rotate(-90deg)')
+    expect(jump.className).not.toContain('text-accent')
+
+    act(() => receive({ type: 'items', items: [{ kind: 'text', id: 't1', text: 'More below' }] }))
+    expect(jump.className).toContain('text-accent')
+
+    const scrollTo = vi.fn()
+    list.scrollTo = scrollTo
+    fireEvent.click(jump)
+    expect(scrollTo).toHaveBeenCalledWith({ top: 1200, behavior: 'smooth' })
   })
 
   it('completes a command before sending it', () => {
