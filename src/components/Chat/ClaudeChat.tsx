@@ -337,7 +337,8 @@ async function readImages(files: File[]): Promise<DraftImage[]> {
 
 const imageFiles = (list: FileList) => [...list].filter((f) => f.type.startsWith('image/'))
 
-function Composer({ id, busy }: { id: string; busy: boolean }) {
+// onSend: the list jumps back to the end, even if the user had scrolled up.
+function Composer({ id, busy, onSend }: { id: string; busy: boolean; onSend: () => void }) {
   const chat = useClaudeChatStore((s) => s.chats[id])
   const { send, control, update } = useClaudeChatStore.getState()
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -363,8 +364,10 @@ function Composer({ id, busy }: { id: string; busy: boolean }) {
     const { pendingInjection: text, injectionFollowUp: then, consumeInjection } = useClaudeStore.getState()
     if (text) {
       const { draft: current } = useClaudeChatStore.getState().chats[id]
-      if (then?.submit && !current.trim() && !busy) send(id, text)
-      else update(id, { draft: [current, text, then?.paste].filter(Boolean).join('\n') })
+      if (then?.submit && !current.trim() && !busy) {
+        onSend()
+        send(id, text)
+      } else update(id, { draft: [current, text, then?.paste].filter(Boolean).join('\n') })
       consumeInjection()
     }
     textRef.current?.focus()
@@ -383,6 +386,7 @@ function Composer({ id, busy }: { id: string; busy: boolean }) {
   const canSend = !blocked && chat.loaded && !chat.exited && (!!draft.trim() || images.length > 0)
   const submit = () => {
     if (!canSend) return
+    onSend()
     send(id, draft, images)
     update(id, { draft: '', images: [] })
   }
@@ -524,6 +528,13 @@ export function ClaudeChat({ id, kind, cwd, onSwitchToTerminal }: { id: string; 
     if (el && atEnd.current) el.scrollTop = el.scrollHeight
   }, [chat?.items, chat?.live, chat?.asks, chat?.picking])
 
+  // Sending a message follows the conversation again, as in other chat apps.
+  const followEnd = useCallback(() => {
+    atEnd.current = true
+    const el = scrollRef.current
+    if (el) el.scrollTop = el.scrollHeight
+  }, [])
+
   // Also when the pane is resized, or the message box grows into the list.
   const hasChat = !!chat && !chat.picking
   useEffect(() => {
@@ -625,7 +636,7 @@ export function ClaudeChat({ id, kind, cwd, onSwitchToTerminal }: { id: string; 
         )}
       </div>
       {chat.asks[0] && <AskPanel id={id} ask={chat.asks[0]} more={chat.asks.length - 1} cwd={cwd} />}
-      <Composer id={id} busy={busy} />
+      <Composer id={id} busy={busy} onSend={followEnd} />
       </>}
       {menu && (
         <TerminalContextMenu

@@ -66,6 +66,19 @@ describe('messages', () => {
     expect(box().value).toBe('')
   })
 
+  it('jumps back to the end on send after the user scrolled up to read', () => {
+    const { container } = open()
+    const list = container.querySelector('.overflow-y-auto') as HTMLElement
+    Object.defineProperty(list, 'scrollHeight', { configurable: true, value: 1000 })
+    Object.defineProperty(list, 'clientHeight', { configurable: true, value: 200 })
+    list.scrollTop = 100
+    fireEvent.scroll(list)
+    fireEvent.change(box(), { target: { value: 'Hello' } })
+    expect(list.scrollTop).toBe(100)
+    fireEvent.keyDown(box(), { key: 'Enter' })
+    expect(list.scrollTop).toBe(1000)
+  })
+
   it('completes a command before sending it', () => {
     open()
     fireEvent.change(box(), { target: { value: '/comp' } })
