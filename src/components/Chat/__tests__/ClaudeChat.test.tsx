@@ -25,7 +25,7 @@ beforeEach(() => {
   Object.values(api).forEach((fn) => fn.mockReset())
   onSwitch.mockReset()
   ;(window as any).api = { ...(window as any).api, ...api }
-  useClaudeChatStore.setState({ chats: {} })
+  useClaudeChatStore.setState({ chats: {}, parked: {} })
   useClaudeStore.setState({ instances: [{ id: ID, kind: 'claude', hue: '#fff', view: 'chat' }], activeInstanceId: ID, busyByInstance: {}, waitingByInstance: {}, titleByInstance: {}, pendingInjection: null })
   useInstanceFontSizeStore.getState().resetAll()
   useFontSizeStore.setState({ fontSize: 10 })
@@ -193,6 +193,25 @@ it('switches views, keeping the session, and saves the choice', () => {
   expect(useClaudeChatStore.getState().chats[ID]).toBeUndefined()
   useClaudeStore.getState().setSessionView('/project', ID, 'chat')
   expect(api.sessionSave).toHaveBeenLastCalledWith('/project', { agentSessions: [{ id: ID, kind: 'claude', hue: '#fff', view: 'chat' }] })
+})
+
+it('keeps a half-typed draft when switching to the terminal and back', () => {
+  open()
+  fireEvent.change(box(), { target: { value: 'Half a thought' } })
+  useClaudeStore.getState().setSessionView('/project', ID, 'terminal')
+  expect(useClaudeChatStore.getState().chats[ID]).toBeUndefined()
+  useClaudeStore.getState().setSessionView('/project', ID, 'chat')
+  useClaudeChatStore.getState().start('/project', ID, 'claude')
+  expect(useClaudeChatStore.getState().chats[ID].draft).toBe('Half a thought')
+  expect(useClaudeChatStore.getState().parked).toEqual({})
+})
+
+it('forgets the draft when the session is closed', () => {
+  open()
+  fireEvent.change(box(), { target: { value: 'Never mind' } })
+  useClaudeChatStore.getState().drop(ID)
+  useClaudeChatStore.getState().start('/project', ID, 'claude')
+  expect(useClaudeChatStore.getState().chats[ID].draft).toBe('')
 })
 
 it('runs Compact and Clear in the chat', () => {

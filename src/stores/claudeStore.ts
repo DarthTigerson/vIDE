@@ -274,7 +274,7 @@ export const useClaudeStore = create<ClaudeState>((set, get) => ({
       const { view: _old, ...rest } = inst
       return view === 'chat' ? { ...rest, view } : rest
     })
-    if (view === 'terminal') useClaudeChatStore.getState().drop(id)
+    if (view === 'terminal') useClaudeChatStore.getState().drop(id, true)
     get().setWaiting(id, false)
     set({ instances: nextInstances })
     persist(cwd, nextInstances)
