@@ -747,7 +747,13 @@ export function ClaudeChat({ id, kind, cwd, onSwitchToTerminal }: { id: string; 
             // Copy sits under the bubble, as in Bridge chat. Picture-only messages have no text to copy.
             return (
               <div key={item.id} className="max-w-[88%] self-end">
-                <div className="rounded-[14px] rounded-br-[4px] border border-border bg-accent/10 px-3 py-2 text-sm text-fg">
+                {/* On the editor's background, like code blocks (see CodeBlock: `monaco-component`
+                  carries Monaco's theme colours; its font rule is undone). The accent outline
+                  marks the message as the user's. */}
+              <div
+                className="monaco-component rounded-[14px] rounded-br-[4px] border border-accent/45 px-3 py-2 font-[inherit]! text-sm text-fg"
+                style={{ background: 'var(--vscode-editor-background, var(--color-bg))' }}
+              >
                   {item.images?.map((image, i) => <div key={i} className="mb-1.5"><Picture image={image} className="max-h-24 max-w-36" /></div>)}
                   <div className="select-text whitespace-pre-wrap break-words">{item.text}</div>
                 </div>
