@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { EventEmitter } from 'events'
 import { PassThrough } from 'stream'
-import { mkdtempSync, rmSync, writeFileSync } from 'fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 
@@ -71,7 +71,11 @@ describe('ClaudeChat', () => {
   })
   afterEach(() => rmSync(dir, { recursive: true, force: true }))
 
-  const sent = () => String(proc.stdin.read() ?? '').split('\n').filter(Boolean).map((l) => JSON.parse(l))
+  const sent = () => {
+    let text = ''
+    for (let chunk = proc.stdin.read(); chunk !== null; chunk = proc.stdin.read()) text += String(chunk)
+    return text.split('\n').filter(Boolean).map((l) => JSON.parse(l))
+  }
   const say = (...lines: unknown[]) => lines.forEach((l) => proc.stdout.write(`${typeof l === 'string' ? l : JSON.stringify(l)}\n`))
   const until = (type: ChatEvent['type']) => vi.waitFor(() => {
     const found = events.find((e) => e.type === type)
@@ -95,6 +99,16 @@ describe('ClaudeChat', () => {
     await start([user('u', 'Hello'), assistant('a', [bash]), { type: 'ai-title', aiTitle: 'Greeting' }, { type: 'permission-mode', permissionMode: 'plan' }])
     expect(events[0]).toMatchObject({ type: 'reset', info: { title: 'Greeting' }, items: [{ kind: 'user', text: 'Hello' }, { id: 't1', status: 'error' }] })
     expect(sent().map((m) => [m.request.subtype, m.request.mode])).toEqual([['initialize', undefined], ['set_permission_mode', 'plan']])
+  })
+
+  it('keeps the panel\'s mode across restarts, even in a conversation with no mode in its transcript', async () => {
+    await start()
+    say({ type: 'system', subtype: 'status', permissionMode: 'auto' })
+    await vi.waitFor(() => expect(readFileSync(join(dir, 's.mode'), 'utf8')).toBe('auto'))
+    sent()
+    events.length = 0
+    await start()
+    expect(sent().map((m) => [m.request.subtype, m.request.mode])).toEqual([['initialize', undefined], ['set_permission_mode', 'auto']])
   })
 
   it('never carries over skipping all permissions', async () => {
