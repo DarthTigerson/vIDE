@@ -1,15 +1,17 @@
 // `vide-app://<id>/<path>`: serves an installed app's files to the renderer.
 
-import { protocol } from 'electron'
+import { protocol, type CustomScheme } from 'electron'
 import { readFile } from 'fs/promises'
 import { extname, join, resolve, sep } from 'path'
 
 export const APP_SCHEME = 'vide-app'
 
-// Must run before app 'ready'.
-export function registerAppScheme(): void {
+// Must run before app 'ready'. Electron allows one registerSchemesAsPrivileged
+// call, so other schemes (vide-canvas) are passed in here.
+export function registerAppScheme(...others: CustomScheme[]): void {
   protocol.registerSchemesAsPrivileged([
-    { scheme: APP_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }
+    { scheme: APP_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
+    ...others
   ])
 }
 

@@ -171,7 +171,36 @@ export interface BridgeSettings {
   rocky?: boolean
 }
 
-export type VideToolGroup = 'todos' | 'notes' | 'scripts' | 'browser' | 'docs'
+export type VideToolGroup = 'todos' | 'notes' | 'scripts' | 'browser' | 'docs' | 'canvas'
+
+export interface CanvasListItem {
+  id: string
+  title: string
+  projectRoot: string
+  updated: number
+  versionCount: number
+  pinned: boolean
+  // Of the latest version.
+  kind: 'page' | 'board' | 'deck'
+  latest: number
+  frameCount: number
+  // Slug of the first frame of a board or deck; null for a page.
+  firstFrame: string | null
+}
+
+// A canvas shared read-only on the local network.
+export interface CanvasShareInfo {
+  id: string
+  url: string
+  qrDataUrl: string
+}
+
+export interface CanvasVersionsInfo {
+  title: string
+  pinned: boolean
+  latest: number
+  versions: { n: number; created: number; kind: 'page' | 'board' | 'deck'; frameCount: number }[]
+}
 
 export interface RecentProject {
   path: string
@@ -475,6 +504,8 @@ declare global {
       browserViewZoomIn: (id: string) => Promise<void>
       browserViewZoomOut: (id: string) => Promise<void>
       browserViewZoomReset: (id: string) => Promise<void>
+      // A canvas board's zoom (null when the tab is not a board).
+      browserViewCanvasBoard: (id: string, command: 'zoomIn' | 'zoomOut' | 'reset' | 'fit' | 'state' | 'embed') => Promise<{ pct: number; fitted: boolean } | null>
       browserViewSetMobileMode: (
         id: string,
         enabled: boolean,
@@ -523,6 +554,26 @@ declare global {
       notesReadDir: (dirPath: string) => Promise<FileNode[]>
       notesMcpEnable: () => Promise<void>
       notesMcpDisable: () => Promise<void>
+      canvasMcpEnable: () => Promise<void>
+      canvasMcpDisable: () => Promise<void>
+      // vIDE Canvas, newest first.
+      canvasList: () => Promise<CanvasListItem[]>
+      // A data URL of the version's snapshot (first frame for a board or deck).
+      canvasThumbnail: (id: string, version: number) => Promise<string | null>
+      canvasDelete: (id: string) => Promise<void>
+      canvasResetPermissions: (id?: string) => Promise<void>
+      // Fire-and-forget: vIDE's theme colours for built-in canvas UI.
+      canvasSetTheme: (theme: Record<string, string | boolean>) => void
+      // Versions newest first (null: no such canvas); restore publishes a copy of one as the new latest.
+      canvasVersions: (id: string) => Promise<CanvasVersionsInfo | null>
+      canvasRestore: (id: string, n: number) => Promise<number>
+      // Renders a board/deck (version null: latest), asks where to save; the path, or null when cancelled.
+      canvasExport: (id: string, version: number | null, format: 'pdf' | 'pptx') => Promise<string | null>
+      canvasPin: (id: string, pinned: boolean) => Promise<void>
+      // Read-only LAN link with a QR code; shares live until stopped or the app quits.
+      canvasShare: (id: string) => Promise<CanvasShareInfo>
+      canvasUnshare: (id: string) => Promise<void>
+      canvasShares: () => Promise<CanvasShareInfo[]>
       scriptsList: () => Promise<Script[]>
       scriptsCreate: (input: ScriptInput) => Promise<Script>
       scriptsUpdate: (id: string, patch: ScriptPatch) => Promise<Script>

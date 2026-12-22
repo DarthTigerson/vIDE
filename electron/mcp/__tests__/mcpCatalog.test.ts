@@ -8,7 +8,7 @@ import { builtInToolNames, mcpToolCatalog, registerMcpCatalogHandlers } from '..
 describe('mcpToolCatalog', () => {
   it('lists every vIDE server with the tools its definitions expose', () => {
     const catalog = mcpToolCatalog()
-    expect(Object.keys(catalog).sort()).toEqual(['browser', 'docs', 'notes', 'scripts', 'todos'])
+    expect(Object.keys(catalog).sort()).toEqual(['browser', 'canvas', 'docs', 'notes', 'scripts', 'todos'])
     expect(catalog.todos.map((t) => t.name)).toContain('start_todo')
     expect(catalog.docs.map((t) => t.name)).toEqual(['doc_outline', 'read_doc_section'])
     expect(catalog).not.toHaveProperty('search')

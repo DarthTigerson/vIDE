@@ -11,9 +11,11 @@ import { readPageInfo } from './browserPageInfo'
 // silently zoomed the entire app UI (sidebar, tabs, everything) in lockstep.
 // Created lazily (not at module load) because session.fromPartition requires
 // the app to be ready.
-function getBrowserSession(): Electron.Session {
+export function getBrowserSession(): Electron.Session {
   return session.fromPartition('persist:browser-tabs')
 }
+
+const CANVAS_BOARD_COMMANDS = new Set(['zoomIn', 'zoomOut', 'reset', 'fit', 'state', 'embed'])
 
 const MOBILE_USER_AGENT =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1'
@@ -175,6 +177,16 @@ export class BrowserViewManager {
     ipcMain.handle('browserView:reload', (event, id: string) =>
       this.get(this.winIdOf(event), id)?.webContents.reload()
     )
+    // The canvas toolbar's zoom for a board (electron/canvas/web/board.html's
+    // window.__videBoard). Only fixed commands, only on a canvas page.
+    ipcMain.handle('browserView:canvasBoard', async (event, id: string, command: string) => {
+      const view = this.get(this.winIdOf(event), id)
+      if (!view || !CANVAS_BOARD_COMMANDS.has(command)) return null
+      if (!view.webContents.getURL().startsWith('vide-canvas://')) return null
+      return view.webContents
+        .executeJavaScript(`window.__videBoard ? window.__videBoard.${command}() : null`, false)
+        .catch(() => null)
+    })
     ipcMain.handle('browserView:zoomIn', (event, id: string) => {
       const winId = this.winIdOf(event)
       this.setZoom(winId, id, (this.get(winId, id)?.webContents.getZoomLevel() ?? 0) + 1)

@@ -7,12 +7,16 @@ export interface SelectOption {
   value: string
   label: string
   style?: React.CSSProperties
+  // Drawn before the label, in the menu and on the button.
+  icon?: React.ReactNode
+  // Muted text after the label, e.g. a count.
+  hint?: string
 }
 
 // Custom replacement for a native <select> — the browser's own dropdown
 // list can't be themed, so this portals a menu styled like the app's other
 // popups (TabContextMenu, the assistant switcher in App.tsx) instead.
-export function Select({ id, value, onChange, options, disabled, compact, chip, ariaLabel }: {
+export function Select({ id, value, onChange, options, disabled, compact, chip, field, ariaLabel }: {
   id?: string
   value: string
   onChange: (value: string) => void
@@ -21,6 +25,8 @@ export function Select({ id, value, onChange, options, disabled, compact, chip, 
   compact?: boolean
   // Small enough for a toolbar; its menu is as wide as its longest option.
   chip?: boolean
+  // Sized like a sidebar search box (h-7, small corners), to sit under one.
+  field?: boolean
   ariaLabel?: string
 }) {
   const [open, setOpen] = useState(false)
@@ -68,8 +74,8 @@ export function Select({ id, value, onChange, options, disabled, compact, chip, 
     items[(at + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus()
   }
 
-  const padding = chip ? 'h-7 px-2' : compact ? 'px-2 py-1.5' : 'px-3 py-2.5 pr-9'
-  const textSize = chip || compact ? 'text-xs' : 'text-sm'
+  const padding = chip || field ? 'h-7 px-2' : compact ? 'px-2 py-1.5' : 'px-3 py-2.5 pr-9'
+  const textSize = chip || compact || field ? 'text-xs' : 'text-sm'
 
   return (
     <div className="relative">
@@ -87,12 +93,16 @@ export function Select({ id, value, onChange, options, disabled, compact, chip, 
         }}
         className={[
           'w-full flex items-center justify-between gap-2 border border-border bg-bg text-left transition-colors focus:outline-hidden focus:border-accent/60',
-          chip ? 'rounded-md text-fg-muted hover:text-fg' : 'rounded-lg text-fg',
+          chip ? 'rounded-md text-fg-muted hover:text-fg' : field ? 'rounded-sm text-fg' : 'rounded-lg text-fg',
           padding, textSize,
           disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer',
         ].join(' ')}
       >
-        <span className="truncate" style={selected?.style}>{selected?.label ?? ''}</span>
+        <span className="flex min-w-0 items-center gap-2">
+          {selected?.icon}
+          <span className="truncate" style={selected?.style}>{selected?.label ?? ''}</span>
+          {selected?.hint && <span className="shrink-0 text-fg-subtle">{selected.hint}</span>}
+        </span>
         {!compact && (
           <span className="pointer-events-none shrink-0 text-fg-subtle text-xs">▾</span>
         )}
@@ -124,13 +134,17 @@ export function Select({ id, value, onChange, options, disabled, compact, chip, 
                 }}
                 className={[
                   'flex w-full items-center justify-between gap-2 rounded-sm px-2 py-1.5 text-left transition-colors focus:outline-hidden',
-                  chip ? 'text-xs' : 'text-sm',
+                  chip || field ? 'text-xs' : 'text-sm',
                   isSelected ? 'bg-accent/10 text-fg' : 'text-fg-muted hover:bg-white/5 hover:text-fg focus-visible:bg-white/5 focus-visible:text-fg',
                 ].join(' ')}
                 style={opt.style}
               >
-                <span className="truncate">{opt.label}</span>
-                {isSelected && <CheckIcon />}
+                <span className="flex min-w-0 flex-1 items-center gap-2">
+                  {opt.icon}
+                  <span className="truncate">{opt.label}</span>
+                  {opt.hint && <span className="ml-auto shrink-0 text-fg-subtle">{opt.hint}</span>}
+                </span>
+                {isSelected ? <CheckIcon /> : opt.hint !== undefined && <span className="w-3.5 shrink-0" />}
               </button>
             )
           })}

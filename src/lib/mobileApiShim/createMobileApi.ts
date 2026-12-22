@@ -367,6 +367,7 @@ export function createMobileApi(wsUrl: string): Window['api'] {
     browserViewZoomIn: stubInvoke(undefined as void),
     browserViewZoomOut: stubInvoke(undefined as void),
     browserViewZoomReset: stubInvoke(undefined as void),
+    browserViewCanvasBoard: stubInvoke(null as { pct: number; fitted: boolean } | null),
     browserViewSetMobileMode: stubInvoke(undefined as void),
     browserViewClearCache: stubInvoke(undefined as void),
     browserViewClearCookies: stubInvoke(undefined as void),
@@ -411,6 +412,20 @@ export function createMobileApi(wsUrl: string): Window['api'] {
     todosMcpDisable: stubInvoke(undefined as void),
     notesMcpEnable: stubInvoke(undefined as void),
     notesMcpDisable: stubInvoke(undefined as void),
+    canvasMcpEnable: stubInvoke(undefined as void),
+    canvasMcpDisable: stubInvoke(undefined as void),
+    canvasList: stubInvoke([]),
+    canvasThumbnail: stubInvoke(null as string | null),
+    canvasDelete: stubInvoke(undefined as void),
+    canvasResetPermissions: stubInvoke(undefined as void),
+    canvasSetTheme: () => {},
+    canvasVersions: stubInvoke(null),
+    canvasRestore: stubInvoke(0),
+    canvasExport: stubInvoke(null),
+    canvasPin: stubInvoke(undefined as void),
+    canvasShare: stubInvoke(null),
+    canvasUnshare: stubInvoke(undefined as void),
+    canvasShares: stubInvoke([]),
 
     // Scripts run in desktop terminals and are desktop-only for now; the
     // phone sees an empty list.

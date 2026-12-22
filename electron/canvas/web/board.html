@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Board</title>
+<style>
+  :root {
+    --bg: #f3f3f1; --dot: #d6d6d2; --surface: #ffffff; --text: #1d1d1f; --muted: #6b6b70;
+    --border: #d9d9d4; --accent: #3b6fd4; --accent-text: #ffffff; --shadow: 0 1px 2px rgba(0,0,0,.08), 0 8px 24px rgba(0,0,0,.08);
+    --bar: rgba(255,255,255,.88);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1a1b1e; --dot: #2c2d31; --surface: #25262a; --text: #e6e6e8; --muted: #9a9aa2;
+      --border: #3a3b40; --accent: #6b9bf2; --accent-text: #0e1522; --shadow: 0 1px 2px rgba(0,0,0,.4), 0 10px 30px rgba(0,0,0,.35);
+      --bar: rgba(37,38,42,.9);
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text);
+    font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
+  #viewport { position: fixed; inset: 0; overflow: hidden; cursor: grab; touch-action: none;
+    background-image: radial-gradient(var(--dot) 1px, transparent 1px); background-size: 24px 24px; }
+  #viewport.panning { cursor: grabbing; }
+  #world { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
+  .frame { position: absolute; }
+  .label { position: absolute; left: 0; bottom: 100%; padding-bottom: 8px; transform-origin: 0 100%; transform: scale(var(--inv, 1)); width: calc(100% * var(--k, 1)); white-space: nowrap; display: flex; align-items: baseline; gap: 8px;
+    max-width: 100%; }
+  .label b { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; }
+  .label span { color: var(--muted); font-size: 12px; }
+  .card { position: absolute; inset: 0; background: var(--surface); border: 1px solid var(--border); border-radius: 6px;
+    box-shadow: var(--shadow); overflow: hidden; }
+  .card img, .card iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; background: #fff; }
+  .card img { object-fit: contain; user-select: none; -webkit-user-drag: none; opacity: 0; transition: opacity .2s; }
+  .card img.loaded { opacity: 1; }
+  .state { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--muted);
+    font-size: 14px; flex-direction: column; gap: 10px; pointer-events: none; }
+  .spinner { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--border); border-top-color: var(--accent);
+    animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .actions { position: absolute; right: 0; top: 8px; transform-origin: 100% 0; transform: scale(var(--inv, 1)); display: flex; gap: 6px; z-index: 2; }
+  .actions-wrap { position: absolute; left: 0; right: 0; top: 100%; }
+  button { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 6px;
+    padding: 4px 10px; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 600; }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .frame.live .card { box-shadow: 0 0 0 2px var(--accent), var(--shadow); }
+  #bar { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; align-items: center; gap: 2px;
+    padding: 4px; background: var(--bar); backdrop-filter: blur(10px); border: 1px solid var(--border); border-radius: 10px;
+    box-shadow: var(--shadow); z-index: 10; }
+  #bar button { border: 0; background: transparent; min-width: 32px; height: 28px; padding: 0 8px; }
+  #bar button:hover { background: var(--dot); }
+  #bar #zoomPct { min-width: 54px; font-variant-numeric: tabular-nums; }
+  #bar .sep { width: 1px; height: 18px; background: var(--border); margin: 0 4px; }
+  #title { position: fixed; left: 16px; top: 12px; z-index: 10; font-weight: 600; font-size: 14px; background: var(--bar);
+    border: 1px solid var(--border); border-radius: 8px; padding: 4px 10px; max-width: calc(100% - 32px); overflow: hidden;
+    text-overflow: ellipsis; white-space: nowrap; }
+  #overlay { position: fixed; inset: 0; z-index: 50; display: none; background: rgba(10,10,12,.72); }
+  #overlay.open { display: block; }
+  #overlay .top { position: absolute; left: 0; right: 0; top: 0; height: 44px; display: flex; align-items: center; gap: 12px; padding: 0 16px; color: #fff; }
+  #overlay .top b { font-weight: 600; }
+  #overlay .top span { opacity: .7; }
+  #overlay .top button { margin-left: auto; }
+  #overlay .scroller { position: absolute; left: 0; right: 0; top: 44px; bottom: 0; overflow: auto; padding: 0 16px 16px; }
+  #overlay iframe { display: block; margin: 0 auto; border: 0; background: #fff; border-radius: 6px; box-shadow: var(--shadow); }
+  /* Print mode (?print=1, used by PDF export): one frame per page at its size. */
+  body.print { overflow: visible; background: #fff; height: auto; }
+  body.print .page { position: relative; overflow: hidden; break-after: page; page-break-after: always; background: #fff; }
+  body.print .page iframe { position: absolute; left: 0; top: 0; width: 100%; height: 100%; border: 0; }
+</style>
+<style id="pageRules"></style>
+</head>
+<body>
+<div id="title"></div>
+<div id="viewport"><div id="world"></div></div>
+<div id="bar" role="toolbar" aria-label="Board zoom">
+  <button id="zoomOut" title="Zoom out" aria-label="Zoom out">&minus;</button>
+  <button id="zoomPct" title="Reset to 100%">100%</button>
+  <button id="zoomIn" title="Zoom in" aria-label="Zoom in">+</button>
+  <div class="sep"></div>
+  <button id="fit" title="Fit all frames">Fit all</button>
+</div>
+<div id="overlay" role="dialog" aria-modal="true">
+  <div class="top"><b id="ovName"></b><span id="ovSize"></span><button id="ovClose">Close (Esc)</button></div>
+  <div class="scroller" id="ovScroll"></div>
+</div>
+<script>
+(function () {
+  var GAP_X = 96, GAP_Y = 120, PAD = 80, MIN_ZOOM = 0.05, MAX_ZOOM = 4, TARGET_ROW = 3200;
+  var viewport = document.getElementById('viewport');
+  var world = document.getElementById('world');
+  var pct = document.getElementById('zoomPct');
+  var view = { x: 0, y: 0, k: 1 };
+  var frames = [], items = [], manifest = null, live = null, extent = { w: 1, h: 1 };
+
+  function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function frameUrl(f) { return '/v' + manifest.version + '/frames/' + encodeURIComponent(f.slug) + '.html'; }
+  function snapUrl(f) { return '/_api/snapshot/' + manifest.version + '/' + encodeURIComponent(f.slug) + '.png'; }
+
+  function apply() {
+    world.style.transform = 'translate(' + view.x + 'px,' + view.y + 'px) scale(' + view.k + ')';
+    world.style.setProperty('--inv', String(1 / Math.max(view.k, 0.25)));
+    world.style.setProperty('--k', String(1 / view.k));
+    pct.textContent = Math.round(view.k * 100) + '%';
+  }
+  function zoomAt(cx, cy, k) {
+    k = clamp(k, MIN_ZOOM, MAX_ZOOM);
+    view.x = cx - (cx - view.x) * (k / view.k);
+    view.y = cy - (cy - view.y) * (k / view.k);
+    view.k = k;
+    view.fitted = false;
+    apply();
+  }
+  function fit() {
+    var w = viewport.clientWidth, h = viewport.clientHeight;
+    var k = clamp(Math.min((w - PAD) / extent.w, (h - PAD * 1.5) / extent.h), MIN_ZOOM, 1);
+    view.k = k;
+    view.x = (w - extent.w * k) / 2;
+    view.y = (h - extent.h * k) / 2 + 12;
+    view.fitted = true;
+    apply();
+  }
+
+  // Wrapping grid: rows fill up to about TARGET_ROW px wide, then wrap.
+  function layout() {
+    var x = 0, y = 0, rowH = 0, maxW = 0;
+    items.forEach(function (it) {
+      var f = it.frame;
+      if (x > 0 && x + f.width > TARGET_ROW) { x = 0; y += rowH + GAP_Y; rowH = 0; }
+      it.node.style.left = x + 'px';
+      it.node.style.top = y + 'px';
+      x += f.width + GAP_X;
+      rowH = Math.max(rowH, f.height);
+      maxW = Math.max(maxW, x - GAP_X);
+    });
+    extent = { w: Math.max(maxW, 1), h: Math.max(y + rowH, 1) };
+  }
+
+  function build(f) {
+    var node = el('div', 'frame');
+    node.style.width = f.width + 'px';
+    node.style.height = f.height + 'px';
+    var label = el('div', 'label');
+    label.appendChild(el('b', null, f.name));
+    label.appendChild(el('span', null, f.width + ' × ' + f.height));
+    var card = el('div', 'card');
+    var wrap = el('div', 'actions-wrap');
+    var actions = el('div', 'actions');
+    wrap.appendChild(actions);
+    node.appendChild(label); node.appendChild(card); node.appendChild(wrap);
+    world.appendChild(node);
+    var it = { frame: f, node: node, card: card, actions: actions, iframe: null };
+    // Keep the label and buttons readable at any zoom: sized in screen px.
+    it.label = label;
+    showSnapshot(it);
+    node.addEventListener('dblclick', function (e) { if (e.target.closest('button')) return; if (!it.iframe) openFull(it); });
+    return it;
+  }
+
+  function buttons(it, live) {
+    it.actions.textContent = '';
+    var main = el('button', live ? '' : 'primary', live ? 'Stop' : (it.frame.interactive ? 'Try it' : '▶ Play'));
+    main.addEventListener('click', function () { live ? stop(it) : play(it); });
+    var open = el('button', null, 'Open');
+    open.addEventListener('click', function () { openFull(it); });
+    it.actions.appendChild(main); it.actions.appendChild(open);
+  }
+
+  function showSnapshot(it) {
+    it.card.textContent = '';
+    it.iframe = null;
+    it.node.classList.remove('live');
+    var state = el('div', 'state');
+    state.appendChild(el('div', 'spinner')); state.appendChild(el('div', null, 'Rendering preview…'));
+    var img = new Image();
+    img.alt = it.frame.name; img.draggable = false;
+    img.onload = function () { img.classList.add('loaded'); state.remove(); };
+    img.onerror = function () { state.textContent = ''; state.appendChild(el('div', null, 'No preview. Press Play to run it.')); };
+    img.src = snapUrl(it.frame);
+    it.card.appendChild(state); it.card.appendChild(img);
+    buttons(it, false);
+  }
+
+  function play(it) {
+    if (live && live !== it) stop(live);
+    var frame = document.createElement('iframe');
+    frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms');
+    frame.title = it.frame.name;
+    frame.src = frameUrl(it.frame);
+    it.card.textContent = '';
+    it.card.appendChild(frame);
+    it.iframe = frame;
+    it.node.classList.add('live');
+    buttons(it, true);
+    live = it;
+  }
+  function stop(it) {
+    if (live === it) live = null;
+    showSnapshot(it);
+  }
+
+  // Full size: live, at the frame's real size, scrolling if the window is smaller.
+  var overlay = document.getElementById('overlay'), ovScroll = document.getElementById('ovScroll');
+  function openFull(it) {
+    if (live === it) stop(it); // one live page at a time, the overlay's counts
+    var f = it.frame;
+    document.getElementById('ovName').textContent = f.name;
+    document.getElementById('ovSize').textContent = f.width + ' × ' + f.height;
+    ovScroll.textContent = '';
+    var frame = document.createElement('iframe');
+    frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms');
+    frame.title = f.name;
+    frame.style.width = f.width + 'px'; frame.style.height = f.height + 'px';
+    frame.src = frameUrl(f);
+    ovScroll.appendChild(frame);
+    overlay.classList.add('open');
+    document.getElementById('ovClose').focus();
+  }
+  function closeFull() {
+    if (!overlay.classList.contains('open')) return;
+    overlay.classList.remove('open');
+    ovScroll.textContent = '';
+  }
+  document.getElementById('ovClose').addEventListener('click', closeFull);
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeFull(); });
+
+  // Pan and zoom.
+  var drag = null;
+  viewport.addEventListener('pointerdown', function (e) {
+    if (e.target.closest('button, iframe')) return;
+    drag = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y };
+    viewport.classList.add('panning');
+    viewport.setPointerCapture(e.pointerId);
+  });
+  viewport.addEventListener('pointermove', function (e) {
+    if (!drag) return;
+    view.x = drag.vx + e.clientX - drag.x; view.y = drag.vy + e.clientY - drag.y; view.fitted = false; apply();
+  });
+  function endDrag() { drag = null; viewport.classList.remove('panning'); }
+  viewport.addEventListener('pointerup', endDrag);
+  viewport.addEventListener('pointercancel', endDrag);
+  viewport.addEventListener('wheel', function (e) {
+    e.preventDefault();
+    if (e.ctrlKey || e.metaKey) {
+      // Pinch on a trackpad arrives as ctrl+wheel with small deltas.
+      zoomAt(e.clientX, e.clientY, view.k * Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.002)));
+    } else {
+      view.x -= e.deltaX; view.y -= e.deltaY; view.fitted = false; apply();
+    }
+  }, { passive: false });
+  document.getElementById('zoomIn').addEventListener('click', function () { zoomAt(viewport.clientWidth / 2, viewport.clientHeight / 2, view.k * 1.25); });
+  document.getElementById('zoomOut').addEventListener('click', function () { zoomAt(viewport.clientWidth / 2, viewport.clientHeight / 2, view.k / 1.25); });
+  pct.addEventListener('click', function () { zoomAt(viewport.clientWidth / 2, viewport.clientHeight / 2, 1); });
+  document.getElementById('fit').addEventListener('click', fit);
+  window.addEventListener('resize', function () { if (view.fitted) fit(); });
+
+  function startPrint(m) {
+    document.documentElement.style.height = 'auto';
+    document.body.classList.add('print');
+    ['title', 'viewport', 'bar', 'overlay'].forEach(function (id) { document.getElementById(id).remove(); });
+    var rules = '@page { margin: 0 }';
+    var pending = frames.length;
+    function done() { if (--pending <= 0) document.body.dataset.ready = '1'; }
+    frames.forEach(function (f, i) {
+      rules += ' @page p' + i + ' { size: ' + f.width + 'px ' + f.height + 'px; margin: 0 }' +
+        ' .p' + i + ' { page: p' + i + '; width: ' + f.width + 'px; height: ' + f.height + 'px }';
+      var page = el('div', 'page p' + i);
+      var fr = document.createElement('iframe');
+      fr.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms');
+      fr.title = f.name;
+      fr.addEventListener('load', done);
+      fr.src = frameUrl(f);
+      page.appendChild(fr);
+      document.body.appendChild(page);
+    });
+    document.getElementById('pageRules').textContent = rules;
+    if (!frames.length) document.body.dataset.ready = '1';
+  }
+
+  function start(m) {
+    manifest = m;
+    document.title = m.title;
+    frames = m.frames || [];
+    if (new URLSearchParams(location.search).get('print') === '1') { startPrint(m); return; }
+    document.getElementById('title').textContent = m.title;
+    items = frames.map(build);
+    layout();
+    fit();
+  }
+
+  // vIDE's canvas toolbar drives zoom from outside (browserView:canvasBoard)
+  // and hides this page's own bar; a LAN share viewer keeps the bar.
+  function centre(k) { zoomAt(viewport.clientWidth / 2, viewport.clientHeight / 2, k); }
+  function state() { return { pct: Math.round(view.k * 100), fitted: !!view.fitted }; }
+  window.__videBoard = {
+    zoomIn: function () { centre(view.k * 1.25); return state(); },
+    zoomOut: function () { centre(view.k / 1.25); return state(); },
+    reset: function () { centre(1); return state(); },
+    fit: function () { fit(); return state(); },
+    state: state,
+    embed: function () { document.getElementById('bar').style.display = 'none'; return state(); },
+  };
+
+  var api = window.vide && window.vide.manifest;
+  if (!api) { document.getElementById('title').textContent = 'Board runtime missing'; return; }
+  window.vide.manifest().then(start, function (err) {
+    document.getElementById('title').textContent = 'Could not load the board: ' + (err && err.message || err);
+  });
+})();
+</script>
+</body>
+</html>

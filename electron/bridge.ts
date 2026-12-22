@@ -478,11 +478,11 @@ export class BridgeManager {
   // self-contained groups (search, docs) are available.
   constructor(private videCtx?: VideToolContext) {}
 
-  private videToolsFor(settings: BridgeSettings, windowId: number): VideToolSet {
+  private videToolsFor(settings: BridgeSettings, windowId: number, cwd?: string): VideToolSet {
     const requested = settings.videTools ?? ALL_VIDE_TOOL_GROUPS
     const groups = [...new Set<VideToolGroup>([...requested, ...ALWAYS_ON_VIDE_TOOL_GROUPS])]
     if (!this.videCtx) return buildVideTools(ALWAYS_ON_VIDE_TOOL_GROUPS, { dataDir: '' }, windowId)
-    return buildVideTools(groups, this.videCtx, windowId, settings.agentKind)
+    return buildVideTools(groups, this.videCtx, windowId, settings.agentKind, cwd)
   }
 
   registerHandlers(): void {
@@ -617,7 +617,7 @@ export class BridgeManager {
       if (live()) this.emit(win, sessionId, event)
     }
 
-    const vide = this.videToolsFor(settings, win.id)
+    const vide = this.videToolsFor(settings, win.id, cwd)
     const messages = [...payload.messages]
     if (messages[0]?.role !== 'system') {
       messages.unshift({ role: 'system', content: await this.systemPromptFor(key, settings.sessionId, cwd, vide.instructions, settings.rocky) })

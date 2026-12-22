@@ -4,9 +4,11 @@ import { join } from 'path'
 import { mkdir, writeFile } from 'fs/promises'
 import { existsSync } from 'fs'
 import { isIsolatedDevProfile } from '../devProfile'
+import { configureCanvasLaunch, setCanvasEnabled } from '../canvas/agents'
 
 export const MCP_SERVER_NAME = 'vide-todos'
 export const NOTES_MCP_SERVER_NAME = 'vide-notes'
+export const CANVAS_MCP_SERVER_NAME = 'vide-canvas'
 export const BROWSER_MCP_SERVER_NAME = 'vide-browser'
 export const SCRIPTS_MCP_SERVER_NAME = 'vide-scripts'
 export const SEARCH_MCP_SERVER_NAME = 'vide-search'
@@ -43,7 +45,7 @@ function shQuote(value: string): string {
 // Electron itself inherits) — same reasoning as the interactive spawn in
 // electron/claude.ts, but here we only need the resolved absolute path, not
 // an interactive session.
-async function resolveClaudeBinary(): Promise<string> {
+export async function resolveClaudeBinary(): Promise<string> {
   const shell = process.env.SHELL ?? '/bin/zsh'
   const { stdout } = await run(shell, ['-lic', 'command -v claude'])
   const path = stdout.trim().split('\n').pop()
@@ -242,6 +244,20 @@ export async function disableNotesMcp(): Promise<void> {
 export function registerNotesMcpHandlers(): void {
   ipcMain.handle('notes:mcp:enable', () => enableNotesMcp())
   ipcMain.handle('notes:mcp:disable', () => disableNotesMcp())
+}
+
+function canvasMcpScriptPath(): string {
+  return join(__dirname, 'canvasMcpServer.js')
+}
+
+// Unlike the other servers, vide-canvas is never registered in Claude Code's
+// user config: claude.ts and Codex get it per launch (canvas/agents.ts), so it
+// exists only in sessions vIDE starts (it needs their window to open pages),
+// works in the isolated dev profile, and follows the switch at once.
+export function registerCanvasMcpHandlers(): void {
+  configureCanvasLaunch({ dataDir: app.getPath('userData'), scriptPath: canvasMcpScriptPath(), execPath: process.execPath })
+  ipcMain.handle('canvas:mcp:enable', () => setCanvasEnabled(true))
+  ipcMain.handle('canvas:mcp:disable', () => setCanvasEnabled(false))
 }
 
 function browserMcpScriptPath(): string {

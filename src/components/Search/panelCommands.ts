@@ -13,7 +13,15 @@ import { useEditorSettingsStore } from '@/stores/editorSettingsStore'
 import { useBottomTerminalStore } from '@/stores/bottomTerminalStore'
 import { openNewBrowserTab } from '@/lib/openBrowserTab'
 import { isMac } from '@/lib/platform'
-import { buildTerminalPath } from '@/components/Settings/paths'
+import { canvasPageUrl } from '@/lib/canvasUrl'
+import { useCanvasStore } from '@/stores/canvasStore'
+import { openUrlInBrowserTab } from '@/components/Chat/terminalLinks'
+import { useBrowserStore } from '@/stores/browserStore'
+import { useEditorStore } from '@/stores/editorStore'
+import { useGitPromptStore } from '@/stores/gitPromptStore'
+import { formatRelativeTime } from '@/components/Browser/formatRelativeTime'
+import type { CanvasListItem } from '@/types/api'
+import { buildBrowserPath, buildTerminalPath } from '@/components/Settings/paths'
 
 const NO_PROJECT = 'Open a project first'
 // Picker ids of the Rocky mode rows: this prefix, then the agent's kind.
@@ -27,6 +35,19 @@ function projectRoot(): string | null {
 // when the project has no git repos.
 function graphifyCwd(): string | null {
   return useGitReposStore.getState().selectedRepo ?? projectRoot()
+}
+
+const ALL_CANVASES = '__all__'
+
+function canvasItems(canvases: CanvasListItem[]) {
+  return canvases.map((c) => {
+    const folder = c.projectRoot.split('/').filter(Boolean).pop()
+    return {
+      id: c.id,
+      label: c.pinned ? `★ ${c.title}` : c.title,
+      description: [folder, formatRelativeTime(c.updated)].filter(Boolean).join(' · '),
+    }
+  })
 }
 
 export function panelCommands(): Command[] {
@@ -101,6 +122,100 @@ export function panelCommands(): Command[] {
           useClaudeStore.getState().setChatVisible(true)
         },
       }),
+    },
+    {
+      id: 'canvas-open',
+      label: 'Open Canvas…',
+      description: 'Show a page an agent made in a browser tab',
+      keywords: ['canvas', 'page', 'report', 'artifact', 'html'],
+      pick: async () => ({
+        placeholder: 'Open which canvas?',
+        emptyText: 'No canvases yet',
+        items: canvasItems(await window.api.canvasList()),
+        onPick: (id) => openUrlInBrowserTab(canvasPageUrl(id)),
+      }),
+    },
+    {
+      id: 'canvas-pin',
+      label: 'Pin Canvas…',
+      description: 'Keep a canvas at the top of the list and the Canvas panel',
+      keywords: ['canvas', 'pin', 'favorite', 'star'],
+      pick: async () => ({
+        placeholder: 'Pin which canvas?',
+        emptyText: 'No canvases to pin',
+        items: canvasItems((await window.api.canvasList()).filter((c) => !c.pinned)),
+        onPick: (id) => { void useCanvasStore.getState().pin(id, true) },
+      }),
+    },
+    {
+      id: 'canvas-unpin',
+      label: 'Unpin Canvas…',
+      description: 'Remove a canvas from the pinned list',
+      keywords: ['canvas', 'unpin', 'favorite', 'star'],
+      pick: async () => ({
+        placeholder: 'Unpin which canvas?',
+        emptyText: 'No pinned canvases',
+        items: canvasItems((await window.api.canvasList()).filter((c) => c.pinned)),
+        onPick: (id) => { void useCanvasStore.getState().pin(id, false) },
+      }),
+    },
+    {
+      id: 'canvas-delete',
+      label: 'Delete Canvas…',
+      description: 'Remove a canvas and all its versions',
+      keywords: ['canvas', 'remove', 'page', 'report'],
+      danger: true,
+      pick: async () => {
+        const canvases = await window.api.canvasList()
+        return {
+          placeholder: 'Delete which canvas?',
+          emptyText: 'No canvases yet',
+          items: canvasItems(canvases),
+          onPick: (id) => {
+            const title = canvases.find((c) => c.id === id)?.title ?? id
+            useGitPromptStore.getState().open({
+              kind: 'confirm',
+              cwd: '',
+              title: 'Delete Canvas',
+              message: `Delete the canvas "${title}" and all its versions? This can't be undone.`,
+              confirmLabel: 'Delete',
+              onConfirm: () => {
+                void useCanvasStore.getState().remove(id)
+              },
+            })
+          },
+        }
+      },
+    },
+    {
+      id: 'canvas-reset-permissions',
+      label: 'Reset Canvas Permissions…',
+      description: 'Forget what a canvas was allowed: asking Claude, camera, location and more',
+      keywords: ['canvas', 'permission', 'camera', 'microphone', 'location', 'allow', 'ask'],
+      pick: async () => {
+        const canvases = await window.api.canvasList()
+        return {
+          placeholder: 'Reset permissions for which canvas?',
+          emptyText: 'No canvases yet',
+          items: [{ id: ALL_CANVASES, label: 'All canvases' }, ...canvasItems(canvases)],
+          onPick: (id) => {
+            const all = id === ALL_CANVASES
+            const title = canvases.find((c) => c.id === id)?.title ?? id
+            useGitPromptStore.getState().open({
+              kind: 'confirm',
+              cwd: '',
+              title: 'Reset Canvas Permissions',
+              message: all
+                ? 'Forget every permission given to canvases? They will ask again.'
+                : `Forget the permissions given to "${title}"? It will ask again.`,
+              confirmLabel: 'Reset',
+              onConfirm: () => {
+                void window.api.canvasResetPermissions(all ? undefined : id).catch(() => {})
+              },
+            })
+          },
+        }
+      },
     },
     {
       id: 'browser-new-tab',

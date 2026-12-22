@@ -1,5 +1,6 @@
 import type { MovableAppId } from './appFavorites'
 import {
+  CANVAS_SETTINGS_TAB_PATH,
   GRAPHIFY_SETTINGS_TAB_PATH,
   LLAMA_SETTINGS_TAB_PATH,
   MOBILE_SETTINGS_TAB_PATH,
@@ -7,6 +8,7 @@ import {
   SCRIPTS_SETTINGS_TAB_PATH,
   TODO_SETTINGS_TAB_PATH,
 } from '@/components/Settings/paths'
+import { useCanvasSettingsStore } from '@/stores/canvasSettingsStore'
 import { useGraphifySettingsStore } from '@/stores/graphifySettingsStore'
 import { useLlamaSettingsStore } from '@/stores/llamaSettingsStore'
 import { useMobileSettingsStore } from '@/stores/mobileSettingsStore'
@@ -22,6 +24,7 @@ export const APP_SETTINGS_PATHS: Record<MovableAppId, string> = {
   todos: TODO_SETTINGS_TAB_PATH,
   notes: NOTES_SETTINGS_TAB_PATH,
   scripts: SCRIPTS_SETTINGS_TAB_PATH,
+  canvas: CANVAS_SETTINGS_TAB_PATH,
 }
 
 // Sets an app's Enable switch, the same as flipping it on its settings page.
@@ -33,5 +36,6 @@ export function appEnabledSetter(id: MovableAppId): (enabled: boolean) => void {
     case 'todos': return useTodoSettingsStore.getState().setEnabled
     case 'notes': return useNotesSettingsStore.getState().setEnabled
     case 'scripts': return useScriptsSettingsStore.getState().setEnabled
+    case 'canvas': return useCanvasSettingsStore.getState().setEnabled
   }
 }

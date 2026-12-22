@@ -4,7 +4,7 @@ import { is } from '@electron-toolkit/utils'
 import { access, cp } from 'fs/promises'
 import { PtyManager } from './pty'
 import { ClaudeManager } from './claude'
-import { BrowserBridge } from './browserBridge'
+import { BrowserBridge, openUrlInWindow } from './browserBridge'
 import { VIDE_AGENT_ROUTE, VideAgents } from './videAgent'
 import { GitRunner } from './gitRunner'
 import { GraphifyManager } from './graphify'
@@ -21,7 +21,7 @@ import { AutocompleteManager } from './autocomplete/manager'
 import { InlineEditManager } from './inlineEdit'
 import { CommitMessageManager } from './commitMessage'
 import { registerTextModelHandlers } from './textModels'
-import { BrowserViewManager } from './browserViews'
+import { BrowserViewManager, getBrowserSession } from './browserViews'
 import { LanguageServerManager } from './lsp/manager'
 import { InstalledServers } from './lsp/installed'
 import {
@@ -35,7 +35,7 @@ import { childrenByParent, otherDescendantsRssBytes, readProcessTable, treeRssBy
 import { fitBoundsToDisplays } from './windowBounds'
 import { registerRecentProjectsHandlers, readRecents, addRecentProject, clearRecentProjects } from './recentProjects'
 import { registerTodoHandlers } from './todos'
-import { registerTodoMcpHandlers, registerNotesMcpHandlers, registerBrowserMcpHandlers, registerScriptsMcpHandlers, enableDocsMcp, enableAppsMcp, removeLegacySearchMcp } from './mcp/mcpRegistration'
+import { registerTodoMcpHandlers, registerNotesMcpHandlers, registerCanvasMcpHandlers, registerBrowserMcpHandlers, registerScriptsMcpHandlers, enableDocsMcp, enableAppsMcp, removeLegacySearchMcp } from './mcp/mcpRegistration'
 import { registerMcpCatalogHandlers, builtInToolNames } from './mcp/mcpCatalog'
 import { registerNotesHandlers } from './notes'
 import { registerScriptsHandlers, registerScriptRunRoute } from './scripts'
@@ -46,6 +46,12 @@ import { AppHost } from './apps/appHost'
 import { registerAppToolRoutes, type AppToolSource } from './mcp/appsTools'
 import { AppInstaller } from './apps/appInstaller'
 import { registerAppScheme, handleAppProtocol } from './apps/appProtocol'
+import { registerCanvasHandlers } from './canvas/ipc'
+import { canvasSchemeRegistration, handleCanvasProtocol } from './canvas/protocol'
+import { registerCanvasFeatures } from './canvas/features'
+import { registerCanvasPermissions } from './canvas/permissions'
+import { registerCanvasOpRoute } from './canvas/opRoute'
+import { setCommentDelivery } from './canvas/relay'
 import { UpdateRunner } from './updateRunner'
 import { getChangelogForVersion, getChangelogReleases } from './changelog'
 import { getSystemMemoryUsage } from './systemMemory'
@@ -494,7 +500,7 @@ async function restoreOpenWindows(): Promise<void> {
 
 app.name = 'vIDE'
 applyDevProfile()
-registerAppScheme()
+registerAppScheme(canvasSchemeRegistration())
 
 // vide://store/<id> links from vsuite.tech. Packaged builds only: a dev build
 // must never take the scheme over from the installed app.
@@ -966,6 +972,8 @@ app.whenReady().then(async () => {
   registerTodoMcpHandlers()
   registerNotesHandlers()
   registerNotesMcpHandlers()
+  registerCanvasMcpHandlers()
+  registerCanvasHandlers(app.getPath('userData'))
   registerScriptsHandlers()
   registerBrowserMcpHandlers()
   registerScriptsMcpHandlers()
@@ -983,8 +991,14 @@ app.whenReady().then(async () => {
   ptyMgr.registerHandlers()
   browserViewMgr = new BrowserViewManager()
   browserViewMgr.registerHandlers()
+  // The tabs' own partition: handlers are per session.
+  const canvasContext = { dataDir: app.getPath('userData'), webDir: join(app.getAppPath(), 'electron', 'canvas', 'web') }
+  registerCanvasFeatures(canvasContext)
+  handleCanvasProtocol(getBrowserSession(), canvasContext)
+  registerCanvasPermissions(getBrowserSession(), canvasContext.dataDir)
   const browserBridge = new BrowserBridge(app.getPath('userData'), browserViewMgr)
   browserBridge.start()
+  registerCanvasOpRoute(browserBridge)
   registerScriptRunRoute(browserBridge, ptyMgr)
   // appHost is created further down; routes and Bridge only run later.
   const appTools: AppToolSource = {
@@ -1016,6 +1030,31 @@ app.whenReady().then(async () => {
     askUser: (windowId, id) => void withWindow(windowId, (win) => sessions.askUser(win, id)),
   })
   sessions.setAgents(videAgents)
+  // "Send to agent" on a canvas comment: type it into the session that published
+  // the canvas (chat view: a message; terminal: a bracketed paste, then Enter).
+  setCommentDelivery(async (instanceId, text) => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (win.isDestroyed() || !sessions.hasSession(win.id, instanceId)) continue
+      // The page asked; the user decides. Its script could otherwise type into the session.
+      const { response } = await dialog.showMessageBox(win, {
+        type: 'question',
+        buttons: ['Send', 'Cancel'],
+        defaultId: 0,
+        cancelId: 1,
+        message: 'Send this canvas comment to the agent that made the canvas?',
+        detail: text.length > 600 ? `${text.slice(0, 600)}…` : text,
+      })
+      if (response !== 0) return 'declined'
+      const chat = sessions.chatOf(win, instanceId)
+      if (chat) chat.send(text, [])
+      else {
+        sessions.write(win, instanceId, `\x1b[200~${text.replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '')}\x1b[201~`)
+        setTimeout(() => sessions.write(win, instanceId, '\r'), 300)
+      }
+      return true
+    }
+    return false
+  })
   browserBridge.registerRoute(VIDE_AGENT_ROUTE, (windowId, body, instanceId, signal) =>
     videAgents.handle(windowId, instanceId, body, signal))
   const gitRunner = new GitRunner()
@@ -1032,7 +1071,7 @@ app.whenReady().then(async () => {
   gitWatcher.registerHandlers()
   fileWatcher = new FileWatcher()
   fileWatcher.registerHandlers()
-  bridgeMgr = new BridgeManager({ dataDir: app.getPath('userData'), socketPath: browserBridge.socketPath, shellEnv: (id) => (BrowserWindow.fromId(id) ? browserBridge.getSpawnEnv(id) : undefined), apps: appTools })
+  bridgeMgr = new BridgeManager({ dataDir: app.getPath('userData'), socketPath: browserBridge.socketPath, openUrl: openUrlInWindow, shellEnv: (id) => (BrowserWindow.fromId(id) ? browserBridge.getSpawnEnv(id) : undefined), apps: appTools })
   bridgeMgr.registerHandlers()
   autocompleteMgr = new AutocompleteManager()
   autocompleteMgr.registerHandlers()

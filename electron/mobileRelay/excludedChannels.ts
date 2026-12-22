@@ -21,7 +21,7 @@ export const EXCLUDED_CHANNELS = new Set<string>([
   'devtools:attach', 'devtools:detach',    // native developer tools
   'browserView:create', 'browserView:setBounds', 'browserView:setVisible', 'browserView:capture', 'browserView:saveScreenshot', 'browserView:pageInfo', 'browserView:navigate',
   'browserView:goBack', 'browserView:goForward', 'browserView:reload', 'browserView:zoomIn',
-  'browserView:zoomOut', 'browserView:zoomReset', 'browserView:setMobileMode', 'browserView:clearCache',
+  'browserView:zoomOut', 'browserView:zoomReset', 'browserView:canvasBoard', 'browserView:setMobileMode', 'browserView:clearCache',
   'browserView:clearCookies', 'browserView:destroy', 'browserView:find', 'browserView:stopFind',  // native Electron BrowserView instances — composite ON THE MAC'S SCREEN, not visible to phone user
   'dialog:openFolder',  // native macOS/Linux folder picker — no phone equivalent
   'dialog:openFile',  // the same, for a file
@@ -45,6 +45,9 @@ export const EXCLUDED_CHANNELS = new Set<string>([
   'browser:mcp:enable', 'browser:mcp:disable',
   'todos:mcp:enable', 'todos:mcp:disable',
   'notes:mcp:enable', 'notes:mcp:disable',
+  'canvas:mcp:enable', 'canvas:mcp:disable',
+  // vIDE Canvas is desktop-only (palette list/delete)
+  'canvas:list', 'canvas:thumbnail', 'canvas:delete', 'canvas:resetPermissions', 'canvas:theme', 'canvas:versions', 'canvas:restore', 'canvas:export', 'canvas:pin', 'canvas:share', 'canvas:unshare', 'canvas:shares',
   'scripts:mcp:enable', 'scripts:mcp:disable',
   'mcp:catalog',
 

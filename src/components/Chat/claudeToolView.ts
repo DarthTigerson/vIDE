@@ -60,10 +60,21 @@ export function editsOf(name: string, input: Record<string, unknown>): { oldStri
   return []
 }
 
+// The canvas a finished vIDE Canvas publish (or template, or restore) made,
+// read from its result ("... version 3. URL: vide-canvas://<id>/").
+const CANVAS_TOOL = /^mcp__vide-canvas__canvas_(publish|from_template|restore)$/
+
+export function canvasOfStep(item: ChatItem): { id: string; version: number } | null {
+  if (item.kind !== 'tool' || item.status !== 'done' || !CANVAS_TOOL.test(item.name) || !item.result) return null
+  const id = /vide-canvas:\/\/([a-z0-9]{12})\//.exec(item.result)?.[1]
+  const version = Number(/version (\d+)/.exec(item.result)?.[1])
+  return id && Number.isInteger(version) && version > 0 ? { id, version } : null
+}
+
 // Steps worth keeping in view once a turn is over; the others fold away.
 export function isKeptStep(item: ChatItem): boolean {
   if (item.kind === 'note' || item.kind === 'text') return true
-  return item.kind === 'tool' && item.status === 'done' && (editsOf(item.name, item.input).length > 0 || item.name === 'Write' || !!item.images?.length)
+  return item.kind === 'tool' && item.status === 'done' && (editsOf(item.name, item.input).length > 0 || item.name === 'Write' || !!item.images?.length || !!canvasOfStep(item))
 }
 
 // What the folded steps were, e.g. "read 2" and "ran 3".

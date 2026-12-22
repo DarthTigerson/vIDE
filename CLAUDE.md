@@ -90,6 +90,43 @@ served web assets live in `electron/mobileWeb/` and are included verbatim
 in packaged builds (see `build.files` in `package.json`), not bundled by
 Vite.
 
+**vIDE Canvas**: agents publish HTML pages ("canvases", with versions) that
+open in a vIDE browser tab. It exists because Claude Code's own `Artifact`
+tool is missing in the chat view: the CLI only offers it to sessions it
+thinks have an interactive UI, and `-p` is not one. The `canvas_*` tools live
+in `electron/mcp/canvasTools.ts`. Claude and Codex get the `vide-canvas` MCP
+server per launch, never through their global config: `--mcp-config` for
+Claude, `-c mcp_servers.vide-canvas.*` for Codex (`electron/canvas/agents.ts`),
+so it exists only in sessions vIDE starts and also in the isolated dev
+profile. Bridge/llama call the same tools in-process (the `'canvas'` tool
+group). Claude in the
+terminal view still uses its own `Artifact` when asked for an artifact; the
+chat view is told it has none and to use Canvas and say so
+(`electron/canvas/agents.ts`). Storage is `userData/canvas/<id>/` (`electron/canvas/store.ts`, all
+path checks there); pages are served as `vide-canvas://<id>/` by a protocol
+handler on the browser tabs' session only (`electron/canvas/protocol.ts`),
+no port, each canvas its own origin. The Settings › Agent Tooling switch
+(`canvasMcpStore`, default on) syncs; the canvases themselves are never
+synced, as a publish would be a commit (VIDE-119). Agents cannot delete
+canvases; the user does, from the Action Palette.
+
+Canvas has Artifact's other features too (VIDE-190..198). A version is a page,
+a board (options side by side, snapshot per frame, one live at a time) or a
+deck (PDF/PPTX export). Every page gets `/_vide/runtime.js`
+(`electron/canvas/web/runtime/*.js`, shipped verbatim) giving `window.vide`:
+`db`, `files`, `ask` (Claude CLI, asked once per canvas), comments. Pages
+reach vIDE only through `/_api/<route>` (`canvas/api.ts`, registered in
+`canvas/features.ts`); a route answers only its own canvas origin
+(`protocol.ts` `fromOwnOrigin`). Tools needing main (screenshot, export) go
+through `canvas/ops.ts` over the shim's `/canvas-op`. One tool module per
+feature in `electron/mcp/canvas/`. Device permissions are asked per canvas;
+other sites keep Electron's default. Comment "Send to agent" always asks the
+user first: a page script must not type into a session. The Canvas
+app's sidebar panel (`src/components/Canvas/`) lists the project's canvases;
+its thumbnails come from main as data URLs (`canvas:thumbnail`), since only
+browser tabs load `vide-canvas://`. LAN share is one read-only server per
+shared canvas.
+
 **Go-to-definition (Cmd+click)**: language servers are not built in; users
 install them from the Store's *Language servers* category. The catalog
 (`registry.json`'s top-level `languageServers`, hand-written in the

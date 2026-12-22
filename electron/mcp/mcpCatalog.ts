@@ -4,6 +4,7 @@ import { buildNotesTools } from './notesTools'
 import { buildBrowserTools } from './browserTools'
 import { buildScriptsTools } from './scriptsTools'
 import { buildDocsTools } from './docsTools'
+import { buildCanvasTools } from './canvasTools'
 import type { McpServerId, McpToolInfo } from './mcpTypes'
 
 // The tools each vIDE MCP server exposes, for the MCP panel. Built from the
@@ -18,6 +19,7 @@ export function mcpToolCatalog(): Record<McpServerId, McpToolInfo[]> {
     notes: info(buildNotesTools('')),
     scripts: info(buildScriptsTools('')),
     docs: info(buildDocsTools()),
+    canvas: info(buildCanvasTools('', null)),
   }
 }
 

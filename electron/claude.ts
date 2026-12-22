@@ -11,6 +11,7 @@ import { SubagentTracker } from './subagents'
 import { REFUSAL_MAX_OUTPUT, refusedBackgroundSession } from './backgroundSession'
 import { isMultiRepoProject, MULTI_REPO_PATHS_PROMPT } from './multiRepoPaths'
 import { CHAT_FLAGS, ClaudeChat } from './claudeChat'
+import { chatViewPrompt, CLAUDE_CANVAS_FLAGS, claudeCanvasConfig, CODEX_CANVAS_FLAGS, codexCanvasConfig } from './canvas/agents'
 import { ChatImageStore } from './chatImages'
 import { lastSession, listSessions, sessionsDir, type SavedSession } from './claudeSessions'
 import { isTrustedFolder } from './claudeTrust'
@@ -363,11 +364,16 @@ export class ClaudeManager {
       const prompts = [
         ...(multiRepo ? [MULTI_REPO_PATHS_PROMPT] : []),
         ...(shimEnv && this.agents && !codex ? [videAgentPrompt(codexAgents)] : []),
+        ...(chat && !codex ? [chatViewPrompt()] : []),
       ].join('\n\n')
+      const codexCanvas = codex ? codexCanvasConfig(shimEnv, instanceId) : null
+      const claudeCanvas = codex ? null : claudeCanvasConfig(shimEnv, instanceId)
+      if (claudeCanvas) baseCommand += ` ${CLAUDE_CANVAS_FLAGS}`
       if (!codex && Object.keys(settings).length > 0) baseCommand += ` --settings '${JSON.stringify(settings)}'`
       if (rocky) baseCommand += ` ${ROCKY_FLAGS}`
       else if (rockyCodex) baseCommand += ` ${ROCKY_CODEX_FLAGS}`
       else if (prompts && !codex) baseCommand += ' --append-system-prompt "$VIDE_SYSTEM_PROMPT"'
+      if (codexCanvas) baseCommand += ` ${CODEX_CANVAS_FLAGS}`
       if (task) baseCommand += ' -- "$VIDE_CODEX_TASK"'
       baseCommand += chat ? ` ${CHAT_FLAGS}` : chatMode
       if (backgroundId) baseCommand = `claude attach ${backgroundId}`
@@ -381,6 +387,8 @@ export class ClaudeManager {
         ...(rockyCodex ? rockyCodexSpawnEnv(prompts || undefined) : {}),
         ...(!rocky && !codex && prompts ? { VIDE_SYSTEM_PROMPT: prompts } : {}),
         ...(task ? { VIDE_CODEX_TASK: task, VIDE_SUB_AGENT: '1' } : {}),
+        ...codexCanvas,
+        ...claudeCanvas,
       }
       if (chat) {
         this.startChat(win, inst, instanceId, { shell, command, cwd, env, sessionFile })
@@ -501,6 +509,11 @@ export class ClaudeManager {
   agentParent(windowId: number, instanceId: string): { codex: boolean; rocky: boolean } | null {
     const inst = this.byWindow.get(windowId)?.instances.get(instanceId)
     return inst?.proc && (inst.kind === undefined || inst.kind === 'claude' || inst.kind === 'rocky') ? { codex: inst.codexAgents ?? false, rocky: inst.kind === 'rocky' } : null
+  }
+
+  // Whether a session is running in this window (comment relay, canvas/relay.ts).
+  hasSession(windowId: number, instanceId: string): boolean {
+    return !!this.byWindow.get(windowId)?.instances.get(instanceId)?.proc
   }
 
   isBusy(windowId: number, instanceId: string): boolean {

@@ -12,6 +12,7 @@ import { MOVABLE_APP_IDS } from '../appFavorites'
 import { APP_SETTINGS_PATHS, appEnabledSetter } from '../appSettings'
 import { SETTINGS_PAGES } from '@/components/Search/pageCommands'
 import { useNotesSettingsStore } from '@/stores/notesSettingsStore'
+import { useCanvasSettingsStore } from '@/stores/canvasSettingsStore'
 
 describe('appSettings', () => {
   it('points every app at an existing settings page', () => {
@@ -28,5 +29,14 @@ describe('appSettings', () => {
     expect(useNotesSettingsStore.getState().enabled).toBe(true)
     appEnabledSetter('notes')!(false)
     expect(useNotesSettingsStore.getState().enabled).toBe(false)
+  })
+
+  it('registers Canvas, on by default, with its own Enable switch', () => {
+    expect(MOVABLE_APP_IDS).toContain('canvas')
+    expect(APP_SETTINGS_PATHS.canvas).toBe('settings://Canvas')
+    expect(useCanvasSettingsStore.getState().enabled).toBe(true)
+    appEnabledSetter('canvas')!(false)
+    expect(useCanvasSettingsStore.getState().enabled).toBe(false)
+    expect(localStorage.getItem('vide:canvas:enabled')).toBe('false')
   })
 })
