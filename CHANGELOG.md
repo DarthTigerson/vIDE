@@ -1,4 +1,17 @@
 # vIDE
+## v0.4.5 (2026-12-23)
+- **vIDE Canvas (Beta)**: Claude, Codex and Bridge can now publish HTML pages that open in a vIDE browser tab, and each change is kept as a version you can go back to. A canvas can be a single page, a board with options side by side, or a slide deck you can export as PDF or PowerPoint. Pages can save data, take file uploads, ask Claude a question and collect your comments, and a comment's Send to agent always asks you first. Pages pick up vIDE's theme colours. Canvases only exist in sessions vIDE starts, and you can turn them off in Settings > Agent Tooling. Sharing over your network is coming soon
+- **Canvas app**: a sidebar panel lists the project's canvases with thumbnails, in a list or a grid, filtered by kind. Pin, restore or delete them from there or from the Action Palette. Publishing, templates and restores show as preview cards in the chat view, and boards get zoom controls in the browser toolbar
+- **Agent Meet**: when sub-agents use the vIDE browser, each one gets its own page, and they show up together in a Meet tab next to your editor, one Meet per main session with up to 6 pages. The tiles are view-only and live, so you can watch every agent work at once. Show all pages in a grid, one page full size, or pin one bigger than the others, and step between them. The small ↗ icon on a tile opens that page in a normal browser tab if you want to take over. The Meet opens and comes to the front when the first agent page appears
+- **Browser tools for every session**: vIDE's browser tools are now given to each Claude and Codex session vIDE starts, like Canvas, instead of being registered with Claude Code for your whole machine. Agents can open and close their own browser tabs, and Codex sub-agents started by Claude get a tab of their own automatically
+- **Chat view remembers its permission mode**: a chat panel now comes back in the mode it was in, such as Auto, after vIDE restarts or the session starts again, even in a new conversation
+
+**Bug fixes**
+- Fixed Claude's sub-agents not showing under their session in the chat view when they were web-fetch helpers
+- Fixed agents not knowing why their browser tab was gone. They are now told if it closed because its session ended, nobody used it for 10 minutes, the page closed or crashed, or an agent closed it
+- Fixed Claude's browser "find element" tool failing with "Script failed to execute"
+
+
 ## v0.4.4 (2026-12-22)
 - **Select several files at once**: Cmd-click or Shift-click to select more than one file in the file tree or in Git's Changes and Staged lists. Right-click the selection to cut, copy, copy their paths or move them all to the trash, or in Git to stage them or discard their changes together. Click an empty part of the file tree to clear the selection, and paste there to put files in the project's root folder
 - **Chat view improvements**: code blocks in Claude's replies are now coloured like the editor, with the language named at the top and a copy button. Your messages and Claude's answers have copy buttons under them, and your messages now match the editor's background with an accent outline. Up and Down in the message box bring back your earlier messages, and a draft you were writing is kept when you switch to the terminal and back. Sending a message scrolls to the bottom, and when you scroll up, a button with the scroll position takes you back to the latest reply
