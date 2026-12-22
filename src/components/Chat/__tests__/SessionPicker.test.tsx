@@ -24,7 +24,7 @@ beforeEach(() => {
     { id: 's3', title: 'Opening hours', detail: '', at: Date.now() - 100 * HOUR },
   ])
   ;(window as any).api = { ...(window as any).api, ...api }
-  useClaudeChatStore.setState({ chats: {} })
+  useClaudeChatStore.setState({ chats: {}, parked: {} })
   useClaudeStore.setState({
     instances: [{ id: 'a', kind: 'claude', hue: '#fff', view: 'chat' }, { id: 'b', kind: 'claude', hue: '#0af', view: 'chat' }],
     activeInstanceId: 'a', busyByInstance: {}, waitingByInstance: {}, titleByInstance: { a: 'Now' }, pendingInjection: null,

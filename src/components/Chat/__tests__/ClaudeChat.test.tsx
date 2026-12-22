@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { ClaudeChat } from '../ClaudeChat'
 import { groupChat } from '../claudeToolView'
 import { useClaudeChatStore } from '@/stores/claudeChatStore'
@@ -25,7 +25,7 @@ beforeEach(() => {
   Object.values(api).forEach((fn) => fn.mockReset())
   onSwitch.mockReset()
   ;(window as any).api = { ...(window as any).api, ...api }
-  useClaudeChatStore.setState({ chats: {} })
+  useClaudeChatStore.setState({ chats: {}, parked: {} })
   useClaudeStore.setState({ instances: [{ id: ID, kind: 'claude', hue: '#fff', view: 'chat' }], activeInstanceId: ID, busyByInstance: {}, waitingByInstance: {}, titleByInstance: {}, pendingInjection: null })
   useInstanceFontSizeStore.getState().resetAll()
   useFontSizeStore.setState({ fontSize: 10 })
@@ -64,6 +64,97 @@ describe('messages', () => {
     fireEvent.keyDown(box(), { key: 'Enter' })
     expect(api.claudeChatSend).toHaveBeenCalledWith(ID, 'Hello', [])
     expect(box().value).toBe('')
+  })
+
+  it('jumps back to the end on send after the user scrolled up to read', () => {
+    const { container } = open()
+    const list = container.querySelector('.overflow-y-auto') as HTMLElement
+    Object.defineProperty(list, 'scrollHeight', { configurable: true, value: 1000 })
+    Object.defineProperty(list, 'clientHeight', { configurable: true, value: 200 })
+    list.scrollTop = 100
+    fireEvent.scroll(list)
+    fireEvent.change(box(), { target: { value: 'Hello' } })
+    expect(list.scrollTop).toBe(100)
+    fireEvent.keyDown(box(), { key: 'Enter' })
+    expect(list.scrollTop).toBe(1000)
+  })
+
+  it('copies the user\'s own message, and offers no copy for a picture-only one', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+    open([
+      { kind: 'user', id: 'u1', text: 'Fix the login bug' },
+      { kind: 'user', id: 'u2', text: '', images: [{ thumb: 'data:image/png;base64,AAAA', path: '/tmp/shot.png', width: 10, height: 10 }] },
+    ])
+    const copies = screen.getAllByTitle('Copy')
+    expect(copies).toHaveLength(1)
+    fireEvent.click(copies[0])
+    expect(writeText).toHaveBeenCalledWith('Fix the login bug')
+  })
+
+  it('walks earlier messages with Up and Down, then gives back what was typed', () => {
+    open([
+      { kind: 'user', id: 'u1', text: 'first' },
+      { kind: 'user', id: 'u2', text: '/compact' },
+      { kind: 'user', id: 'u3', text: 'third' },
+    ])
+    fireEvent.change(box(), { target: { value: 'typing' } })
+    const key = (k: string) => fireEvent.keyDown(box(), { key: k })
+    key('ArrowUp')
+    expect(box().value).toBe('third')
+    key('ArrowUp')
+    expect(box().value).toBe('/compact')
+    expect(screen.queryByRole('listbox')).toBeNull()
+    key('ArrowUp')
+    expect(box().value).toBe('first')
+    key('ArrowUp')
+    expect(box().value).toBe('first')
+    key('ArrowDown')
+    key('ArrowDown')
+    expect(box().value).toBe('third')
+    key('ArrowDown')
+    expect(box().value).toBe('typing')
+  })
+
+  it('leaves Up to the caret when it is not on the first line', () => {
+    open([{ kind: 'user', id: 'u1', text: 'earlier' }])
+    fireEvent.change(box(), { target: { value: 'one\ntwo' } })
+    box().setSelectionRange(6, 6)
+    fireEvent.keyDown(box(), { key: 'ArrowUp' })
+    expect(box().value).toBe('one\ntwo')
+  })
+
+  it('shows the jump button while scrolled up, with the dot turned by how far, and pulses on new output', () => {
+    const { container } = open([{ kind: 'user', id: 'u1', text: 'hi' }])
+    const list = container.querySelector('.overflow-y-auto') as HTMLElement
+    Object.defineProperty(list, 'scrollHeight', { configurable: true, value: 1200 })
+    Object.defineProperty(list, 'clientHeight', { configurable: true, value: 200 })
+    const jump = screen.getByLabelText('Jump to latest')
+    const orbit = () => (jump.children[jump.children.length - 2] as HTMLElement).style.transform
+
+    list.scrollTop = 1000
+    fireEvent.scroll(list)
+    expect(jump.className).toContain('opacity-0')
+
+    list.scrollTop = 750 // 25% of the way up
+    fireEvent.scroll(list)
+    expect(jump.className).not.toContain('opacity-0')
+    expect(orbit()).toBe('rotate(-90deg)')
+    expect(jump.className).not.toContain('text-accent')
+
+    act(() => receive({ type: 'items', items: [{ kind: 'text', id: 't1', text: 'More below' }] }))
+    expect(jump.className).toContain('text-accent')
+
+    const scrollTo = vi.fn()
+    list.scrollTo = scrollTo
+    fireEvent.click(jump)
+    expect(scrollTo).toHaveBeenCalledWith({ top: 1200, behavior: 'smooth' })
+  })
+
+  it('shows a fenced code block with its language and a copy button for just the code', () => {
+    open([{ kind: 'user', id: 'u1', text: 'how?' }, { kind: 'text', id: 't1', text: 'Rebuild it:\n\n```bash\nnpm run rebuild\n```\n\nThen restart.' }, { kind: 'end', id: 'e', ms: 1000 }])
+    expect(screen.getByText('bash')).toBeTruthy()
+    expect(screen.getByText('npm run rebuild').closest('pre')).toBeTruthy()
   })
 
   it('completes a command before sending it', () => {
@@ -140,6 +231,8 @@ describe('turns', () => {
     expect(screen.getByText('Edited').closest('details')).toBeNull()
     expect(screen.getByText('Fixed.')).toBeTruthy()
     expect(screen.getByText('Worked 2.0s · 1 file changed')).toBeTruthy()
+    // The answer's copy button sits on the same row, to the left of the summary.
+    expect(screen.getByText('Worked 2.0s · 1 file changed').previousElementSibling?.getAttribute('title')).toBe('Copy')
   })
 
   it('keeps what Claude wrote before it was stopped', () => {
@@ -167,9 +260,30 @@ it('switches views, keeping the session, and saves the choice', () => {
   expect(api.sessionSave).toHaveBeenLastCalledWith('/project', { agentSessions: [{ id: ID, kind: 'claude', hue: '#fff', view: 'chat' }] })
 })
 
+it('keeps a half-typed draft when switching to the terminal and back', () => {
+  open()
+  fireEvent.change(box(), { target: { value: 'Half a thought' } })
+  useClaudeStore.getState().setSessionView('/project', ID, 'terminal')
+  expect(useClaudeChatStore.getState().chats[ID]).toBeUndefined()
+  useClaudeStore.getState().setSessionView('/project', ID, 'chat')
+  useClaudeChatStore.getState().start('/project', ID, 'claude')
+  expect(useClaudeChatStore.getState().chats[ID].draft).toBe('Half a thought')
+  expect(useClaudeChatStore.getState().parked).toEqual({})
+})
+
+it('forgets the draft when the session is closed', () => {
+  open()
+  fireEvent.change(box(), { target: { value: 'Never mind' } })
+  useClaudeChatStore.getState().drop(ID)
+  useClaudeChatStore.getState().start('/project', ID, 'claude')
+  expect(useClaudeChatStore.getState().chats[ID].draft).toBe('')
+})
+
 it('runs Compact and Clear in the chat', () => {
   open()
   useClaudeStore.getState().compact()
   expect(api.claudeChatSend).toHaveBeenCalledWith(ID, '/compact', [])
+  useClaudeStore.getState().clearContext()
+  expect(api.claudeChatSend).toHaveBeenCalledWith(ID, '/clear', [])
   expect(api.claudeWrite).not.toHaveBeenCalled()
 })

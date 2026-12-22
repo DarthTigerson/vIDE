@@ -90,7 +90,8 @@ export function videAgentPrompt(codex: boolean): string {
       'Codex sees nothing of this conversation: give it the goal, the files, the constraints and where to save its work, and leave those files alone until it reports. The user answers its permission questions, not you.',
     ] : []),
     '- `vide-agent terminal "<short name>" "<command>"` runs a command in a visible terminal. The user wants to watch real work happen, so always use it, not your normal shell, for tests, type checks, builds, installs, scripts, dev servers and logs (`--keep` for one that never ends), however short. ' +
-    'Your normal shell is for quick looks and small steps: reading and searching files, git, listing processes. Run the next command of the same sort in the same terminal with `send` instead of opening another.',
+    'Your normal shell is for quick looks and small steps: reading and searching files, git, listing processes. Run the next command of the same sort in the same terminal with `send` instead of opening another. ' +
+    'A command that stops to ask something waits for the user, so pass flags like `--yes`/`-y` or `CI=1` to keep it from asking.',
     '- Always run these with run_in_background: the command ends with the agent\'s report, and that wakes you. Until then do other work or end your turn; never poll or sleep. (`--keep`, `read`, `list` and `close` return at once.)',
     '- `vide-agent send <id> "<text>"` gives the same agent a follow-up. Once you have checked its work and need nothing more from it, close it with `vide-agent close <id>`: a finished agent still takes up memory. Leave it open only if it failed and the user should look, if the user asks, or for a `--keep` terminal.',
     '- Sub-agents do not open web pages. If a report names a page the user should see, open it yourself.',

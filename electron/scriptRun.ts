@@ -22,8 +22,16 @@ export type ScriptRunResult =
   | { status: 'exited'; output: string }
   | { status: 'not-started' }
 
+// The body goes in a `{ ... }` group with the printf on the group's closing
+// line, so the shell has read the printf before it runs anything. Typed on a
+// line of its own it would sit unread while the body runs, and whatever reads
+// the terminal then (a y/n prompt, or a tool that flushes typed-ahead input
+// when it takes over the terminal) swallows it: no marker, and the run never
+// ends.
 export function buildMarkedCommand(body: string, token: string): string {
-  return normalizeBody(body) + `printf '\\033]${SCRIPT_MARKER_OSC};${token};%s\\007' "$?"\n`
+  const marker = `printf '\\033]${SCRIPT_MARKER_OSC};${token};%s\\007' "$?"\n`
+  const normalized = normalizeBody(body)
+  return normalized ? `{\n${normalized}}; ${marker}` : marker
 }
 
 function markerPattern(token: string): RegExp {

@@ -9,13 +9,13 @@ import { useGlobalSearchStore } from '@/stores/globalSearchStore'
 import { useEditorFindStore } from '@/stores/editorFindStore'
 import { EditorFindBox } from './EditorFindBox'
 import { addEditorCommand } from '@/lib/editorCommand'
-import { useThemeStore, MONACO_THEMES } from '@/stores/themeStore'
+import { useThemeStore } from '@/stores/themeStore'
 import { useCustomThemeStore, useEditorBackground } from '@/stores/customThemeStore'
 import {
-  defineMonacoThemes, glassMonacoThemeId, highContrastMonacoThemeId, glassHighContrastMonacoThemeId, MARIO_MODE_THEME_ID,
-  defineCustomHighContrastTheme, CUSTOM_HIGH_CONTRAST_THEME_ID,
-  defineCustomDefaultTheme, CUSTOM_DEFAULT_THEME_ID,
-  defineCustomTokenTheme, CUSTOM_TOKENS_THEME_ID, editorBaseFor, editorChromeFor, THEME_PALETTES,
+  defineMonacoThemes,
+  defineCustomHighContrastTheme,
+  defineCustomDefaultTheme,
+  defineCustomTokenTheme, editorBaseFor, editorChromeFor, THEME_PALETTES,
   type EditorChrome,
 } from '@/monacoThemes'
 import { useFontSizeStore } from '@/stores/fontSizeStore'
@@ -38,6 +38,7 @@ import { getLastFocusedEditor, setLastFocusedEditor } from '@/lib/lastFocusedEdi
 import { notifyNoteChanged } from '@/lib/notifySettingChanged'
 import { attachCurrentLineBlame } from './currentLineBlame'
 import { useEditorCursorStore } from '@/stores/editorCursorStore'
+import { useMonacoThemeId } from '@/lib/useMonacoThemeId'
 import { useFooterBlameStore } from '@/stores/footerBlameStore'
 import { TabBar } from './TabBar'
 import { EditorBreadcrumb } from './EditorBreadcrumb'
@@ -414,26 +415,7 @@ function EditorPane({ paneId }: { paneId: string }) {
   const setActivePane = useEditorStore((s) => s.setActivePane)
   const updateContent = useEditorStore((s) => s.updateContent)
   const revealRequest = useEditorStore((s) => s.revealRequest)
-  const themeId = useThemeStore((s) => s.theme)
-  const panelStyle = useDisplayStore((s) => s.panelStyle)
-  const editorColorScheme = useDisplayStore((s) => s.editorColorScheme)
-  const activeCustomId = useCustomThemeStore((s) => s.activeId)
-  // Mario Mode always wins over Glass — ignoring the active theme (and its
-  // panel style) entirely is the whole point of turning it on. Default and
-  // Theme Colour Match ('high-contrast') both still follow Glass, and both
-  // use a CUSTOM_*_THEME_ID (kept up to date by the effect in Editor() above,
-  // glass alpha included) instead of the per-family id when a custom theme is
-  // active, so the editor's background (Default) or derived syntax colours
-  // (Theme Colour Match) reflect that theme's own colours.
-  const monacoTheme = editorColorScheme === 'mario-mode'
-    ? MARIO_MODE_THEME_ID
-    : editorColorScheme === 'custom'
-    ? CUSTOM_TOKENS_THEME_ID
-    : editorColorScheme === 'high-contrast'
-    ? (activeCustomId ? CUSTOM_HIGH_CONTRAST_THEME_ID : (panelStyle === 'glass' ? glassHighContrastMonacoThemeId(themeId) : highContrastMonacoThemeId(themeId)))
-    : activeCustomId
-    ? CUSTOM_DEFAULT_THEME_ID
-    : panelStyle === 'glass' ? glassMonacoThemeId(themeId) : MONACO_THEMES[themeId]
+  const monacoTheme = useMonacoThemeId()
   const fontSize = useFontSizeStore((s) => s.fontSize)
   const font = useDisplayStore((s) => s.font)
   const wordWrapEnabled = useEditorSettingsStore((s) => s.wordWrapEnabled)
