@@ -13,7 +13,7 @@ import { useEditorSettingsStore } from '@/stores/editorSettingsStore'
 import { useBottomTerminalStore } from '@/stores/bottomTerminalStore'
 import { openNewBrowserTab } from '@/lib/openBrowserTab'
 import { isMac } from '@/lib/platform'
-import { canvasGalleryUrl, canvasPageUrl } from '@/lib/canvasUrl'
+import { canvasPageUrl } from '@/lib/canvasUrl'
 import { closeCanvasTabs } from '@/lib/canvasTab'
 import { openUrlInBrowserTab } from '@/components/Chat/terminalLinks'
 import { useBrowserStore } from '@/stores/browserStore'
@@ -136,16 +136,9 @@ export function panelCommands(): Command[] {
       }),
     },
     {
-      id: 'canvas-gallery',
-      label: 'Canvas Gallery',
-      description: 'Browse every canvas by repo in a browser tab',
-      keywords: ['canvas', 'gallery', 'pages', 'repo', 'all'],
-      action: () => openUrlInBrowserTab(canvasGalleryUrl(projectRoot())),
-    },
-    {
       id: 'canvas-pin',
       label: 'Pin Canvas…',
-      description: 'Keep a canvas at the top of the list and the gallery',
+      description: 'Keep a canvas at the top of the list and the Canvas panel',
       keywords: ['canvas', 'pin', 'favorite', 'star'],
       pick: async () => ({
         placeholder: 'Pin which canvas?',

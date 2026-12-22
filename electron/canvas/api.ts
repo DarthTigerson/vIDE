@@ -32,7 +32,7 @@ export type CanvasApiHandler = (request: CanvasApiRequest, ctx: CanvasApiContext
 interface Route {
   handler: CanvasApiHandler
   // Reachable from any origin (still read-only by convention): snapshots,
-  // which the gallery shows as <img>.
+  // which board.html shows as <img>.
   public: boolean
 }
 
@@ -46,7 +46,7 @@ export function canvasApiRoute(name: string): Route | undefined {
   return routes.get(name)
 }
 
-// Hosts that are not canvas ids: vide-canvas://gallery/. Each is its own
+// Hosts that are not canvas ids (none built in today). Each is its own
 // origin too, and gets the whole request.
 export type CanvasHostHandler = (request: Request, ctx: CanvasApiContext) => Promise<Response> | Response
 

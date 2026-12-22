@@ -47,7 +47,7 @@ export const EXCLUDED_CHANNELS = new Set<string>([
   'notes:mcp:enable', 'notes:mcp:disable',
   'canvas:mcp:enable', 'canvas:mcp:disable',
   // vIDE Canvas is desktop-only (palette list/delete)
-  'canvas:list', 'canvas:delete', 'canvas:resetPermissions', 'canvas:theme', 'canvas:versions', 'canvas:restore', 'canvas:export', 'canvas:pin', 'canvas:share', 'canvas:unshare', 'canvas:shares',
+  'canvas:list', 'canvas:thumbnail', 'canvas:delete', 'canvas:resetPermissions', 'canvas:theme', 'canvas:versions', 'canvas:restore', 'canvas:export', 'canvas:pin', 'canvas:share', 'canvas:unshare', 'canvas:shares',
   'scripts:mcp:enable', 'scripts:mcp:disable',
   'mcp:catalog',
 

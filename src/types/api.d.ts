@@ -558,6 +558,8 @@ declare global {
       canvasMcpDisable: () => Promise<void>
       // vIDE Canvas, newest first.
       canvasList: () => Promise<CanvasListItem[]>
+      // A data URL of the version's snapshot (first frame for a board or deck).
+      canvasThumbnail: (id: string, version: number) => Promise<string | null>
       canvasDelete: (id: string) => Promise<void>
       canvasResetPermissions: (id?: string) => Promise<void>
       // Fire-and-forget: vIDE's theme colours for built-in canvas UI.

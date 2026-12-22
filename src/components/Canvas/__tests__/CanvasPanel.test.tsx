@@ -4,14 +4,12 @@ import type { CanvasListItem } from '@/types/api'
 
 const openCanvas = vi.hoisted(() => vi.fn(() => 'b1'))
 const shareCanvas = vi.hoisted(() => vi.fn())
-const openUrl = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/canvasTab', () => ({
   openCanvasInCanvasTab: openCanvas,
   shareCanvasInCanvasTab: shareCanvas,
   activeCanvasId: () => 'aaaaaaaaaaa2',
   closeCanvasTabs: vi.fn(),
 }))
-vi.mock('@/components/Chat/terminalLinks', () => ({ openUrlInBrowserTab: openUrl }))
 
 import { CanvasPanel } from '../CanvasPanel'
 import { useCanvasStore } from '@/stores/canvasStore'
@@ -32,7 +30,7 @@ const list = [
   item('aaaaaaaaaaa4', { title: 'Elsewhere', projectRoot: '/work/other' }),
 ]
 
-const api = { canvasList: vi.fn(), canvasPin: vi.fn(), canvasDelete: vi.fn() }
+const api = { canvasList: vi.fn(), canvasPin: vi.fn(), canvasDelete: vi.fn(), canvasThumbnail: vi.fn() }
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -40,7 +38,8 @@ beforeEach(() => {
   api.canvasList.mockResolvedValue(list)
   api.canvasPin.mockResolvedValue(undefined)
   api.canvasDelete.mockResolvedValue(undefined)
-  useCanvasStore.setState({ items: [], loaded: false, query: '', kind: 'all' })
+  api.canvasThumbnail.mockImplementation(async (id: string) => (id === 'aaaaaaaaaaa1' ? 'data:image/png;base64,AAAA' : null))
+  useCanvasStore.setState({ items: [], loaded: false, query: '', kind: 'all', view: 'list' })
   useFileStore.setState({ projectRoot: '/work/proj' })
 })
 
@@ -84,13 +83,25 @@ describe('CanvasPanel', () => {
     expect(screen.getByText('No canvases match.')).toBeInTheDocument()
   })
 
-  it('opens the gallery for the project, and for all projects', async () => {
-    render(<CanvasPanel />)
+  it("shows each canvas's snapshot, and a stand-in where there is none", async () => {
+    const { container } = render(<CanvasPanel />)
     await screen.findByText('Pricing page')
-    fireEvent.click(screen.getByRole('button', { name: 'Canvas Gallery' }))
-    expect(openUrl).toHaveBeenCalledWith('vide-canvas://gallery/?repo=%2Fwork%2Fproj')
-    fireEvent.click(screen.getByRole('button', { name: 'All projects' }))
-    expect(openUrl).toHaveBeenLastCalledWith('vide-canvas://gallery/')
+    await waitFor(() => expect(container.querySelector('img[src="data:image/png;base64,AAAA"]')).not.toBeNull())
+    expect(container.querySelectorAll('img')).toHaveLength(1)
+  })
+
+  it('switches between the three sizes and remembers the choice', async () => {
+    const { container } = render(<CanvasPanel />)
+    await screen.findByText('Pricing page')
+    expect(container.querySelector('[data-view]')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Two a row' }))
+    expect(container.querySelector('[data-view="grid"]')).not.toBeNull()
+    expect(localStorage.getItem('vide:canvas:panelView')).toBe('grid')
+    fireEvent.click(screen.getByRole('button', { name: 'One a row' }))
+    expect(container.querySelector('[data-view="large"]')).not.toBeNull()
+    expect(screen.getByRole('button', { name: 'One a row' })).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(screen.getByText('Pricing page').closest('button')!)
+    expect(openCanvas).toHaveBeenCalledWith('aaaaaaaaaaa1')
   })
 
   it('toggles the sort', async () => {

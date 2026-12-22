@@ -4,14 +4,12 @@ import { clampToViewport } from '@/components/ui/clampToViewport'
 import { MenuButton, MenuDivider } from '@/components/ui/MenuItems'
 import { formatRelativeTime } from '@/components/Browser/formatRelativeTime'
 import { useCoverNativeViews } from '@/lib/nativeViewCover'
-import { canvasGalleryUrl } from '@/lib/canvasUrl'
 import { activeCanvasId, openCanvasInCanvasTab, shareCanvasInCanvasTab } from '@/lib/canvasTab'
-import { openUrlInBrowserTab } from '@/components/Chat/terminalLinks'
 import { useBrowserStore } from '@/stores/browserStore'
 import { useEditorStore } from '@/stores/editorStore'
 import { useFileStore } from '@/stores/fileStore'
 import { useGitPromptStore } from '@/stores/gitPromptStore'
-import { selectCanvasSections, useCanvasStore, type CanvasKindFilter } from '@/stores/canvasStore'
+import { selectCanvasSections, useCanvasStore, type CanvasKindFilter, type CanvasView } from '@/stores/canvasStore'
 import type { CanvasListItem } from '@/types/api'
 
 // While the panel is showing, canvases are re-read this often: agents write
@@ -23,6 +21,12 @@ const KIND_FILTERS: { id: CanvasKindFilter; label: string }[] = [
   { id: 'board', label: 'Boards' },
   { id: 'page', label: 'Pages' },
   { id: 'deck', label: 'Decks' },
+]
+
+const VIEWS: { id: CanvasView; label: string; icon: React.ReactNode }[] = [
+  { id: 'list', label: 'List', icon: <path d="M9 6h11M9 12h11M9 18h11M4 6h1M4 12h1M4 18h1" strokeLinecap="round" /> },
+  { id: 'grid', label: 'Two a row', icon: <path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" strokeLinejoin="round" /> },
+  { id: 'large', label: 'One a row', icon: <path d="M4 4h16v10H4zM4 18h16" strokeLinejoin="round" strokeLinecap="round" /> },
 ]
 
 const KIND_BADGE: Record<CanvasListItem['kind'], { label: string; className: string }> = {
@@ -62,6 +66,8 @@ export function CanvasPanel({ open = true }: { open?: boolean }) {
   const setQuery = useCanvasStore((s) => s.setQuery)
   const setKind = useCanvasStore((s) => s.setKind)
   const setSort = useCanvasStore((s) => s.setSort)
+  const view = useCanvasStore((s) => s.view)
+  const setView = useCanvasStore((s) => s.setView)
   const [menu, setMenu] = useState<{ x: number; y: number; canvas: CanvasListItem } | null>(null)
   const closeMenu = useCallback(() => setMenu(null), [])
 
@@ -98,25 +104,45 @@ export function CanvasPanel({ open = true }: { open?: boolean }) {
   }
 
   function renderRows(list: CanvasListItem[]) {
-    return list.map((c) => (
-      <CanvasRow
-        key={c.id}
-        canvas={c}
-        selected={c.id === selectedId}
-        menuOpen={menu?.canvas.id === c.id}
-        onOpen={() => openCanvasInCanvasTab(c.id)}
-        onMenu={(e) => { e.preventDefault(); e.stopPropagation(); setMenu({ x: e.clientX, y: e.clientY, canvas: c }) }}
-      />
-    ))
+    const rows = list.map((c) => {
+      const Item = view === 'list' ? CanvasRow : CanvasCard
+      return (
+        <Item
+          key={c.id}
+          canvas={c}
+          selected={c.id === selectedId}
+          menuOpen={menu?.canvas.id === c.id}
+          onOpen={() => openCanvasInCanvasTab(c.id)}
+          onMenu={(e) => { e.preventDefault(); e.stopPropagation(); setMenu({ x: e.clientX, y: e.clientY, canvas: c }) }}
+        />
+      )
+    })
+    if (view === 'list') return rows
+    return <div data-view={view} className={`px-3 pt-0.5 grid gap-3 ${view === 'grid' ? 'grid-cols-2' : 'grid-cols-1'}`}>{rows}</div>
   }
 
   return (
     <div className="h-full flex flex-col bg-sidebar border-r border-border overflow-hidden">
       <div className="h-9 pl-3 pr-1.5 border-b border-border shrink-0 flex items-center gap-0.5">
         <span className="flex-1 text-xs font-semibold text-fg-muted uppercase tracking-wider">Canvases</span>
-        <HeaderButton label="Canvas Gallery" onClick={() => openUrlInBrowserTab(canvasGalleryUrl(projectRoot))}>
-          <path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z" strokeLinejoin="round" />
-        </HeaderButton>
+        <div role="group" aria-label="Size" className="mr-1 flex items-center rounded-sm border border-border p-px">
+          {VIEWS.map((v) => (
+            <button
+              key={v.id}
+              type="button"
+              title={v.label}
+              aria-label={v.label}
+              aria-pressed={view === v.id}
+              onClick={() => setView(v.id)}
+              className={[
+                'w-[22px] h-5 rounded-[2px] flex items-center justify-center transition-colors',
+                view === v.id ? 'bg-accent/15 text-accent' : 'text-fg-subtle hover:text-fg hover:bg-white/5',
+              ].join(' ')}
+            >
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">{v.icon}</svg>
+            </button>
+          ))}
+        </div>
         <HeaderButton
           label={sort === 'recent' ? 'Sort: Recent' : 'Sort: Title'}
           onClick={() => setSort(sort === 'recent' ? 'title' : 'recent')}
@@ -144,7 +170,7 @@ export function CanvasPanel({ open = true }: { open?: boolean }) {
             </button>
           )}
         </div>
-        <div className="flex gap-1.5" role="group" aria-label="Filter by kind">
+        <div className="flex h-7 rounded-sm border border-border bg-bg p-0.5" role="group" aria-label="Filter by kind">
           {KIND_FILTERS.map((f) => (
             <button
               key={f.id}
@@ -152,8 +178,8 @@ export function CanvasPanel({ open = true }: { open?: boolean }) {
               aria-pressed={kind === f.id}
               onClick={() => setKind(f.id)}
               className={[
-                'h-[22px] px-2.5 rounded-full text-[11px] transition-colors',
-                kind === f.id ? 'bg-accent/15 text-accent' : 'border border-border text-fg-muted hover:text-fg',
+                'flex-1 rounded-[2px] text-[11px] transition-colors',
+                kind === f.id ? 'bg-accent/15 text-accent font-medium' : 'text-fg-muted hover:text-fg hover:bg-white/5',
               ].join(' ')}
             >
               {f.label}
@@ -189,13 +215,6 @@ export function CanvasPanel({ open = true }: { open?: boolean }) {
       </div>
       <div className="h-8 px-3 border-t border-border shrink-0 flex items-center gap-2 text-[11px] text-fg-subtle">
         <span className="flex-1 truncate">{total} {total === 1 ? 'canvas' : 'canvases'} in {name}</span>
-        <button
-          type="button"
-          onClick={() => openUrlInBrowserTab(canvasGalleryUrl(null))}
-          className="shrink-0 text-accent hover:underline"
-        >
-          All projects
-        </button>
       </div>
       {menu && (
         <CanvasContextMenu
@@ -258,7 +277,7 @@ function CanvasRow({ canvas, selected, menuOpen, onOpen, onMenu }: {
       ].join(' ')}
     >
       {selected && <span aria-hidden="true" className="absolute left-0 top-0 bottom-0 w-0.5 bg-accent" />}
-      <Thumbnail kind={canvas.kind} />
+      <Thumbnail canvas={canvas} className="w-14 h-[38px]" />
       <span className="min-w-0 flex-1 flex flex-col gap-0.5">
         <span className="flex items-center gap-1.5 min-w-0">
           {canvas.pinned && (
@@ -275,27 +294,101 @@ function CanvasRow({ canvas, selected, menuOpen, onOpen, onMenu }: {
   )
 }
 
-// vide-canvas:// pages load only in the browser tabs' session, not in this
-// window, so a row shows a drawn stand-in for its kind instead of the snapshot.
-function Thumbnail({ kind }: { kind: CanvasListItem['kind'] }) {
+// One card per canvas in the two-a-row and one-a-row sizes.
+function CanvasCard({ canvas, selected, menuOpen, onOpen, onMenu }: {
+  canvas: CanvasListItem
+  selected: boolean
+  menuOpen: boolean
+  onOpen: () => void
+  onMenu: (e: React.MouseEvent) => void
+}) {
+  const badge = KIND_BADGE[canvas.kind]
   return (
-    <span aria-hidden="true" data-thumb={kind} className="shrink-0 w-14 h-[38px] rounded-sm border border-border bg-panel p-1 flex overflow-hidden">
-      {kind === 'board' && (
-        <span className="flex-1 grid grid-cols-2 grid-rows-2 gap-0.5">
-          {[0, 1, 2, 3].map((i) => <span key={i} className="rounded-[2px] bg-border" />)}
+    <button
+      type="button"
+      onClick={onOpen}
+      onContextMenu={onMenu}
+      aria-current={selected ? 'true' : undefined}
+      className={[
+        'group min-w-0 flex flex-col gap-1.5 rounded-sm p-1 -m-1 text-left transition-colors',
+        selected ? 'bg-accent/12' : menuOpen ? 'bg-white/5' : 'hover:bg-white/5',
+      ].join(' ')}
+    >
+      <Thumbnail canvas={canvas} selected={selected} className="w-full aspect-[16/10]" />
+      <span className="min-w-0 flex flex-col gap-0.5 px-0.5">
+        <span className="flex items-center gap-1.5 min-w-0">
+          {canvas.pinned && (
+            <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-label="Pinned" className="shrink-0 text-accent">
+              <path d="M12 17v5M9 3h6l-1 6 3 3v2H7v-2l3-3z" />
+            </svg>
+          )}
+          <span className="truncate text-xs text-fg">{canvas.title}</span>
+        </span>
+        <span className="flex items-center gap-1.5 min-w-0 text-[0.6875rem] text-fg-subtle">
+          <span className={`shrink-0 px-1.5 rounded-full text-[0.625rem] font-medium ${badge.className}`}>{badge.label}</span>
+          <span className="truncate">{metaLine(canvas)}</span>
+        </span>
+      </span>
+    </button>
+  )
+}
+
+// Thumbnails by canvas version. A version never changes, so each is fetched
+// once a session; main renders it once and keeps it on disk.
+const thumbnails = new Map<string, Promise<string | null>>()
+
+function useThumbnail(id: string, version: number): string | null {
+  const key = `${id}:${version}`
+  const [src, setSrc] = useState<string | null>(null)
+  useEffect(() => {
+    let cancelled = false
+    let pending = thumbnails.get(key)
+    if (!pending) {
+      pending = window.api.canvasThumbnail(id, version).catch(() => null)
+      thumbnails.set(key, pending)
+    }
+    void pending.then((url) => { if (!cancelled) setSrc(url) })
+    return () => { cancelled = true }
+  }, [key, id, version])
+  return src
+}
+
+// The version's snapshot (the first frame of a board or deck); a drawn
+// stand-in for its kind until it arrives, or if it can't be rendered.
+function Thumbnail({ canvas, selected, className }: { canvas: CanvasListItem; selected?: boolean; className: string }) {
+  const src = useThumbnail(canvas.id, canvas.latest)
+  const kind = canvas.kind
+  return (
+    <span
+      aria-hidden="true"
+      data-thumb={kind}
+      className={`shrink-0 relative rounded-sm border overflow-hidden bg-panel flex ${selected ? 'border-accent' : 'border-border'} ${className}`}
+    >
+      {src ? (
+        <img src={src} alt="" draggable={false} className="w-full h-full object-cover object-top" />
+      ) : (
+        <span className="flex-1 flex p-1">
+          {kind === 'board' && (
+            <span className="flex-1 grid grid-cols-2 grid-rows-2 gap-0.5">
+              {[0, 1, 2, 3].map((i) => <span key={i} className="rounded-[2px] bg-border" />)}
+            </span>
+          )}
+          {kind === 'page' && (
+            <span className="flex-1 flex flex-col gap-0.5">
+              <span className="h-1.5 rounded-[2px] bg-fg-subtle/60" />
+              <span className="flex-1 rounded-[2px] bg-border" />
+            </span>
+          )}
+          {kind === 'deck' && (
+            <span className="relative flex-1">
+              <span className="absolute inset-x-0.5 top-0 bottom-1 rounded-[2px] bg-border/60" />
+              <span className="absolute inset-x-0 top-1 bottom-0 rounded-[2px] border border-border bg-border" />
+            </span>
+          )}
         </span>
       )}
-      {kind === 'page' && (
-        <span className="flex-1 flex flex-col gap-0.5">
-          <span className="h-1.5 rounded-[2px] bg-fg-subtle/60" />
-          <span className="flex-1 rounded-[2px] bg-border" />
-        </span>
-      )}
-      {kind === 'deck' && (
-        <span className="relative flex-1">
-          <span className="absolute inset-x-0.5 top-0 bottom-1 rounded-[2px] bg-border/60" />
-          <span className="absolute inset-x-0 top-1 bottom-0 rounded-[2px] border border-border bg-border" />
-        </span>
+      {kind !== 'page' && canvas.frameCount > 1 && (
+        <span className="absolute right-1 bottom-1 px-1 rounded-[2px] bg-black/60 text-[0.5625rem] leading-[14px] text-white">{canvas.frameCount}</span>
       )}
     </span>
   )

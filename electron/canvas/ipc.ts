@@ -3,6 +3,7 @@ import { writeFile } from 'fs/promises'
 import { exportCanvas, exportFileStem, isExportFormat } from './exportOp'
 import { resetPermissions } from './permissions'
 import { setCanvasTheme } from './theme'
+import { snapshotPng } from './snapshots'
 import { deleteCanvas, findVersion, isValidCanvasId, latestVersion, listCanvases, readMeta, restoreVersion, setPinned, versionKind } from './store'
 import { listShares, shareCanvas, stopShare } from './share'
 
@@ -42,6 +43,19 @@ export function registerCanvasHandlers(dataDir: string): void {
       }
     })
   )
+  // The Canvas panel's thumbnail of a version: a page's own snapshot, or a
+  // board/deck's first frame, as a data URL (the panel's window cannot load
+  // vide-canvas://). Rendered once per version, then read from disk.
+  ipcMain.handle('canvas:thumbnail', async (_event, id: unknown, version: unknown): Promise<string | null> => {
+    if (!isValidCanvasId(id) || !Number.isInteger(version)) return null
+    const meta = readMeta(dataDir, id)
+    const entry = meta && findVersion(meta, version as number)
+    if (!entry) return null
+    const slug = versionKind(entry) === 'page' ? 'index' : entry.frames?.[0]?.slug
+    if (!slug) return null
+    const png = await snapshotPng(dataDir, id, entry.n, slug).catch(() => null)
+    return png ? `data:image/png;base64,${png.toString('base64')}` : null
+  })
   ipcMain.handle('canvas:delete', (_event, id: unknown): void => {
     if (!isValidCanvasId(id)) throw new Error('Invalid canvas id')
     stopShare(id)

@@ -12,7 +12,6 @@ export function canvasPageUrl(id: string): string {
 // one (Electron reports the URL itself for a page without), else the title the
 // canvas was published with.
 export async function canvasTabTitle(url: string, pageTitle: string): Promise<string> {
-  if (isCanvasGalleryUrl(url)) return CANVAS_GALLERY_TITLE
   const id = canvasIdOfUrl(url)
   if (!id || (pageTitle && !pageTitle.startsWith('vide-canvas:'))) return pageTitle
   try {
@@ -21,16 +20,4 @@ export async function canvasTabTitle(url: string, pageTitle: string): Promise<st
   } catch {
     return pageTitle
   }
-}
-
-// vide-canvas://gallery/: the built-in gallery of every canvas. Not a canvas
-// (no toolbar, canvasIdOfUrl is null), but a tab of it is titled for what it is.
-export const CANVAS_GALLERY_TITLE = 'Canvas Gallery'
-
-export function isCanvasGalleryUrl(url: string): boolean {
-  return /^vide-canvas:\/\/gallery(?:[/?#]|$)/.test(url)
-}
-
-export function canvasGalleryUrl(projectRoot?: string | null): string {
-  return projectRoot ? `vide-canvas://gallery/?repo=${encodeURIComponent(projectRoot)}` : 'vide-canvas://gallery/'
 }

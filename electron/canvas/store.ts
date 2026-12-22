@@ -292,7 +292,7 @@ export function listCanvases(dataDir: string, query?: string): CanvasMeta[] {
   return metas.sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.updated - a.updated)
 }
 
-// Pins a canvas to the top of the palette list and the gallery.
+// Pins a canvas to the top of the palette list and the Canvas panel.
 export function setPinned(dataDir: string, id: string, pinned: boolean): void {
   const meta = requireMeta(dataDir, id)
   if (!!meta.pinned === pinned) return

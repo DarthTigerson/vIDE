@@ -172,15 +172,6 @@ describe('canvas', () => {
     expect(api.canvasPin).toHaveBeenCalledWith('aaaaaaaaaaaa', false)
   })
 
-  it('Canvas Gallery opens the gallery, preselecting the open project', () => {
-    useFileStore.setState({ projectRoot: '/work/shop' } as never)
-    find('canvas-gallery').action!()
-    expect(openUrlInBrowserTab).toHaveBeenCalledWith('vide-canvas://gallery/?repo=%2Fwork%2Fshop')
-    useFileStore.setState({ projectRoot: null } as never)
-    find('canvas-gallery').action!()
-    expect(openUrlInBrowserTab).toHaveBeenLastCalledWith('vide-canvas://gallery/')
-  })
-
   it('Open Canvas has an empty list when there are none', async () => {
     api.canvasList.mockResolvedValue([])
     expect((await find('canvas-open').pick!()).items).toEqual([])

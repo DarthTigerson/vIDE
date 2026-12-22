@@ -415,6 +415,7 @@ export function createMobileApi(wsUrl: string): Window['api'] {
     canvasMcpEnable: stubInvoke(undefined as void),
     canvasMcpDisable: stubInvoke(undefined as void),
     canvasList: stubInvoke([]),
+    canvasThumbnail: stubInvoke(null as string | null),
     canvasDelete: stubInvoke(undefined as void),
     canvasResetPermissions: stubInvoke(undefined as void),
     canvasSetTheme: () => {},

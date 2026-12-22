@@ -3,7 +3,6 @@ import { registerDataRoutes } from './dataRoutes'
 import { registerCommentRoutes } from './commentRoutes'
 import { registerDesignSystemRoute } from './designSystems'
 import { registerSnapshotRoute } from './snapshots'
-import { registerGalleryHost } from './gallery'
 import { configureShare } from './share'
 import { registerScreenshotOp } from './screenshotOp'
 import { registerAskRoute } from './ask'
@@ -20,7 +19,6 @@ export function registerCanvasFeatures(ctx: CanvasApiContext): void {
   registerDesignSystemRoute()
   registerSnapshotRoute()
   registerScreenshotOp(ctx.dataDir)
-  registerGalleryHost()
   configureShare(ctx)
   registerAskRoute(ctx.dataDir)
   registerExportOp(ctx.dataDir)

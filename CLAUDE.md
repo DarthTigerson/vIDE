@@ -121,9 +121,11 @@ reach vIDE only through `/_api/<route>` (`canvas/api.ts`, registered in
 through `canvas/ops.ts` over the shim's `/canvas-op`. One tool module per
 feature in `electron/mcp/canvas/`. Device permissions are asked per canvas;
 other sites keep Electron's default. Comment "Send to agent" always asks the
-user first: a page script must not type into a session. Gallery app at
-`vide-canvas://gallery/`, grouped by repo; LAN share is one read-only server
-per shared canvas.
+user first: a page script must not type into a session. The Canvas
+app's sidebar panel (`src/components/Canvas/`) lists the project's canvases;
+its thumbnails come from main as data URLs (`canvas:thumbnail`), since only
+browser tabs load `vide-canvas://`. LAN share is one read-only server per
+shared canvas.
 
 **Go-to-definition (Cmd+click)**: language servers are not built in; users
 install them from the Store's *Language servers* category. The catalog

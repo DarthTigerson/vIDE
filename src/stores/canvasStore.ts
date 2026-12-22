@@ -4,8 +4,11 @@ import type { CanvasListItem } from '@/types/api'
 
 export type CanvasKindFilter = 'all' | 'board' | 'page' | 'deck'
 export type CanvasSort = 'recent' | 'title'
+// The panel's three sizes: rows with a small thumbnail, two cards a row, one.
+export type CanvasView = 'list' | 'grid' | 'large'
 
 const SORT_KEY = 'vide:canvas:panelSort'
+const VIEW_KEY = 'vide:canvas:panelView'
 
 function loadSort(): CanvasSort {
   try {
@@ -15,16 +18,27 @@ function loadSort(): CanvasSort {
   }
 }
 
+function loadView(): CanvasView {
+  try {
+    const v = localStorage.getItem(VIEW_KEY)
+    return v === 'grid' || v === 'large' ? v : 'list'
+  } catch {
+    return 'list'
+  }
+}
+
 interface CanvasStore {
   items: CanvasListItem[]
   loaded: boolean
   query: string
   kind: CanvasKindFilter
   sort: CanvasSort
+  view: CanvasView
   load: () => Promise<void>
   setQuery: (query: string) => void
   setKind: (kind: CanvasKindFilter) => void
   setSort: (sort: CanvasSort) => void
+  setView: (view: CanvasView) => void
   pin: (id: string, pinned: boolean) => Promise<void>
   remove: (id: string) => Promise<void>
 }
@@ -37,6 +51,7 @@ export const useCanvasStore = create<CanvasStore>((set, get) => ({
   query: '',
   kind: 'all',
   sort: loadSort(),
+  view: loadView(),
   load: async () => {
     try {
       const items = await window.api.canvasList()
@@ -51,6 +66,10 @@ export const useCanvasStore = create<CanvasStore>((set, get) => ({
   setSort: (sort) => {
     try { localStorage.setItem(SORT_KEY, sort) } catch {}
     set({ sort })
+  },
+  setView: (view) => {
+    try { localStorage.setItem(VIEW_KEY, view) } catch {}
+    set({ view })
   },
   pin: async (id, pinned) => {
     await window.api.canvasPin(id, pinned).catch(() => {})

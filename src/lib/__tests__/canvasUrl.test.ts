@@ -1,14 +1,16 @@
-import { describe, it, expect } from 'vitest'
-import { canvasGalleryUrl, canvasIdOfUrl, canvasTabTitle, isCanvasGalleryUrl } from '../canvasUrl'
+import { describe, it, expect, vi } from 'vitest'
+import { canvasIdOfUrl, canvasTabTitle } from '../canvasUrl'
 
-describe('canvas gallery url', () => {
-  it('is not a canvas, and is titled Canvas Gallery', async () => {
-    const url = canvasGalleryUrl('/work/shop')
-    expect(url).toBe('vide-canvas://gallery/?repo=%2Fwork%2Fshop')
-    expect(canvasGalleryUrl(null)).toBe('vide-canvas://gallery/')
-    expect(isCanvasGalleryUrl(url)).toBe(true)
-    expect(isCanvasGalleryUrl('vide-canvas://abcdefghij12/')).toBe(false)
-    expect(canvasIdOfUrl(url)).toBeNull()
-    expect(await canvasTabTitle(url, 'vide-canvas://gallery/')).toBe('Canvas Gallery')
+describe('canvasUrl', () => {
+  it('reads the canvas id of a canvas page only', () => {
+    expect(canvasIdOfUrl('vide-canvas://abcdefghij12/v2/')).toBe('abcdefghij12')
+    expect(canvasIdOfUrl('vide-canvas://gallery/')).toBeNull()
+    expect(canvasIdOfUrl('https://example.com/')).toBeNull()
+  })
+
+  it("titles a canvas tab with its page title, else the canvas's own title", async () => {
+    ;(globalThis as any).window = { api: { canvasList: vi.fn(async () => [{ id: 'abcdefghij12', title: 'Pricing' }]) } }
+    expect(await canvasTabTitle('vide-canvas://abcdefghij12/', 'Hello')).toBe('Hello')
+    expect(await canvasTabTitle('vide-canvas://abcdefghij12/', 'vide-canvas://abcdefghij12/')).toBe('Pricing')
   })
 })

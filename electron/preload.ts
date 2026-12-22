@@ -489,6 +489,7 @@ contextBridge.exposeInMainWorld('api', {
   canvasMcpEnable: () => ipcRenderer.invoke('canvas:mcp:enable'),
   canvasMcpDisable: () => ipcRenderer.invoke('canvas:mcp:disable'),
   canvasList: () => ipcRenderer.invoke('canvas:list'),
+  canvasThumbnail: (id: string, version: number) => ipcRenderer.invoke('canvas:thumbnail', id, version),
   canvasDelete: (id: string) => ipcRenderer.invoke('canvas:delete', id),
   canvasResetPermissions: (id?: string) => ipcRenderer.invoke('canvas:resetPermissions', id),
   canvasSetTheme: (theme: Record<string, string | boolean>) => ipcRenderer.send('canvas:theme', theme),

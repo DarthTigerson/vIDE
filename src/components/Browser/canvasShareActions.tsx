@@ -9,7 +9,7 @@ export const PIN_ACTION: CanvasToolbarAction = {
   label: 'Pin canvas',
   labelFor: (ctx) => (ctx.pinned ? 'Unpin canvas' : 'Pin canvas'),
   icon: toolbarIcon(<path key="p" d="M12 17v5M9 3h6l-1 6 3 3v2H7v-2l3-3z" />),
-  // Pinned canvases come first in Open Canvas… and on top of the Canvas Gallery.
+  // Pinned canvases come first in Open Canvas… and on top of the Canvas panel.
   active: (ctx) => !!ctx.pinned,
   run: (ctx) => window.api.canvasPin(ctx.canvasId, !ctx.pinned),
 }

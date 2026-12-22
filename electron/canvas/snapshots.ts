@@ -5,7 +5,8 @@ import { canvasDir, findVersion, readMeta, versionKind } from './store'
 
 // Board snapshots: GET /_api/snapshot/<version>/<slug>.png. A version never
 // changes, so the PNG is rendered once into v<n>/snapshots/<slug>.png and
-// served from there afterwards. Public: the gallery shows them as <img>.
+// served from there afterwards. Public: board.html shows them as <img>, and
+// the Canvas panel's thumbnails read them through canvas:thumbnail.
 
 export type SnapshotRenderer = (url: string, size: { width: number; height: number }) => Promise<Buffer>
 
@@ -25,7 +26,7 @@ export async function snapshotPng(
 ): Promise<Buffer | null> {
   const meta = readMeta(dataDir, id)
   const entry = meta && findVersion(meta, version)
-  // A page has no frames: its own snapshot is /index.png (the gallery's card).
+  // A page has no frames: its own snapshot is /index.png (the Canvas panel's thumbnail).
   const isPage = !!entry && slug === 'index' && versionKind(entry) === 'page'
   const frame = isPage ? { width: 1280, height: 800 } : entry?.frames?.find((f) => f.slug === slug)
   if (!meta || !frame) return null
