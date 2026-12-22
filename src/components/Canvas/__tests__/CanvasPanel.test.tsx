@@ -3,10 +3,8 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import type { CanvasListItem } from '@/types/api'
 
 const openCanvas = vi.hoisted(() => vi.fn(() => 'b1'))
-const shareCanvas = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/canvasTab', () => ({
   openCanvasInCanvasTab: openCanvas,
-  shareCanvasInCanvasTab: shareCanvas,
   activeCanvasId: () => 'aaaaaaaaaaa2',
   closeCanvasTabs: vi.fn(),
 }))
@@ -15,6 +13,7 @@ import { CanvasPanel } from '../CanvasPanel'
 import { useCanvasStore } from '@/stores/canvasStore'
 import { useFileStore } from '@/stores/fileStore'
 import { useGitPromptStore } from '@/stores/gitPromptStore'
+import { usePeekEventStore } from '@/stores/peekEventStore'
 
 function item(id: string, patch: Partial<CanvasListItem> = {}): CanvasListItem {
   return {
@@ -119,8 +118,8 @@ describe('CanvasPanel', () => {
     await waitFor(() => expect(api.canvasPin).toHaveBeenCalledWith('aaaaaaaaaaa1', true))
 
     fireEvent.contextMenu(row)
-    fireEvent.click(screen.getByRole('button', { name: 'Share…' }))
-    expect(shareCanvas).toHaveBeenCalledWith('aaaaaaaaaaa1')
+    fireEvent.click(screen.getByRole('button', { name: 'Share (coming soon)' }))
+    expect(usePeekEventStore.getState().events.map((e) => e.text)).toContain('Sharing canvases is coming soon')
 
     fireEvent.contextMenu(row)
     fireEvent.click(screen.getByRole('button', { name: 'Delete…' }))

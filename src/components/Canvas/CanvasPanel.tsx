@@ -7,7 +7,8 @@ import { useCoverNativeViews } from '@/lib/nativeViewCover'
 import { useCanvasThumbnail } from '@/lib/canvasThumbnail'
 import { KIND_BADGE, KIND_TEXT } from './canvasKind'
 import { Select } from '@/components/ui/Select'
-import { activeCanvasId, openCanvasInCanvasTab, shareCanvasInCanvasTab } from '@/lib/canvasTab'
+import { activeCanvasId, openCanvasInCanvasTab } from '@/lib/canvasTab'
+import { showShareComingSoon } from '@/components/Browser/canvasShareActions'
 import { useBrowserStore } from '@/stores/browserStore'
 import { useEditorStore } from '@/stores/editorStore'
 import { useFileStore } from '@/stores/fileStore'
@@ -210,7 +211,7 @@ export function CanvasPanel({ open = true }: { open?: boolean }) {
           canvas={menu.canvas}
           onOpen={() => openCanvasInCanvasTab(menu.canvas.id)}
           onTogglePin={() => void useCanvasStore.getState().pin(menu.canvas.id, !menu.canvas.pinned)}
-          onShare={() => shareCanvasInCanvasTab(menu.canvas.id)}
+          onShare={showShareComingSoon}
           onDelete={() => confirmDelete(menu.canvas)}
           onClose={closeMenu}
         />
@@ -412,7 +413,7 @@ function CanvasContextMenu({ x, y, canvas, onOpen, onTogglePin, onShare, onDelet
     >
       <MenuButton onClick={() => { onOpen(); onClose() }}>Open</MenuButton>
       <MenuButton onClick={() => { onTogglePin(); onClose() }}>{canvas.pinned ? 'Unpin' : 'Pin'}</MenuButton>
-      <MenuButton onClick={() => { onShare(); onClose() }}>Share…</MenuButton>
+      <MenuButton onClick={() => { onShare(); onClose() }}>Share <span className="text-fg-subtle">(coming soon)</span></MenuButton>
       <MenuDivider />
       <MenuButton danger onClick={() => { onDelete(); onClose() }}>Delete…</MenuButton>
     </div>,

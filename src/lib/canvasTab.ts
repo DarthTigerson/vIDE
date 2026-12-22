@@ -1,4 +1,3 @@
-import { CANVAS_SHARE_EVENT } from '@/components/Browser/canvasShareActions'
 import { buildBrowserPath } from '@/components/Settings/paths'
 import { canvasIdOfUrl, canvasPageUrl } from '@/lib/canvasUrl'
 import { useBrowserStore } from '@/stores/browserStore'
@@ -49,27 +48,4 @@ export function closeCanvasTabs(id: string): void {
   for (const [browserId, tab] of Object.entries(useBrowserStore.getState().tabs)) {
     if (canvasIdOfUrl(tab.url) === id) editor.closeTabEverywhere(buildBrowserPath(browserId))
   }
-}
-
-// Opens the canvas, then its toolbar's Share dialog (CanvasShareModal answers
-// to the event once its tab shows that canvas).
-export function shareCanvasInCanvasTab(canvasId: string): void {
-  const browserId = openCanvasInCanvasTab(canvasId)
-  let done = false
-  let unsubscribe = () => {}
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const fire = () => {
-    if (done) return
-    done = true
-    unsubscribe()
-    if (timer) clearTimeout(timer)
-    // Lets the toolbar re-render for the new canvas before it is asked.
-    setTimeout(() => {
-      window.dispatchEvent(new CustomEvent(CANVAS_SHARE_EVENT, { detail: { browserId, canvasId } }))
-    }, 50)
-  }
-  const shown = () => canvasIdOfUrl(useBrowserStore.getState().tabs[browserId]?.url ?? '') === canvasId
-  if (shown()) return fire()
-  unsubscribe = useBrowserStore.subscribe(() => { if (shown()) fire() })
-  timer = setTimeout(fire, 3000)
 }

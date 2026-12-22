@@ -1,9 +1,16 @@
 import type { CanvasToolbarAction } from './canvasToolbarActions'
 import { useCanvasStore } from '@/stores/canvasStore'
+import { usePeekEventStore } from '@/stores/peekEventStore'
 import { toolbarIcon } from './canvasToolbarIcon'
 
 // Window event the toolbar's share modal (CanvasShareModal) listens for.
 export const CANVAS_SHARE_EVENT = 'vide:canvas-share'
+
+// LAN sharing is switched off for now (the share server and CanvasShareModal
+// stay, unused): every Share button says it is coming instead.
+export function showShareComingSoon(): void {
+  usePeekEventStore.getState().show('Sharing canvases is coming soon', 'browser')
+}
 
 export const PIN_ACTION: CanvasToolbarAction = {
   id: 'pin',
@@ -17,12 +24,10 @@ export const PIN_ACTION: CanvasToolbarAction = {
 
 export const SHARE_ACTION: CanvasToolbarAction = {
   id: 'share',
-  label: 'Share on the local network',
+  label: 'Share (coming soon)',
   icon: toolbarIcon(
     <circle key="a" cx="18" cy="5" r="2.5" />, <circle key="b" cx="6" cy="12" r="2.5" />, <circle key="c" cx="18" cy="19" r="2.5" />,
     <path key="d" d="M8.2 13.3l7.6 4.4M15.8 6.3l-7.6 4.4" />
   ),
-  run: (ctx) => {
-    window.dispatchEvent(new CustomEvent(CANVAS_SHARE_EVENT, { detail: { browserId: ctx.browserId, canvasId: ctx.canvasId } }))
-  },
+  run: () => showShareComingSoon(),
 }

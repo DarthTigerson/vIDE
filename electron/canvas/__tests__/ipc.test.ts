@@ -40,8 +40,10 @@ describe('canvas IPC', () => {
     expect(existsSync(canvasDir(dir, a.id))).toBe(false)
   })
 
-  it('pins and unpins, listing pinned first, and refuses a bad id', () => {
+  it('pins and unpins, listing pinned first, and refuses a bad id', async () => {
     const a = publishCanvas(dir, { title: 'A', html: 'x' })
+    // B strictly newer, so the unpinned order is not a same-millisecond tie.
+    await new Promise((r) => setTimeout(r, 5))
     publishCanvas(dir, { title: 'B', html: 'x' })
     handlers['canvas:pin']({}, a.id, true)
     expect(handlers['canvas:list']({}).map((i: any) => [i.title, i.pinned])).toEqual([['A', true], ['B', false]])
