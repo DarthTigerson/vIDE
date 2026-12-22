@@ -77,12 +77,12 @@ describe('AgentTabs open/close', () => {
     expect(tabs.open(1, 'a', 'Other').id).not.toBe(tab.id)
   })
 
-  it('limits a window to 6 agent tabs, counting default tabs but not claude-controlled', () => {
+  it('limits a main session to 6 agent tabs, counting its sub-agents\' default tabs but not claude-controlled', () => {
     const { tabs } = setup()
-    tabs.ensureDefault(1, 'sub', 'Sub')
+    tabs.ensureDefault(1, 'sub', 'Sub', 'a')
     for (let i = 0; i < MAX_AGENT_TABS - 1; i++) tabs.open(1, 'a', `t${i}`)
     expect(() => tabs.open(1, 'a', 'seventh')).toThrow(/6 agent browser tabs/)
-    expect(() => tabs.ensureDefault(1, 'sub2', 'x')).toThrow(/6 agent browser tabs/)
+    expect(() => tabs.ensureDefault(1, 'sub2', 'x', 'a')).toThrow(/6 agent browser tabs/)
     // another window has its own budget
     expect(() => tabs.open(2, 'a', 'fine')).not.toThrow()
   })
@@ -144,5 +144,52 @@ describe('AgentTabs.disposeWindow', () => {
     tabs.disposeWindow(1)
     expect(tabs.list(1)).toEqual([])
     expect(tabs.resolve(1, 'a', undefined, false)).toBe(CLAUDE_TAB_ID)
+  })
+})
+
+describe('AgentTabs grouping by main session (VIDE-200)', () => {
+  it('keeps two main sessions in separate groups with separate limits', () => {
+    const { tabs } = setup()
+    for (let i = 0; i < MAX_AGENT_TABS; i++) tabs.open(1, 'a', `a${i}`)
+    expect(() => tabs.open(1, 'a', 'too many')).toThrow(/6 agent browser tabs/)
+    expect(() => tabs.open(1, 'b', 'fine')).not.toThrow()
+    expect(tabs.listByMainSession(1, 'a')).toHaveLength(MAX_AGENT_TABS)
+    expect(tabs.listByMainSession(1, 'b')).toHaveLength(1)
+    expect(tabs.listByMainSession(1, 'c')).toEqual([])
+    expect(tabs.listByMainSession(2, 'a')).toEqual([])
+  })
+
+  it('groups a sub-agent\'s default tab and its tabs under the main session, not under itself', () => {
+    const { tabs } = setup()
+    const own = tabs.ensureDefault(1, 'codex-1', 'Sub-agent', 'main-1')
+    const opened = tabs.open(1, 'codex-1', 'Checkout', false, 'main-1')
+    expect(own.mainSessionId).toBe('main-1')
+    expect(tabs.listByMainSession(1, 'main-1').map((t) => t.id)).toEqual([own.id, opened.id])
+  })
+
+  it('a top-level session is its own group by default, and a request with no instance has the ungrouped bucket', () => {
+    const { tabs } = setup()
+    expect(tabs.open(1, 'main-1', 'x').mainSessionId).toBe('main-1')
+    expect(tabs.open(1, undefined, 'y').mainSessionId).toBeUndefined()
+    expect(tabs.listByMainSession(1, undefined)).toHaveLength(1)
+  })
+
+  it('closing a main session closes its whole group, and only that group', () => {
+    const { tabs } = setup()
+    const sub = tabs.ensureDefault(1, 'codex-1', 'Sub-agent', 'main-1')
+    const mine = tabs.open(1, 'main-1', 'mine')
+    const other = tabs.open(1, 'main-2', 'other')
+    tabs.use(1, 'main-1', mine.id)
+    expect(tabs.closeAllOwnedBy(1, 'main-1').sort()).toEqual([sub.id, mine.id].sort())
+    expect(tabs.list(1).map((t) => t.id)).toEqual([other.id])
+    expect(tabs.target(1, 'main-1')).toBeUndefined()
+  })
+
+  it('a sub-agent ending closes only its own tabs', () => {
+    const { tabs } = setup()
+    const sub = tabs.ensureDefault(1, 'codex-1', 'Sub-agent', 'main-1')
+    const mine = tabs.open(1, 'main-1', 'mine')
+    expect(tabs.closeAllOwnedBy(1, 'codex-1')).toEqual([sub.id])
+    expect(tabs.get(1, mine.id)).toBeDefined()
   })
 })

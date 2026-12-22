@@ -80,6 +80,8 @@ import {
   isTerminalTab,
   getTerminalId,
   isBrowserTab,
+  isMeetTab,
+  getMeetId,
   getBrowserId,
   DISPLAY_TAB_PATH,
   EDITOR_SETTINGS_TAB_PATH,
@@ -103,6 +105,7 @@ import {
 } from '@/components/Settings/paths'
 import { TerminalTab } from '@/components/Terminal/TerminalTab'
 import { BrowserTab } from '@/components/Browser/BrowserTab'
+import { MeetPage } from '@/components/Meet/MeetPage'
 import { DisplayPage } from '@/components/Settings/DisplayPage'
 import { GitSettingsPage } from '@/components/Settings/GitSettingsPage'
 import { EditorSettingsPage } from '@/components/Settings/EditorSettingsPage'
@@ -490,6 +493,7 @@ function EditorPane({ paneId }: { paneId: string }) {
   const isVirtual = isVirtualTab(activeTab)
   const isTerminal = !!activeTab && isTerminalTab(activeTab.path)
   const isBrowser = !!activeTab && isBrowserTab(activeTab.path)
+  const isMeet = !!activeTab && isMeetTab(activeTab.path)
   const isDiff = !!activeTab && isGitDiffTab(activeTab.path)
   const isCommitDiff = !!activeTab && isGitCommitDiffTab(activeTab.path)
   const isGitLog = !!activeTab && isGitLogTab(activeTab.path)
@@ -516,7 +520,7 @@ function EditorPane({ paneId }: { paneId: string }) {
   // and the rest have no breadcrumb.
   const isPlainFileTab =
     !!activeTab &&
-    !isVirtual && !isTerminal && !isBrowser &&
+    !isVirtual && !isTerminal && !isBrowser && !isMeet &&
     !isDiff && !isCommitDiff && !isGitLog && !isGitGraph && !isGitBranchDiff &&
     !isGraphifyGraph && !isUsageGraph && !isAlarms && !isUpdate && !isTodoBoard && !isScript && !isTodoDetail && !isTodoTrash && !isStore && !isAppTab &&
     !isLlamaModel && !isImagePreview && !isMarkdownPreview && !isSvgViewer && !isPdfViewer &&
@@ -707,6 +711,8 @@ function EditorPane({ paneId }: { paneId: string }) {
           <TerminalTab key={activeTab.path} terminalId={getTerminalId(activeTab.path)} />
         ) : isBrowser ? (
           <BrowserTab key={activeTab.path} browserId={getBrowserId(activeTab.path)} />
+        ) : isMeet ? (
+          <MeetPage key={activeTab.path} sessionId={getMeetId(activeTab.path)} />
         ) : isVirtual ? (
           appSettingsIdFromPath(activeTab.path) ? (
             <AppSettingsView key={activeTab.path} appId={appSettingsIdFromPath(activeTab.path)!} />

@@ -377,6 +377,12 @@ export function createMobileApi(wsUrl: string): Window['api'] {
     onBrowserViewEvent: stubOn(),
     onBrowserOpenExternalUrl: stubOn(),
     onOpenClaudeBrowserTab: stubOn(),
+    meetList: stubInvoke([] as never[]),
+    meetWatch: stubInvoke(undefined as void),
+    meetOpenCopy: stubInvoke(false),
+    onMeetTabs: stubOn(),
+    onMeetFrame: stubOn(),
+    onMeetActivity: stubOn(),
     devtoolsAttach: stubInvoke(undefined as void),
     devtoolsDetach: stubInvoke(undefined as void),
 

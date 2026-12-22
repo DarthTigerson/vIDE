@@ -179,6 +179,26 @@ contextBridge.exposeInMainWorld('api', {
     return () => ipcRenderer.removeListener('browser:open-claude-tab', handler)
   },
 
+  // The Meet (VIDE-179): agent browser tabs are offscreen pages shown as tiles.
+  meetList: (mainSessionId?: string) => ipcRenderer.invoke('meet:list', mainSessionId),
+  meetWatch: (tabIds: string[], fps: number) => ipcRenderer.invoke('meet:watch', tabIds, fps),
+  meetOpenCopy: (tabId: string) => ipcRenderer.invoke('meet:open-copy', tabId),
+  onMeetTabs: (cb: (tabs: unknown[]) => void) => {
+    const handler = (_: Electron.IpcRendererEvent, tabs: unknown[]) => cb(tabs)
+    ipcRenderer.on('meet:tabs', handler)
+    return () => ipcRenderer.removeListener('meet:tabs', handler)
+  },
+  onMeetFrame: (cb: (frame: unknown) => void) => {
+    const handler = (_: Electron.IpcRendererEvent, frame: unknown) => cb(frame)
+    ipcRenderer.on('meet:frame', handler)
+    return () => ipcRenderer.removeListener('meet:frame', handler)
+  },
+  onMeetActivity: (cb: (activity: unknown) => void) => {
+    const handler = (_: Electron.IpcRendererEvent, activity: unknown) => cb(activity)
+    ipcRenderer.on('meet:activity', handler)
+    return () => ipcRenderer.removeListener('meet:activity', handler)
+  },
+
   mobileStart: () => ipcRenderer.invoke('mobile:start'),
   mobileStop: () => ipcRenderer.invoke('mobile:stop'),
   mobileGetState: () => ipcRenderer.invoke('mobile:getState'),

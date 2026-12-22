@@ -8,7 +8,8 @@ import { join } from 'path'
 const { fromIdMock, openExternalMock } = vi.hoisted(() => ({ fromIdMock: vi.fn(), openExternalMock: vi.fn() }))
 
 vi.mock('electron', () => ({
-  BrowserWindow: { fromId: (...args: unknown[]) => fromIdMock(...args) },
+  BrowserWindow: { fromId: (...args: unknown[]) => fromIdMock(...args), fromWebContents: () => null },
+  ipcMain: { handle: vi.fn() },
   shell: { openExternal: (...args: unknown[]) => openExternalMock(...args) },
 }))
 
@@ -70,6 +71,10 @@ function fakeBrowserViews() {
     navigateUserTab: vi.fn(async () => {}),
     closeAgentTab: vi.fn(),
     hasTab: vi.fn(() => true),
+    setAgentTabListener: vi.fn(),
+    agentTabInfo: vi.fn((_w: number, id: string) => ({ url: `https://${id.slice(6)}.test/`, title: `Title ${id.slice(6)}` })),
+    watchAgentTabs: vi.fn(),
+    openAgentTabCopy: vi.fn(() => true),
     listUserTabs: vi.fn(() => []),
     captureClaudeTab: vi.fn(async () => ({
       png: Buffer.from('fake-png'),
@@ -340,6 +345,8 @@ describe('BrowserBridge — one tab per agent', () => {
   let browserViews: ReturnType<typeof fakeBrowserViews>
   let socketPath: string
   let subAgents: Set<string>
+  // sub-agent id -> its main session
+  let mains: Map<string, string>
 
   const call = (path: string, params: Record<string, string> = {}, instance?: string, windowId = '7') =>
     post(socketPath, path, { 'X-Vide-Window-Id': windowId, ...(instance ? { 'X-Vide-Instance-Id': instance } : {}) }, new URLSearchParams(params).toString())
@@ -349,7 +356,8 @@ describe('BrowserBridge — one tab per agent', () => {
     fromIdMock.mockReset()
     browserViews = fakeBrowserViews()
     subAgents = new Set()
-    bridge = new BrowserBridge(userDataDir, browserViews as any, (_w, id) => subAgents.has(id))
+    mains = new Map()
+    bridge = new BrowserBridge(userDataDir, browserViews as any, (_w, id) => ({ isSubAgent: subAgents.has(id), mainSessionId: mains.get(id) ?? id }))
     bridge.start()
     socketPath = join(userDataDir, 'browser-shim.sock')
   })
@@ -370,7 +378,7 @@ describe('BrowserBridge — one tab per agent', () => {
     subAgents.add('codex-1')
     const res = await call('/navigate', { url: 'https://a.test' }, 'codex-1')
     expect(res.status).toBe(200)
-    expect(browserViews.navigateAgentTab).toHaveBeenCalledWith(7, 'agent:codex-1', 'https://a.test', { label: 'Sub-agent', isolated: false })
+    expect(browserViews.navigateAgentTab).toHaveBeenCalledWith(7, 'agent:codex-1', 'https://a.test', { isolated: false })
     expect(browserViews.navigateClaudeTab).not.toHaveBeenCalled()
     await call('/screenshot', {}, 'codex-1')
     expect(browserViews.captureClaudeTab).toHaveBeenCalledWith(7, 'agent:codex-1')
@@ -380,10 +388,10 @@ describe('BrowserBridge — one tab per agent', () => {
     const res = await call('/open-tab', { label: 'Checkout', isolated: '1' }, 'main-1')
     const { tabId } = JSON.parse(res.body)
     expect(tabId).toMatch(/^agent:/)
-    expect(browserViews.navigateAgentTab).toHaveBeenCalledWith(7, tabId, 'about:blank', { label: 'Checkout', isolated: true })
+    expect(browserViews.navigateAgentTab).toHaveBeenCalledWith(7, tabId, 'about:blank', { isolated: true })
 
     await call('/navigate', { url: 'https://shop.test', tabId }, 'main-1')
-    expect(browserViews.navigateAgentTab).toHaveBeenLastCalledWith(7, tabId, 'https://shop.test', { label: 'Checkout', isolated: true })
+    expect(browserViews.navigateAgentTab).toHaveBeenLastCalledWith(7, tabId, 'https://shop.test', { isolated: true })
     await call('/click', { x: '1', y: '2', tabId })
     expect(browserViews.clickClaudeTab).toHaveBeenCalledWith(7, 1, 2, tabId)
   })
@@ -451,6 +459,91 @@ describe('BrowserBridge — one tab per agent', () => {
       vi.useRealTimers()
     }
     expect(browserViews.closeAgentTab).toHaveBeenCalledWith(7, tabId)
+  })
+})
+
+describe('BrowserBridge — main-session groups and the Meet (VIDE-200, VIDE-179)', () => {
+  let userDataDir: string
+  let bridge: BrowserBridge
+  let browserViews: ReturnType<typeof fakeBrowserViews>
+  let socketPath: string
+  let win: { webContents: { send: ReturnType<typeof vi.fn> }; isDestroyed: () => boolean }
+  const mains = new Map([['codex-1', 'main-1'], ['codex-2', 'main-2']])
+
+  const call = (path: string, params: Record<string, string> = {}, instance?: string) =>
+    post(socketPath, path, { 'X-Vide-Window-Id': '7', ...(instance ? { 'X-Vide-Instance-Id': instance } : {}) }, new URLSearchParams(params).toString())
+  const sent = (channel: string) => win.webContents.send.mock.calls.filter((c) => c[0] === channel).map((c) => c[1])
+
+  beforeEach(() => {
+    userDataDir = mkdtempSync(join(tmpdir(), 'vide-browserbridge-test-'))
+    win = { webContents: { send: vi.fn() }, isDestroyed: () => false }
+    fromIdMock.mockReset()
+    fromIdMock.mockReturnValue(win)
+    browserViews = fakeBrowserViews()
+    bridge = new BrowserBridge(userDataDir, browserViews as any, (_w, id) =>
+      mains.has(id) ? { isSubAgent: true, mainSessionId: mains.get(id)! } : null)
+    bridge.start()
+    socketPath = join(userDataDir, 'browser-shim.sock')
+  })
+
+  afterEach(() => {
+    bridge.stop()
+    rmSync(userDataDir, { recursive: true, force: true })
+  })
+
+  it('groups open_tab tabs and a sub-agent\'s tab under their main session, each with its own limit', async () => {
+    await call('/navigate', { url: 'https://s.test' }, 'codex-1')
+    const own = await call('/open-tab', { label: 'mine' }, 'main-1')
+    expect(own.status).toBe(200)
+    expect(bridge.agentTabs.listByMainSession(7, 'main-1').map((t) => t.id)).toContain('agent:codex-1')
+    expect(bridge.agentTabs.listByMainSession(7, 'main-1')).toHaveLength(2)
+    for (let i = 0; i < 4; i++) expect((await call('/open-tab', { label: `t${i}` }, 'main-1')).status).toBe(200)
+    expect((await call('/open-tab', { label: 'seventh' }, 'main-1')).status).toBe(400)
+    expect((await call('/open-tab', { label: 'other session' }, 'main-2')).status).toBe(200)
+  })
+
+  it('closing the main session closes its sub-agents\' tabs too', async () => {
+    await call('/navigate', { url: 'https://s.test' }, 'codex-1')
+    await call('/navigate', { url: 'https://s.test' }, 'codex-2')
+    bridge.closeSessionTabs(7, 'main-1')
+    expect(browserViews.closeAgentTab).toHaveBeenCalledWith(7, 'agent:codex-1')
+    expect(browserViews.closeAgentTab).not.toHaveBeenCalledWith(7, 'agent:codex-2')
+  })
+
+  it('lists agent tabs per main session, and pushes the list when tabs open and close', async () => {
+    const { tabId } = JSON.parse((await call('/open-tab', { label: 'Checkout' }, 'main-1')).body)
+    await call('/navigate', { url: 'https://s.test' }, 'codex-2')
+    expect(bridge.meetList(7, 'main-1')).toEqual([
+      { tabId, mainSessionId: 'main-1', ownerInstanceId: 'main-1', label: 'Checkout', url: `https://${tabId.slice(6)}.test/`, title: `Title ${tabId.slice(6)}` },
+    ])
+    expect(bridge.meetList(7).map((t) => t.mainSessionId).sort()).toEqual(['main-1', 'main-2'])
+    expect(sent('meet:tabs').length).toBeGreaterThanOrEqual(2)
+
+    win.webContents.send.mockClear()
+    await call('/close-tab', { tabId }, 'main-1')
+    expect(sent('meet:tabs').at(-1).map((t: any) => t.tabId)).toEqual(['agent:codex-2'])
+  })
+
+  it('emits activity for agent tabs only, with a click point and truncated text', async () => {
+    const { tabId } = JSON.parse((await call('/open-tab', { label: 'x' }, 'main-1')).body)
+    win.webContents.send.mockClear()
+    await call('/navigate', { url: 'https://a.test/', tabId }, 'main-1')
+    await call('/click', { x: '12', y: '34', tabId }, 'main-1')
+    await call('/type', { text: 'y'.repeat(200), tabId }, 'main-1')
+    await call('/scroll', { x: '0', y: '300', tabId }, 'main-1')
+    await call('/key-press', { key: 'Enter', tabId }, 'main-1')
+    await call('/screenshot', { tabId }, 'main-1')
+    await call('/wait-for-load', { tabId }, 'main-1')
+    await call('/wait-for-selector', { selector: '#go', tabId }, 'main-1')
+    const activity = sent('meet:activity')
+    expect(activity.map((a) => a.action)).toEqual(['Navigating to', 'Clicking', 'Typing', 'Scrolling', 'Pressing', 'Taking a screenshot', 'Waiting for the page to load', 'Waiting for'])
+    expect(activity[0]).toEqual({ tabId, action: 'Navigating to', detail: 'https://a.test/' })
+    expect(activity[1].point).toEqual({ x: 12, y: 34 })
+    expect(activity[2].detail.length).toBeLessThan(100)
+
+    win.webContents.send.mockClear()
+    await call('/navigate', { url: 'https://c.test/' }, 'main-1')
+    expect(sent('meet:activity')).toEqual([])
   })
 })
 

@@ -22,6 +22,9 @@ import { useGitPromptStore } from '@/stores/gitPromptStore'
 import { formatRelativeTime } from '@/components/Browser/formatRelativeTime'
 import type { CanvasListItem } from '@/types/api'
 import { buildBrowserPath, buildTerminalPath } from '@/components/Settings/paths'
+import { useMeetStore, groupIds, groupOf } from '@/stores/meetStore'
+import { showMeet } from '@/lib/meetTabs'
+import { meetTitle } from '@/lib/sessionLabel'
 
 const NO_PROJECT = 'Open a project first'
 // Picker ids of the Rocky mode rows: this prefix, then the agent's kind.
@@ -121,6 +124,36 @@ export function panelCommands(): Command[] {
           useClaudeStore.getState().newSession(root, rocky ? id.slice(ROCKY_PICK_PREFIX.length) : id, rocky)
           useClaudeStore.getState().setChatVisible(true)
         },
+      }),
+    },
+    {
+      id: 'meet-show',
+      label: 'Show Agent Meet',
+      description: 'Watch the pages sub-agents have open, side by side',
+      keywords: ['meet', 'agent', 'sub-agent', 'subagent', 'browser', 'pages', 'tiles', 'grid'],
+      condition: () => groupIds(useMeetStore.getState().tabs).length <= 1,
+      disabledReason: () => (groupIds(useMeetStore.getState().tabs).length > 0 ? null : 'No sub-agent has a page open'),
+      action: () => {
+        const [id] = groupIds(useMeetStore.getState().tabs)
+        if (id) showMeet(id)
+      },
+    },
+    {
+      // Same command once several sessions have a Meet: pick the session.
+      id: 'meet-pick',
+      label: 'Show Agent Meet…',
+      description: 'Watch the pages a session\'s sub-agents have open, side by side',
+      keywords: ['meet', 'agent', 'sub-agent', 'subagent', 'browser', 'pages', 'tiles', 'grid'],
+      condition: () => groupIds(useMeetStore.getState().tabs).length > 1,
+      pick: () => ({
+        placeholder: 'Show the Meet of which session?',
+        emptyText: 'No sub-agent has a page open',
+        items: groupIds(useMeetStore.getState().tabs).map((id) => ({
+          id,
+          label: meetTitle(id).replace(/ · Meet$/, ''),
+          description: `${useMeetStore.getState().tabs.filter((t) => groupOf(t) === id).length} pages`,
+        })),
+        onPick: showMeet,
       }),
     },
     {

@@ -3,6 +3,7 @@ import { X509Certificate } from 'crypto'
 import { saveBrowserScreenshot } from './browserScreenshots'
 import { readPageInfo } from './browserPageInfo'
 import { CLAUDE_TAB_ID, isAgentTabId } from './agentTabs'
+import { FrameGate, IDLE_FPS } from './meetFrames'
 
 // Guest pages share this dedicated partition with each other (so cookies/logins
 // persist across browser tabs like normal browser tabs would) but NOT with the
@@ -111,8 +112,19 @@ function formatAccessibilityTree(nodes: AXNode[]): string {
   return lines.join('\n')
 }
 
+// What every tab's page offers: a WebContentsView for the browser panel's tabs,
+// a hidden offscreen BrowserWindow for agent tabs (VIDE-179). An offscreen
+// WebContentsView that is never added to a window stays 0x0 and never paints,
+// so agent pages get a window of their own that is simply never shown.
+interface PageView {
+  webContents: Electron.WebContents
+  getBounds(): Electron.Rectangle
+  setBounds(bounds: Electron.Rectangle): void
+  setBackgroundColor(color: string): void
+}
+
 interface Entry {
-  view: WebContentsView
+  view: PageView
   attached: boolean
   // Why the page can't be shown, until it starts loading again. Kept here
   // because only a mounted BrowserTab listens for events: a page that fails
@@ -121,7 +133,31 @@ interface Entry {
   mobileMode: boolean
   consoleLogs: string[]
   networkLog: NetworkLogEntry[]
+  // Agent tabs only (VIDE-179): the frame stream to the Meet.
+  frames?: {
+    gate: FrameGate
+    // The newest paint, kept so a tile that starts watching has a picture at once.
+    latest?: Electron.NativeImage
+    // Sends `latest` once the rate allows, when a paint came too soon after
+    // the last frame: a page that then stops changing still shows its end state.
+    trailing?: NodeJS.Timeout
+  }
 }
+
+// Agent tabs render offscreen at this fixed size, so a page lays out the same
+// whatever window the user has and screenshot pixels equal click coordinates.
+export const AGENT_PAGE_SIZE = { width: 1280, height: 800 }
+const FRAME_JPEG_QUALITY = 70
+
+// One frame of a watched agent tab: a JPEG of the whole 1280x800 page.
+export interface MeetFrame {
+  tabId: string
+  jpeg: Uint8Array
+  width: number
+  height: number
+}
+
+export type MeetTabChange = 'navigated' | 'title' | 'closed'
 
 // CLAUDE_TAB_ID is the reserved browser-view id for the tab the vide-browser
 // MCP server (VIDE-53) drives on Claude's behalf — never one of the user's own
@@ -153,6 +189,13 @@ function normalizeKey(key: string): string {
 // instead of it just living in the DOM flex layout.
 export class BrowserViewManager {
   private viewsByWindow = new Map<number, Map<string, Entry>>()
+  // Told when an agent tab's url/title changes or its view goes away, so the
+  // Meet's tab list can be pushed (BrowserBridge owns the tab metadata).
+  private agentTabListener: ((winId: number, tabId: string, change: MeetTabChange) => void) | null = null
+
+  setAgentTabListener(listener: (winId: number, tabId: string, change: MeetTabChange) => void): void {
+    this.agentTabListener = listener
+  }
 
   registerHandlers(): void {
     ipcMain.handle('browserView:create', (event, id: string, url: string) => {
@@ -270,7 +313,7 @@ export class BrowserViewManager {
     return entries
   }
 
-  private get(winId: number, id: string): WebContentsView | undefined {
+  private get(winId: number, id: string): PageView | undefined {
     return this.viewsByWindow.get(winId)?.get(id)?.view
   }
 
@@ -279,29 +322,36 @@ export class BrowserViewManager {
     const existing = entries.get(id)
     if (existing) return existing.view.webContents.id
 
-    const view = new WebContentsView({
-      webPreferences: {
-        contextIsolation: true,
-        nodeIntegration: false,
-        sandbox: true,
-        // An isolated agent tab gets its own in-memory session (no `persist:`
-        // prefix), unique per tab, so its cookies and storage stay separate.
-        ...(isolated ? { partition: `vide-agent-${id.replace(/[^A-Za-z0-9_-]/g, '')}` } : { session: getBrowserSession() }),
-      },
-    })
+    // Agent tabs are view-only pages in the Meet: rendered offscreen, never in
+    // the window (VIDE-179).
+    const offscreen = isAgentTabId(id)
+    const webPreferences: Electron.WebPreferences = {
+      ...(offscreen ? { offscreen: true } : {}),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      // An isolated agent tab gets its own in-memory session (no `persist:`
+      // prefix), unique per tab, so its cookies and storage stay separate.
+      ...(isolated ? { partition: `vide-agent-${id.replace(/[^A-Za-z0-9_-]/g, '')}` } : { session: getBrowserSession() }),
+    }
+    const view: PageView = offscreen
+      ? new BrowserWindow({ show: false, frame: false, skipTaskbar: true, useContentSize: true, ...AGENT_PAGE_SIZE, webPreferences })
+      : new WebContentsView({ webPreferences })
     view.webContents.loadURL(url)
-    this.register(win, id, view)
+    this.register(win, id, view, offscreen)
     return view.webContents.id
   }
 
-  private register(win: BrowserWindow, id: string, view: WebContentsView): void {
+  private register(win: BrowserWindow, id: string, view: PageView, offscreen = false): void {
     // White like any browser, not the app's dark colour: this shows through
     // every page that sets no background of its own, and those pages' default
     // black text on a near-black backdrop reads as a blank page.
     view.setBackgroundColor('#ffffff')
     this.wireEvents(win, id, view)
-    win.contentView.addChildView(view)
-    this.entriesFor(win.id).set(id, { view, attached: true, loadError: null, mobileMode: false, consoleLogs: [], networkLog: [] })
+    if (!offscreen) win.contentView.addChildView(view as WebContentsView)
+    const entry: Entry = { view, attached: !offscreen, loadError: null, mobileMode: false, consoleLogs: [], networkLog: [] }
+    this.entriesFor(win.id).set(id, entry)
+    if (offscreen) this.startFrameStream(win, id, entry)
     if (id === CLAUDE_TAB_ID || isAgentTabId(id)) this.attachNetworkDebugger(win.id, id, view.webContents)
   }
 
@@ -329,23 +379,33 @@ export class BrowserViewManager {
   }
 
   private sendEvent(win: BrowserWindow, id: string, payload: BrowserViewEvent): void {
+    // Agent tabs have no tab in the browser panel to hear it.
+    if (isAgentTabId(id)) return
     if (!win.isDestroyed()) win.webContents.send('browserView:event', id, payload)
   }
 
-  private wireEvents(win: BrowserWindow, id: string, view: WebContentsView): void {
+  private wireEvents(win: BrowserWindow, id: string, view: PageView): void {
     const wc = view.webContents
 
     // Links/scripts that would normally pop a real OS window (target="_blank",
     // window.open, ctrl/cmd-click) open as a new browser tab in the app's own
     // tab strip instead. The new page's webContents is still created by
     // Chromium (see adoptOpenedWindow) so window.opener keeps working.
-    wc.setWindowOpenHandler((details) => ({
-      action: 'allow',
-      // A tab, not a child window: closing the page that opened it must not
-      // close it too.
-      outlivesOpener: true,
-      createWindow: (options) => this.adoptOpenedWindow(win, id, options, details.url),
-    }))
+    wc.setWindowOpenHandler((details) => {
+      // An offscreen agent tab has nowhere to show a second page: it follows
+      // the link itself.
+      if (isAgentTabId(id)) {
+        wc.loadURL(details.url).catch(() => {})
+        return { action: 'deny' }
+      }
+      return {
+        action: 'allow',
+        // A tab, not a child window: closing the page that opened it must not
+        // close it too.
+        outlivesOpener: true,
+        createWindow: (options) => this.adoptOpenedWindow(win, id, options, details.url),
+      }
+    })
 
     // window.close() from the page destroys its webContents. Our own destroy()
     // removes the entry first, so a still-registered view here means the page
@@ -354,9 +414,10 @@ export class BrowserViewManager {
       const entries = this.viewsByWindow.get(win.id)
       const entry = entries?.get(id)
       if (!entry || entry.view !== view) return
-      if (entry.attached && !win.isDestroyed()) win.contentView.removeChildView(view)
+      if (entry.attached && !win.isDestroyed()) win.contentView.removeChildView(view as WebContentsView)
       entries!.delete(id)
       this.sendEvent(win, id, { type: 'closed-by-page' })
+      this.notifyAgentTab(win.id, id, 'closed')
     })
 
     wc.on('did-start-loading', () => {
@@ -371,14 +432,15 @@ export class BrowserViewManager {
         canGoForward: wc.navigationHistory.canGoForward(),
       })
     )
-    wc.on('did-navigate', (_e, url) =>
+    wc.on('did-navigate', (_e, url) => {
       this.sendEvent(win, id, {
         type: 'did-navigate',
         url,
         canGoBack: wc.navigationHistory.canGoBack(),
         canGoForward: wc.navigationHistory.canGoForward(),
       })
-    )
+      this.notifyAgentTab(win.id, id, 'navigated')
+    })
     wc.on('did-navigate-in-page', (_e, url) =>
       this.sendEvent(win, id, {
         type: 'did-navigate-in-page',
@@ -387,7 +449,10 @@ export class BrowserViewManager {
         canGoForward: wc.navigationHistory.canGoForward(),
       })
     )
-    wc.on('page-title-updated', (_e, title) => this.sendEvent(win, id, { type: 'page-title-updated', title }))
+    wc.on('page-title-updated', (_e, title) => {
+      this.sendEvent(win, id, { type: 'page-title-updated', title })
+      this.notifyAgentTab(win.id, id, 'title')
+    })
     wc.on('found-in-page', (_e, result) =>
       this.sendEvent(win, id, {
         type: 'find-result',
@@ -523,11 +588,11 @@ export class BrowserViewManager {
     const entry = this.viewsByWindow.get(win.id)?.get(id)
     if (!entry) return
     if (visible && !entry.attached) {
-      win.contentView.addChildView(entry.view)
+      win.contentView.addChildView(entry.view as WebContentsView)
       entry.attached = true
       if (entry.loadError) this.sendEvent(win, id, { type: 'did-fail-load', errorDescription: entry.loadError })
     } else if (!visible && entry.attached) {
-      win.contentView.removeChildView(entry.view)
+      win.contentView.removeChildView(entry.view as WebContentsView)
       entry.attached = false
     }
   }
@@ -535,11 +600,12 @@ export class BrowserViewManager {
   private destroy(win: BrowserWindow, id: string): void {
     const entry = this.viewsByWindow.get(win.id)?.get(id)
     if (!entry) return
-    if (entry.attached) win.contentView.removeChildView(entry.view)
+    if (entry.attached) win.contentView.removeChildView(entry.view as WebContentsView)
     if (!entry.view.webContents.isDestroyed()) {
       try { entry.view.webContents.debugger.detach() } catch { /* not attached */ }
       entry.view.webContents.close({ waitForBeforeUnload: false })
     }
+    if (entry.view instanceof BrowserWindow && !entry.view.isDestroyed()) entry.view.destroy()
     this.viewsByWindow.get(win.id)?.delete(id)
   }
 
@@ -614,31 +680,102 @@ export class BrowserViewManager {
   }
 
   // Any `agent:` tab is created and driven the same way as the Claude tab:
-  // created on its first navigate (or by browser_open_tab, at about:blank), and
-  // shown in the browser panel as an ordinary tab titled with its label. The
-  // renderer is told with the tab id and label; the Claude tab's message keeps
-  // its url-only shape.
-  async navigateAgentTab(winId: number, tabId: string, url: string, opts: { label?: string; isolated?: boolean } = {}): Promise<void> {
+  // created on its first navigate (or by browser_open_tab, at about:blank). It
+  // is an offscreen page (create()), not a tab of the browser panel: the Meet
+  // shows it, and the renderer is not told about it here.
+  async navigateAgentTab(winId: number, tabId: string, url: string, opts: { isolated?: boolean } = {}): Promise<void> {
     if (tabId === CLAUDE_TAB_ID) return this.navigateClaudeTab(winId, url)
     const win = BrowserWindow.fromId(winId)
     if (!win || win.isDestroyed()) throw new Error(`vIDE window ${winId} not found`)
 
     if (!this.get(winId, tabId)) {
       this.create(win, tabId, url, opts.isolated)
-      win.webContents.send('browser:open-claude-tab', url, tabId, opts.label)
     } else {
       await this.claudeTabWebContents(winId, tabId).loadURL(url)
     }
   }
 
-  // Closes an agent tab's view and its entry in the browser panel's tab strip.
+  // Closes an agent tab's offscreen view.
   closeAgentTab(winId: number, tabId: string): void {
     const win = BrowserWindow.fromId(winId)
     if (!win || win.isDestroyed() || !this.get(winId, tabId)) return
     this.destroy(win, tabId)
     // destroy() drops the entry first, so the view's own `destroyed` handler
-    // stays quiet; tell the renderer to close the tab.
-    this.sendEvent(win, tabId, { type: 'closed-by-page' })
+    // stays quiet.
+    this.notifyAgentTab(winId, tabId, 'closed')
+  }
+
+  private notifyAgentTab(winId: number, tabId: string, change: MeetTabChange): void {
+    if (isAgentTabId(tabId)) this.agentTabListener?.(winId, tabId, change)
+  }
+
+  // --- Meet frame stream (VIDE-179) ---
+
+  private startFrameStream(win: BrowserWindow, id: string, entry: Entry): void {
+    const gate = new FrameGate()
+    entry.frames = { gate }
+    const wc = entry.view.webContents
+    // Unwatched, a tab only trickles frames; capturePage does not need them.
+    wc.setFrameRate(IDLE_FPS)
+    wc.on('paint', (_e, _dirty, image) => {
+      if (!entry.frames) return
+      entry.frames.latest = image
+      this.flushFrame(win, id, entry)
+    })
+    wc.once('destroyed', () => clearTimeout(entry.frames?.trailing))
+  }
+
+  private flushFrame(win: BrowserWindow, id: string, entry: Entry): void {
+    const frames = entry.frames
+    if (!frames?.latest || frames.trailing) return
+    const now = Date.now()
+    if (frames.gate.shouldSend(now)) return this.sendFrame(win, id, frames.latest)
+    if (!frames.gate.isWatched) return
+    frames.trailing = setTimeout(() => {
+      frames.trailing = undefined
+      this.flushFrame(win, id, entry)
+    }, frames.gate.msUntilNext(now))
+  }
+
+  private sendFrame(win: BrowserWindow, tabId: string, image: Electron.NativeImage): void {
+    if (win.isDestroyed() || image.isEmpty()) return
+    const { width, height } = image.getSize()
+    const frame: MeetFrame = { tabId, jpeg: image.toJPEG(FRAME_JPEG_QUALITY), width, height }
+    win.webContents.send('meet:frame', frame)
+  }
+
+  // The Meet says which tiles it is showing and how fast: frames go out for
+  // those only, the rest of the window's agent tabs drop to a trickle.
+  watchAgentTabs(winId: number, tabIds: string[], fps: number): void {
+    const win = BrowserWindow.fromId(winId)
+    for (const [id, entry] of this.viewsByWindow.get(winId) ?? []) {
+      const frames = entry.frames
+      if (!frames) continue
+      const wasWatched = frames.gate.isWatched
+      if (tabIds.includes(id)) frames.gate.watch(fps)
+      else frames.gate.unwatch()
+      if (!entry.view.webContents.isDestroyed()) entry.view.webContents.setFrameRate(frames.gate.paintFps)
+      if (!wasWatched && frames.gate.isWatched && frames.latest && win && frames.gate.shouldSend(Date.now())) {
+        this.sendFrame(win, id, frames.latest)
+      }
+    }
+  }
+
+  // The agent tab's page and title, for the Meet's tab list.
+  agentTabInfo(winId: number, tabId: string): { url: string; title: string } | null {
+    const wc = this.get(winId, tabId)?.webContents
+    if (!wc || wc.isDestroyed()) return null
+    return { url: wc.getURL(), title: wc.getTitle() }
+  }
+
+  // The Meet's "open a copy": the agent tab's page as an ordinary tab in the
+  // window's browser panel (the same path as a link from a terminal).
+  openAgentTabCopy(winId: number, tabId: string): boolean {
+    const win = BrowserWindow.fromId(winId)
+    const url = this.agentTabInfo(winId, tabId)?.url
+    if (!win || win.isDestroyed() || !url || url === 'about:blank') return false
+    win.webContents.send('browser:open-external-url', url)
+    return true
   }
 
   private claudeTabWebContents(winId: number, tabId = CLAUDE_TAB_ID): Electron.WebContents {
@@ -665,7 +802,10 @@ export class BrowserViewManager {
   // what's needed to make the exported PNG's pixel dimensions match 1:1
   // with what sendInputEvent's x/y coordinates expect.
   async captureClaudeTab(winId: number, tabId = CLAUDE_TAB_ID): Promise<{ png: Buffer; imageSize: { width: number; height: number }; viewBounds: { width: number; height: number } }> {
-    const image = await this.claudeTabWebContents(winId, tabId).capturePage()
+    const wc = this.claudeTabWebContents(winId, tabId)
+    // An offscreen page only has a frame once it has painted.
+    if (isAgentTabId(tabId)) wc.invalidate()
+    const image = await wc.capturePage()
     const view = this.get(winId, tabId)
     const bounds = view ? view.getBounds() : { width: 0, height: 0 }
     const viewBounds = { width: bounds.width, height: bounds.height }
@@ -674,8 +814,16 @@ export class BrowserViewManager {
     return { png, imageSize: normalized.getSize(), viewBounds }
   }
 
-  async clickClaudeTab(winId: number, x: number, y: number, tabId = CLAUDE_TAB_ID): Promise<string> {
+  // The page to send input to. An offscreen page has no window to focus, so
+  // it is given focus first or key events and insertText would be dropped.
+  private inputTarget(winId: number, tabId: string): Electron.WebContents {
     const wc = this.claudeTabWebContents(winId, tabId)
+    if (isAgentTabId(tabId)) wc.focus()
+    return wc
+  }
+
+  async clickClaudeTab(winId: number, x: number, y: number, tabId = CLAUDE_TAB_ID): Promise<string> {
+    const wc = this.inputTarget(winId, tabId)
     wc.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 })
     wc.sendInputEvent({ type: 'mouseUp', x, y, button: 'left', clickCount: 1 })
     // sendInputEvent's own effects (including a resulting focus change) are
@@ -702,7 +850,7 @@ export class BrowserViewManager {
   }
 
   async typeIntoClaudeTab(winId: number, text: string, tabId = CLAUDE_TAB_ID): Promise<void> {
-    return this.claudeTabWebContents(winId, tabId).insertText(text)
+    return this.inputTarget(winId, tabId).insertText(text)
   }
 
   getClaudeTabConsoleLogs(winId: number, tabId = CLAUDE_TAB_ID): string[] {
@@ -790,7 +938,7 @@ export class BrowserViewManager {
   }
 
   async keyPressInClaudeTab(winId: number, key: string, tabId = CLAUDE_TAB_ID): Promise<void> {
-    const wc = this.claudeTabWebContents(winId, tabId)
+    const wc = this.inputTarget(winId, tabId)
     const keyCode = normalizeKey(key)
     wc.sendInputEvent({ type: 'keyDown', keyCode })
     wc.sendInputEvent({ type: 'keyUp', keyCode })
@@ -898,10 +1046,11 @@ export class BrowserViewManager {
     if (entries) {
       const win = BrowserWindow.fromId(winId)
       for (const [, entry] of entries) {
-        if (win && entry.attached) win.contentView.removeChildView(entry.view)
+        if (win && entry.attached) win.contentView.removeChildView(entry.view as WebContentsView)
         if (!entry.view.webContents.isDestroyed()) {
           entry.view.webContents.close({ waitForBeforeUnload: false })
         }
+        if (entry.view instanceof BrowserWindow && !entry.view.isDestroyed()) entry.view.destroy()
       }
     }
     this.viewsByWindow.delete(winId)

@@ -28,6 +28,16 @@ export interface AgentTab {
   lastUsed: number
   // Made by browser_open_tab (and so swept when idle), not a session's default tab.
   opened: boolean
+  // The top-level session this tab belongs to (a sub-agent's parent chain
+  // root, or the session that called browser_open_tab). Tabs are grouped, and
+  // limited, by it; undefined is the window's ungrouped bucket (VIDE-200).
+  mainSessionId?: string
+}
+
+// What the resolver says about a session (main.ts wires it from VideAgents).
+export interface SessionInfo {
+  isSubAgent: boolean
+  mainSessionId: string
 }
 
 export const HELD_TAB_MESSAGE = 'The user has taken over this tab. Wait, or ask the user to give it back.'
@@ -101,9 +111,14 @@ export class AgentTabs {
     return this.targets.get(this.targetKey(windowId, instanceId))
   }
 
+  // The agent tabs of one main session; undefined lists the ungrouped ones.
+  listByMainSession(windowId: number, mainSessionId: string | undefined): AgentTab[] {
+    return this.list(windowId).filter((t) => t.mainSessionId === mainSessionId)
+  }
+
   private add(windowId: number, tab: AgentTab): AgentTab {
     const tabs = this.tabsOf(windowId)
-    if (tabs.size >= MAX_AGENT_TABS) {
+    if (this.listByMainSession(windowId, tab.mainSessionId).length >= MAX_AGENT_TABS) {
       throw new Error(
         `${MAX_AGENT_TABS} agent browser tabs are already open, the most vIDE allows. ` +
           'Close one with browser_close_tab, or reuse an existing tab.'
@@ -114,20 +129,20 @@ export class AgentTabs {
   }
 
   // browser_open_tab: a new tab with a generated id.
-  open(windowId: number, instanceId: string | undefined, label: string, isolated = false): AgentTab {
+  open(windowId: number, instanceId: string | undefined, label: string, isolated = false, mainSessionId: string | undefined = instanceId): AgentTab {
     let id: string
     do id = `${AGENT_TAB_PREFIX}${randomBytes(3).toString('hex')}`
     while (this.get(windowId, id))
-    return this.add(windowId, { id, ownerId: instanceId, label, isolated, held: false, lastUsed: this.now(), opened: true })
+    return this.add(windowId, { id, ownerId: instanceId, label, isolated, held: false, lastUsed: this.now(), opened: true, mainSessionId })
   }
 
   // A sub-agent's default tab, registered the first time it navigates there.
   // Idempotent: returns the existing tab.
-  ensureDefault(windowId: number, instanceId: string, label: string): AgentTab {
+  ensureDefault(windowId: number, instanceId: string, label: string, mainSessionId?: string): AgentTab {
     const id = `${AGENT_TAB_PREFIX}${instanceId}`
     const existing = this.get(windowId, id)
     if (existing) return existing
-    return this.add(windowId, { id, ownerId: instanceId, label, isolated: false, held: false, lastUsed: this.now(), opened: false })
+    return this.add(windowId, { id, ownerId: instanceId, label, isolated: false, held: false, lastUsed: this.now(), opened: false, mainSessionId })
   }
 
   close(windowId: number, tabId: string): boolean {
@@ -140,9 +155,11 @@ export class AgentTabs {
     return removed
   }
 
-  // A session ended: drop what it owns and its use_tab target. Returns the closed tab ids.
+  // A session ended: drop what it owns and its use_tab target, and, when it is
+  // a main session, its whole group (a sub-agent's tab outlives nothing).
+  // Returns the closed tab ids.
   closeAllOwnedBy(windowId: number, instanceId: string): string[] {
-    const closed = this.list(windowId).filter((t) => t.ownerId === instanceId).map((t) => t.id)
+    const closed = this.list(windowId).filter((t) => t.ownerId === instanceId || t.mainSessionId === instanceId).map((t) => t.id)
     for (const id of closed) this.close(windowId, id)
     this.release(windowId, instanceId)
     return closed

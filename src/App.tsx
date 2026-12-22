@@ -69,6 +69,9 @@ import { SettingsPanel } from './components/Settings/SettingsPanel'
 import { GitPanel } from './components/Git/GitPanel'
 import { BranchPalette } from './components/Git/BranchPalette'
 import { GitPromptHost } from './components/Git/GitPromptHost'
+import { MeetExpandedHost } from './components/Meet/MeetExpandedHost'
+import { useMeetStore } from './stores/meetStore'
+import { startMeetTabSync } from './lib/meetTabs'
 import { StoreHost } from './components/Store/StoreHost'
 import { MobileDisplayPanel } from './components/MobileDisplay/MobileDisplayPanel'
 import { GraphifyPanel } from './components/Graphify/GraphifyPanel'
@@ -521,6 +524,11 @@ export default function App() {
 
   useEffect(() => startEditorSessionPersistence(), [])
   useEffect(() => startClosedHistory(), [])
+  useEffect(() => {
+    const stopStore = useMeetStore.getState().init()
+    const stopTabs = startMeetTabSync()
+    return () => { stopTabs(); stopStore() }
+  }, [])
   useEffect(() => startBottomTerminalPersistence(), [])
 
   // Search/Git/Mobile Display/Graphify only make sense with a project open
@@ -1568,6 +1576,7 @@ export default function App() {
         <BranchPalette projectRoot={selectedRepo} onClose={() => useSearchStore.getState().closeBranchPalette()} />
       )}
       <GitPromptHost />
+      <MeetExpandedHost />
       <StoreHost />
       <ProjectOpenTransition />
       <AutocompleteLifecycle />

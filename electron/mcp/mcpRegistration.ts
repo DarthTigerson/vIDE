@@ -4,6 +4,7 @@ import { join } from 'path'
 import { mkdir, writeFile } from 'fs/promises'
 import { existsSync } from 'fs'
 import { isIsolatedDevProfile } from '../devProfile'
+import { configureBrowserLaunch, setBrowserEnabled } from '../browserAgents'
 import { configureCanvasLaunch, setCanvasEnabled } from '../canvas/agents'
 
 export const MCP_SERVER_NAME = 'vide-todos'
@@ -264,47 +265,24 @@ function browserMcpScriptPath(): string {
   return join(__dirname, 'browserMcpServer.js')
 }
 
-// No `-e`-registered data dir here, unlike todos/notes — this server's
-// per-window state (VIDE_WINDOW_ID / VIDE_BROWSER_SHIM_SOCK) comes from
-// inheriting the `claude` CLI process's own environment at spawn time
-// (see browserMcpServer.ts), not from anything fixed at registration time.
-export async function enableBrowserMcp(): Promise<void> {
-  const claudeBin = await resolveClaudeBinary()
-  // Remove first so re-enabling always works even if already registered
-  try { await runClaude(claudeBin, ['mcp', 'remove', BROWSER_MCP_SERVER_NAME, '--scope', 'user']) } catch { /* not registered */ }
-  try {
-    await runClaude(claudeBin, [
-      'mcp',
-      'add',
-      BROWSER_MCP_SERVER_NAME,
-      '--scope',
-      'user',
-      '-e',
-      'ELECTRON_RUN_AS_NODE=1',
-      '--',
-      process.execPath,
-      browserMcpScriptPath(),
-    ])
-  } catch (err) {
-    // If remove didn't fully clear it, "already exists" means the server is
-    // registered — which is the goal, so treat it as success.
-    const msg = ((err as { stderr?: string }).stderr ?? '') + ((err as Error).message ?? '')
-    if (!msg.includes('already exists')) throw err
-  }
-}
-
-export async function disableBrowserMcp(): Promise<void> {
-  try {
-    const claudeBin = await resolveClaudeBinary()
-    await runClaude(claudeBin, ['mcp', 'remove', BROWSER_MCP_SERVER_NAME, '--scope', 'user'])
-  } catch {
-    // ignore
-  }
-}
-
+// Per launch like Canvas (browserAgents.ts): vIDE hands vide-browser to each
+// Claude/Codex session it starts, so it also works for sub-agents and Codex,
+// and an unpackaged run uses its own script, not the installed app's.
 export function registerBrowserMcpHandlers(): void {
-  ipcMain.handle('browser:mcp:enable', () => enableBrowserMcp())
-  ipcMain.handle('browser:mcp:disable', () => disableBrowserMcp())
+  configureBrowserLaunch({ scriptPath: browserMcpScriptPath(), execPath: process.execPath })
+  ipcMain.handle('browser:mcp:enable', () => setBrowserEnabled(true))
+  ipcMain.handle('browser:mcp:disable', () => setBrowserEnabled(false))
+}
+
+// vide-browser used to be registered globally; drop that entry once per
+// machine (marker file) so Claude does not get it twice.
+export async function removeLegacyBrowserMcp(userDataDir: string): Promise<void> {
+  const marker = join(userDataDir, '.legacy-vide-browser-removed')
+  if (existsSync(marker)) return
+  if (isIsolatedDevProfile()) return
+  const claudeBin = await resolveClaudeBinary()
+  try { await runClaude(claudeBin, ['mcp', 'remove', BROWSER_MCP_SERVER_NAME, '--scope', 'user']) } catch { /* not registered */ }
+  await writeFile(marker, '')
 }
 
 function scriptsMcpScriptPath(): string {

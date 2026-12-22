@@ -32,9 +32,8 @@ export const useBrowserMcpStore = create<BrowserMcpStore>((set) => ({
   },
 }))
 
-// Sync Claude's user config with the stored toggle state on every app start.
-// Prevents the MCP server from remaining registered across sessions when the
-// toggle is off (e.g. after a crash or first-run before the user ever toggled).
+// Tell main the stored toggle state on every app start; it decides whether new
+// Claude/Codex sessions get vide-browser (browserAgents.ts).
 Promise.resolve().then(() => {
   // Imported (via bridgeStore) by node-env tests too, where there's no preload API.
   if (typeof window === 'undefined' || !window.api?.browserMcpEnable) return

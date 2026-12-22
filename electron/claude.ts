@@ -11,6 +11,7 @@ import { SubagentTracker } from './subagents'
 import { REFUSAL_MAX_OUTPUT, refusedBackgroundSession } from './backgroundSession'
 import { isMultiRepoProject, MULTI_REPO_PATHS_PROMPT } from './multiRepoPaths'
 import { CHAT_FLAGS, ClaudeChat } from './claudeChat'
+import { CLAUDE_BROWSER_ARG, CLAUDE_BROWSER_FLAGS, claudeBrowserConfig, CODEX_BROWSER_FLAGS, codexBrowserConfig } from './browserAgents'
 import { chatViewPrompt, CLAUDE_CANVAS_FLAGS, claudeCanvasConfig, CODEX_CANVAS_FLAGS, codexCanvasConfig } from './canvas/agents'
 import { ChatImageStore } from './chatImages'
 import { lastSession, listSessions, sessionsDir, type SavedSession } from './claudeSessions'
@@ -371,12 +372,16 @@ export class ClaudeManager {
       ].join('\n\n')
       const codexCanvas = codex ? codexCanvasConfig(shimEnv, instanceId) : null
       const claudeCanvas = codex ? null : claudeCanvasConfig(shimEnv, instanceId)
+      const codexBrowser = codex ? codexBrowserConfig(shimEnv, instanceId) : null
+      const claudeBrowser = codex ? null : claudeBrowserConfig(shimEnv, instanceId)
       if (claudeCanvas) baseCommand += ` ${CLAUDE_CANVAS_FLAGS}`
+      if (claudeBrowser) baseCommand += ` ${claudeCanvas ? CLAUDE_BROWSER_ARG : CLAUDE_BROWSER_FLAGS}`
       if (!codex && Object.keys(settings).length > 0) baseCommand += ` --settings '${JSON.stringify(settings)}'`
       if (rocky) baseCommand += ` ${ROCKY_FLAGS}`
       else if (rockyCodex) baseCommand += ` ${ROCKY_CODEX_FLAGS}`
       else if (prompts && !codex) baseCommand += ' --append-system-prompt "$VIDE_SYSTEM_PROMPT"'
       if (codexCanvas) baseCommand += ` ${CODEX_CANVAS_FLAGS}`
+      if (codexBrowser) baseCommand += ` ${CODEX_BROWSER_FLAGS}`
       if (task) baseCommand += ' -- "$VIDE_CODEX_TASK"'
       baseCommand += chat ? ` ${CHAT_FLAGS}` : chatMode
       if (backgroundId) baseCommand = `claude attach ${backgroundId}`
@@ -392,6 +397,8 @@ export class ClaudeManager {
         ...(task ? { VIDE_CODEX_TASK: task, VIDE_SUB_AGENT: '1' } : {}),
         ...codexCanvas,
         ...claudeCanvas,
+        ...codexBrowser,
+        ...claudeBrowser,
       }
       if (chat) {
         this.startChat(win, inst, instanceId, { shell, command, cwd, env, sessionFile })

@@ -1,5 +1,5 @@
 import type { Tab } from '@/types/index'
-import { isSettingsTab, isGitLogTab, isGitGraphTab, isGitBranchDiffTab, isGraphifyGraphTab, isUsageGraphTab, isAlarmsTab, isUpdateTab, isTodoBoardTab, isTodoDetailTab, isTodoTrashTab, isTerminalTab, isBrowserTab, isLlamaModelTab, isScriptTab, isStoreTab, isAppTabPath } from '@/components/Settings/paths'
+import { isSettingsTab, isGitLogTab, isGitGraphTab, isGitBranchDiffTab, isGraphifyGraphTab, isUsageGraphTab, isAlarmsTab, isUpdateTab, isTodoBoardTab, isTodoDetailTab, isTodoTrashTab, isTerminalTab, isBrowserTab, isLlamaModelTab, isScriptTab, isStoreTab, isAppTabPath, isMeetTab } from '@/components/Settings/paths'
 import { isGitDiffTab, isGitCommitDiffTab } from '@/components/Git/paths'
 import { isImagePreviewTab, isMarkdownPreviewTab, isPdfViewerTab, isSvgViewerTab } from '@/components/Viewer/paths'
 
@@ -24,6 +24,7 @@ export function isReadOnlyTab(tab: Tab | null): boolean {
     isTodoTrashTab(tab.path) ||
     isTerminalTab(tab.path) ||
     isBrowserTab(tab.path) ||
+    isMeetTab(tab.path) ||
     isImagePreviewTab(tab.path) ||
     isMarkdownPreviewTab(tab.path) ||
     isSvgViewerTab(tab.path) ||

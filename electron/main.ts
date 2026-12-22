@@ -35,7 +35,7 @@ import { childrenByParent, otherDescendantsRssBytes, readProcessTable, treeRssBy
 import { fitBoundsToDisplays } from './windowBounds'
 import { registerRecentProjectsHandlers, readRecents, addRecentProject, clearRecentProjects } from './recentProjects'
 import { registerTodoHandlers } from './todos'
-import { registerTodoMcpHandlers, registerNotesMcpHandlers, registerCanvasMcpHandlers, registerBrowserMcpHandlers, registerScriptsMcpHandlers, enableDocsMcp, enableAppsMcp, removeLegacySearchMcp } from './mcp/mcpRegistration'
+import { registerTodoMcpHandlers, registerNotesMcpHandlers, registerCanvasMcpHandlers, registerBrowserMcpHandlers, registerScriptsMcpHandlers, enableDocsMcp, enableAppsMcp, removeLegacySearchMcp, removeLegacyBrowserMcp } from './mcp/mcpRegistration'
 import { registerMcpCatalogHandlers, builtInToolNames } from './mcp/mcpCatalog'
 import { registerNotesHandlers } from './notes'
 import { registerScriptsHandlers, registerScriptRunRoute } from './scripts'
@@ -985,6 +985,7 @@ app.whenReady().then(async () => {
   enableDocsMcp().catch(() => {})
   enableAppsMcp().catch(() => {})
   removeLegacySearchMcp(app.getPath('userData')).catch(() => {})
+  removeLegacyBrowserMcp(app.getPath('userData')).catch(() => {})
   registerWindowHandlers()
   registerSystemHandlers()
   registerOnboardingHandlers()
@@ -1001,9 +1002,10 @@ app.whenReady().then(async () => {
   registerCanvasPermissions(getBrowserSession(), canvasContext.dataDir)
   // The resolver asks the vide-agent registry, which is built just below.
   let videAgentsForTabs: VideAgents | undefined
-  const browserBridge = new BrowserBridge(app.getPath('userData'), browserViewMgr, (windowId, instanceId) => videAgentsForTabs?.isSubAgent(windowId, instanceId) ?? false)
+  const browserBridge = new BrowserBridge(app.getPath('userData'), browserViewMgr, (windowId, instanceId) => videAgentsForTabs?.sessionInfo(windowId, instanceId) ?? null)
   browserBridgeRef = browserBridge
   browserBridge.start()
+  browserBridge.registerMeetHandlers()
   registerCanvasOpRoute(browserBridge)
   registerScriptRunRoute(browserBridge, ptyMgr)
   // appHost is created further down; routes and Bridge only run later.
