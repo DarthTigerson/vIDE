@@ -44,6 +44,7 @@ import {
   UsageGraphIcon,
   NotesIcon,
   ScriptsIcon,
+  CanvasIcon,
   LlamaIcon,
   AllAppsIcon,
   StoreIcon,
@@ -131,6 +132,8 @@ import { buildTerminalPath, buildBrowserPath, buildAppSettingsPath, STORE_TAB_PA
 import { TodoPanel } from './components/Todo/TodoPanel'
 import { NotesPanel } from './components/Notes/NotesPanel'
 import { ScriptsPanel } from './components/Scripts/ScriptsPanel'
+import { CanvasPanel } from './components/Canvas/CanvasPanel'
+import { useCanvasSettingsStore } from './stores/canvasSettingsStore'
 import { useScriptsStore } from './stores/scriptsStore'
 import { useScriptsSettingsStore } from './stores/scriptsSettingsStore'
 import { groupSessions } from './lib/subSessions'
@@ -192,6 +195,7 @@ const DISABLED_APP_LABELS: Record<MovableAppId, { title: string; icon: ReactNode
   todos: { title: 'To Do', icon: <TodoIcon /> },
   notes: { title: 'Notes', icon: <NotesIcon /> },
   scripts: { title: 'Scripts', icon: <ScriptsIcon /> },
+  canvas: { title: 'Canvas', icon: <CanvasIcon /> },
 }
 
 function openAppSettings(id: MovableAppId) {
@@ -230,7 +234,7 @@ export default function App() {
     running: isLlamaKind(o.kind) ? Boolean(llamaRuns[llamaModelId(o.kind)]?.running) : undefined,
   }))
   const repoName = projectRoot ? projectRoot.split('/').pop() : null
-  const [requestedPanel, setLeftPanel] = useState<'files' | 'search' | 'git' | 'mobile' | 'graphify' | 'todos' | 'notes' | 'scripts' | 'llama' | 'settings' | 'apps' | `app:${string}` | null>('files')
+  const [requestedPanel, setLeftPanel] = useState<'files' | 'search' | 'git' | 'mobile' | 'graphify' | 'todos' | 'notes' | 'scripts' | 'canvas' | 'llama' | 'settings' | 'apps' | `app:${string}` | null>('files')
   // No project, no file tree: the empty editor offers to open one instead
   // (EmptyEditorHome). Derived, so the tree is back as soon as a project is.
   const noProject = useFileStore((s) => s.rootResolved && s.projectRoot === null)
@@ -240,7 +244,7 @@ export default function App() {
   const unfavoriteApp = useAppFavoritesStore((s) => s.unfavorite)
   // The bar's temporary slot: the last unfavorited app that was opened.
   const lastTemporaryAppRef = useRef<string | null>(null)
-  const lastLeftPanelRef = useRef<'files' | 'search' | 'git' | 'mobile' | 'graphify' | 'todos' | 'notes' | 'scripts' | 'llama' | 'settings' | 'apps' | `app:${string}`>('files')
+  const lastLeftPanelRef = useRef<'files' | 'search' | 'git' | 'mobile' | 'graphify' | 'todos' | 'notes' | 'scripts' | 'canvas' | 'llama' | 'settings' | 'apps' | `app:${string}`>('files')
   const [sidebarRem, setSidebarRem] = useState(() => loadRem(SIDEBAR_WIDTH_KEY, SIDEBAR_PANEL))
   const [chatRem, setChatRem] = useState(() => loadRem(CHAT_WIDTH_KEY, CHAT_PANEL))
   // The panel group's width and the root font size: the two numbers needed to
@@ -337,6 +341,7 @@ export default function App() {
   const todoEnabled = useTodoSettingsStore((s) => s.enabled)
   const notesEnabled = useNotesSettingsStore((s) => s.enabled)
   const scriptsEnabled = useScriptsSettingsStore((s) => s.enabled)
+  const canvasEnabled = useCanvasSettingsStore((s) => s.enabled)
   const llamaEnabled = useLlamaSettingsStore((s) => s.enabled)
   const runningLlamaCount = useRunningLlamaCount(llamaEnabled)
   useLlamaAvailability(llamaEnabled)
@@ -524,7 +529,7 @@ export default function App() {
   useEffect(() => {
     if (projectRoot) return
     const isProjectOnly = (p: typeof leftPanel) =>
-      p === 'search' || p === 'git' || p === 'mobile' || p === 'graphify' ||
+      p === 'search' || p === 'git' || p === 'mobile' || p === 'graphify' || p === 'canvas' ||
       storeAppPanelLeavesOnProjectClose(p, useAppContribStore.getState().panels)
     if (isProjectOnly(lastLeftPanelRef.current)) lastLeftPanelRef.current = 'files'
     setLeftPanel((p) => (isProjectOnly(p) ? 'files' : p))
@@ -1138,6 +1143,13 @@ export default function App() {
               active: leftPanel === 'scripts',
               onClick: togglePanel('scripts'),
             } : null,
+            canvas: canvasEnabled && projectRoot ? {
+              id: 'canvas',
+              icon: <CanvasIcon />,
+              title: 'Canvas',
+              active: leftPanel === 'canvas',
+              onClick: togglePanel('canvas'),
+            } : null,
           }
           // Installed store apps with a panel can sit on the bar too (`app:<id>`).
           const storeBarItems = buildStoreAppBarItems({
@@ -1219,7 +1231,7 @@ export default function App() {
           // Apps whose Enable switch is off, for All Apps' Disabled section.
           const appEnabled: Partial<Record<MovableAppId, boolean>> = {
             llama: llamaEnabled, mobile: mobileEnabled, graphify: graphifyEnabled,
-            todos: todoEnabled, notes: notesEnabled, scripts: scriptsEnabled,
+            todos: todoEnabled, notes: notesEnabled, scripts: scriptsEnabled, canvas: canvasEnabled,
           }
           const disabledAppEntries: DisabledAppEntry[] = [...MOVABLE_APP_IDS.filter((id): id is keyof typeof DISABLED_APP_LABELS => appEnabled[id] === false).map((id) => ({
             id,
@@ -1280,7 +1292,7 @@ export default function App() {
           >
             {(() => {
               const activeLeftPanel = leftPanel ?? lastLeftPanelRef.current
-              return activeLeftPanel === 'files' ? <Sidebar /> : activeLeftPanel === 'search' ? <SearchPanel /> : activeLeftPanel === 'git' ? <GitPanel /> : activeLeftPanel === 'mobile' ? <MobileDisplayPanel /> : activeLeftPanel === 'graphify' ? <GraphifyPanel /> : activeLeftPanel === 'todos' ? <TodoPanel /> : activeLeftPanel === 'notes' ? <NotesPanel /> : activeLeftPanel === 'scripts' ? <ScriptsPanel /> : activeLeftPanel === 'llama' ? <LlamaPanel /> : activeLeftPanel.startsWith('app:') ? <StoreAppPanel appId={activeLeftPanel.slice(4)} /> : activeLeftPanel === 'apps' ? (
+              return activeLeftPanel === 'files' ? <Sidebar /> : activeLeftPanel === 'search' ? <SearchPanel /> : activeLeftPanel === 'git' ? <GitPanel /> : activeLeftPanel === 'mobile' ? <MobileDisplayPanel /> : activeLeftPanel === 'graphify' ? <GraphifyPanel /> : activeLeftPanel === 'todos' ? <TodoPanel /> : activeLeftPanel === 'notes' ? <NotesPanel /> : activeLeftPanel === 'scripts' ? <ScriptsPanel /> : activeLeftPanel === 'canvas' ? <CanvasPanel open={leftPanel === 'canvas'} /> : activeLeftPanel === 'llama' ? <LlamaPanel /> : activeLeftPanel.startsWith('app:') ? <StoreAppPanel appId={activeLeftPanel.slice(4)} /> : activeLeftPanel === 'apps' ? (
                 <AllAppsPanel
                   apps={allAppsEntries}
                   disabledApps={disabledAppEntries}

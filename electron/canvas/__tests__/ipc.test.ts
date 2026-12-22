@@ -21,7 +21,15 @@ describe('canvas IPC', () => {
     const a = publishCanvas(dir, { title: 'A', html: 'x', projectRoot: '/p' })
     publishCanvas(dir, { title: 'A', html: 'y', id: a.id })
     const items = handlers['canvas:list']({})
-    expect(items).toEqual([{ id: a.id, title: 'A', projectRoot: '/p', updated: expect.any(Number), versionCount: 2, pinned: false }])
+    expect(items).toEqual([{ id: a.id, title: 'A', projectRoot: '/p', updated: expect.any(Number), versionCount: 2, pinned: false, kind: 'page', latest: 2, frameCount: 0, firstFrame: null }])
+  })
+
+  it('lists the kind, latest version and first frame of boards and decks', () => {
+    const b = publishCanvas(dir, { title: 'B', frames: [{ name: 'Option A', html: 'a' }, { name: 'Option B', html: 'b' }] })
+    const d = publishCanvas(dir, { title: 'D', kind: 'deck', frames: [{ name: 'Intro', html: 'a' }] })
+    const items = handlers['canvas:list']({})
+    expect(items.find((i: any) => i.id === b.id)).toMatchObject({ kind: 'board', latest: 1, frameCount: 2, firstFrame: 'option-a' })
+    expect(items.find((i: any) => i.id === d.id)).toMatchObject({ kind: 'deck', frameCount: 1, firstFrame: 'intro' })
   })
 
   it('deletes by id and refuses a bad one', () => {

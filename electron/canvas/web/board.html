@@ -291,6 +291,19 @@
     fit();
   }
 
+  // vIDE's canvas toolbar drives zoom from outside (browserView:canvasBoard)
+  // and hides this page's own bar; a LAN share viewer keeps the bar.
+  function centre(k) { zoomAt(viewport.clientWidth / 2, viewport.clientHeight / 2, k); }
+  function state() { return { pct: Math.round(view.k * 100), fitted: !!view.fitted }; }
+  window.__videBoard = {
+    zoomIn: function () { centre(view.k * 1.25); return state(); },
+    zoomOut: function () { centre(view.k / 1.25); return state(); },
+    reset: function () { centre(1); return state(); },
+    fit: function () { fit(); return state(); },
+    state: state,
+    embed: function () { document.getElementById('bar').style.display = 'none'; return state(); },
+  };
+
   var api = window.vide && window.vide.manifest;
   if (!api) { document.getElementById('title').textContent = 'Board runtime missing'; return; }
   window.vide.manifest().then(start, function (err) {

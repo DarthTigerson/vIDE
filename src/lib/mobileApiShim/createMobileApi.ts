@@ -367,6 +367,7 @@ export function createMobileApi(wsUrl: string): Window['api'] {
     browserViewZoomIn: stubInvoke(undefined as void),
     browserViewZoomOut: stubInvoke(undefined as void),
     browserViewZoomReset: stubInvoke(undefined as void),
+    browserViewCanvasBoard: stubInvoke(null as { pct: number; fitted: boolean } | null),
     browserViewSetMobileMode: stubInvoke(undefined as void),
     browserViewClearCache: stubInvoke(undefined as void),
     browserViewClearCookies: stubInvoke(undefined as void),

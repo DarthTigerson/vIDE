@@ -1,0 +1,131 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import type { CanvasListItem } from '@/types/api'
+
+const openCanvas = vi.hoisted(() => vi.fn(() => 'b1'))
+const shareCanvas = vi.hoisted(() => vi.fn())
+const openUrl = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/canvasTab', () => ({
+  openCanvasInCanvasTab: openCanvas,
+  shareCanvasInCanvasTab: shareCanvas,
+  activeCanvasId: () => 'aaaaaaaaaaa2',
+  closeCanvasTabs: vi.fn(),
+}))
+vi.mock('@/components/Chat/terminalLinks', () => ({ openUrlInBrowserTab: openUrl }))
+
+import { CanvasPanel } from '../CanvasPanel'
+import { useCanvasStore } from '@/stores/canvasStore'
+import { useFileStore } from '@/stores/fileStore'
+import { useGitPromptStore } from '@/stores/gitPromptStore'
+
+function item(id: string, patch: Partial<CanvasListItem> = {}): CanvasListItem {
+  return {
+    id, title: id, projectRoot: '/work/proj', updated: Date.now() - 2 * 3_600_000, versionCount: 1, pinned: false,
+    kind: 'page', latest: 1, frameCount: 0, firstFrame: null, ...patch,
+  }
+}
+
+const list = [
+  item('aaaaaaaaaaa1', { title: 'Pricing page', kind: 'page', latest: 3 }),
+  item('aaaaaaaaaaa2', { title: 'Logo options', kind: 'board', frameCount: 4, pinned: true }),
+  item('aaaaaaaaaaa3', { title: 'Launch deck', kind: 'deck', frameCount: 8 }),
+  item('aaaaaaaaaaa4', { title: 'Elsewhere', projectRoot: '/work/other' }),
+]
+
+const api = { canvasList: vi.fn(), canvasPin: vi.fn(), canvasDelete: vi.fn() }
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  ;(window as any).api = api
+  api.canvasList.mockResolvedValue(list)
+  api.canvasPin.mockResolvedValue(undefined)
+  api.canvasDelete.mockResolvedValue(undefined)
+  useCanvasStore.setState({ items: [], loaded: false, query: '', kind: 'all' })
+  useFileStore.setState({ projectRoot: '/work/proj' })
+})
+
+describe('CanvasPanel', () => {
+  it("lists the project's canvases in Pinned and This project, with meta and footer", async () => {
+    render(<CanvasPanel />)
+    await screen.findByText('Pricing page')
+    expect(screen.queryByText('Elsewhere')).toBeNull()
+    expect(screen.getByRole('region', { name: 'Pinned' })).toHaveTextContent('Logo options')
+    expect(screen.getByRole('region', { name: 'This project' })).toHaveTextContent('Pricing page')
+    expect(screen.getByText('v3 · 2h ago')).toBeInTheDocument()
+    expect(screen.getByText('v1 · 4 frames · 2h ago')).toBeInTheDocument()
+    expect(screen.getByText('3 canvases in proj')).toBeInTheDocument()
+    expect(screen.getByText('Logo options').closest('button')).toHaveAttribute('aria-current', 'true')
+  })
+
+  it('shows the empty state when the project has no canvases', async () => {
+    api.canvasList.mockResolvedValue([list[3]])
+    render(<CanvasPanel />)
+    await screen.findByText('No canvases in this project yet.')
+    expect(screen.getByText('Ask an agent for a page, a board of options or a deck.')).toBeInTheDocument()
+  })
+
+  it('opens a canvas on click', async () => {
+    render(<CanvasPanel />)
+    fireEvent.click((await screen.findByText('Pricing page')).closest('button')!)
+    expect(openCanvas).toHaveBeenCalledWith('aaaaaaaaaaa1')
+  })
+
+  it('filters by kind and by search', async () => {
+    render(<CanvasPanel />)
+    await screen.findByText('Pricing page')
+    fireEvent.click(screen.getByRole('button', { name: 'Decks' }))
+    expect(screen.queryByText('Pricing page')).toBeNull()
+    expect(screen.getByText('Launch deck')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'All' }))
+    fireEvent.change(screen.getByLabelText('Search canvases'), { target: { value: 'logo' } })
+    expect(screen.queryByText('Launch deck')).toBeNull()
+    expect(screen.getByText('Logo options')).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Search canvases'), { target: { value: 'zzz' } })
+    expect(screen.getByText('No canvases match.')).toBeInTheDocument()
+  })
+
+  it('opens the gallery for the project, and for all projects', async () => {
+    render(<CanvasPanel />)
+    await screen.findByText('Pricing page')
+    fireEvent.click(screen.getByRole('button', { name: 'Canvas Gallery' }))
+    expect(openUrl).toHaveBeenCalledWith('vide-canvas://gallery/?repo=%2Fwork%2Fproj')
+    fireEvent.click(screen.getByRole('button', { name: 'All projects' }))
+    expect(openUrl).toHaveBeenLastCalledWith('vide-canvas://gallery/')
+  })
+
+  it('toggles the sort', async () => {
+    render(<CanvasPanel />)
+    await screen.findByText('Pricing page')
+    fireEvent.click(screen.getByRole('button', { name: 'Sort: Recent' }))
+    expect(useCanvasStore.getState().sort).toBe('title')
+    expect(screen.getByRole('button', { name: 'Sort: Title' })).toBeInTheDocument()
+    useCanvasStore.getState().setSort('recent')
+  })
+
+  it('right-click: pin, share and delete with a confirm', async () => {
+    const open = vi.spyOn(useGitPromptStore.getState(), 'open').mockImplementation(() => {})
+    render(<CanvasPanel />)
+    const row = (await screen.findByText('Pricing page')).closest('button')!
+    fireEvent.contextMenu(row)
+    fireEvent.click(screen.getByRole('button', { name: 'Pin' }))
+    await waitFor(() => expect(api.canvasPin).toHaveBeenCalledWith('aaaaaaaaaaa1', true))
+
+    fireEvent.contextMenu(row)
+    fireEvent.click(screen.getByRole('button', { name: 'Share…' }))
+    expect(shareCanvas).toHaveBeenCalledWith('aaaaaaaaaaa1')
+
+    fireEvent.contextMenu(row)
+    fireEvent.click(screen.getByRole('button', { name: 'Delete…' }))
+    const arg = open.mock.calls[0][0] as { kind: string; onConfirm: () => void }
+    expect(arg.kind).toBe('confirm')
+    arg.onConfirm()
+    await waitFor(() => expect(api.canvasDelete).toHaveBeenCalledWith('aaaaaaaaaaa1'))
+    open.mockRestore()
+  })
+
+  it('offers Unpin on a pinned canvas', async () => {
+    render(<CanvasPanel />)
+    fireEvent.contextMenu((await screen.findByText('Logo options')).closest('button')!)
+    expect(screen.getByRole('button', { name: 'Unpin' })).toBeInTheDocument()
+  })
+})

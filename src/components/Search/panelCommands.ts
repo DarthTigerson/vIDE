@@ -13,7 +13,8 @@ import { useEditorSettingsStore } from '@/stores/editorSettingsStore'
 import { useBottomTerminalStore } from '@/stores/bottomTerminalStore'
 import { openNewBrowserTab } from '@/lib/openBrowserTab'
 import { isMac } from '@/lib/platform'
-import { canvasGalleryUrl, canvasIdOfUrl, canvasPageUrl } from '@/lib/canvasUrl'
+import { canvasGalleryUrl, canvasPageUrl } from '@/lib/canvasUrl'
+import { closeCanvasTabs } from '@/lib/canvasTab'
 import { openUrlInBrowserTab } from '@/components/Chat/terminalLinks'
 import { useBrowserStore } from '@/stores/browserStore'
 import { useEditorStore } from '@/stores/editorStore'
@@ -47,14 +48,6 @@ function canvasItems(canvases: CanvasListItem[]) {
       description: [folder, formatRelativeTime(c.updated)].filter(Boolean).join(' · '),
     }
   })
-}
-
-// A deleted canvas's tabs would only show an error page.
-function closeCanvasTabs(id: string): void {
-  const editor = useEditorStore.getState()
-  for (const [browserId, tab] of Object.entries(useBrowserStore.getState().tabs)) {
-    if (canvasIdOfUrl(tab.url) === id) editor.closeTabEverywhere(buildBrowserPath(browserId))
-  }
 }
 
 export function panelCommands(): Command[] {

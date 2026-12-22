@@ -65,6 +65,7 @@ import {
   isScriptTab,
   getScriptId,
   SCRIPTS_SETTINGS_TAB_PATH,
+  CANVAS_SETTINGS_TAB_PATH,
   isTodoTrashTab,
   isStoreTab,
   isAppTabPath,
@@ -137,6 +138,7 @@ import { StoreAppPage } from '@/components/Store/StoreAppPage'
 import { LanguageServerPage } from '@/components/Store/LanguageServerPage'
 import { TodoBoardPage } from '@/components/Todo/TodoBoardPage'
 import { ScriptEditorPage } from '@/components/Scripts/ScriptEditorPage'
+import { CanvasSettingsPage } from '@/components/Settings/CanvasSettingsPage'
 import { ScriptsSettingsPage } from '@/components/Settings/ScriptsSettingsPage'
 import { TodoDetailPage } from '@/components/Todo/TodoDetailPage'
 import {
@@ -742,6 +744,8 @@ function EditorPane({ paneId }: { paneId: string }) {
             <StoreSettingsPage />
           ) : activeTab.path === SCRIPTS_SETTINGS_TAB_PATH ? (
             <ScriptsSettingsPage />
+          ) : activeTab.path === CANVAS_SETTINGS_TAB_PATH ? (
+            <CanvasSettingsPage />
           ) : activeTab.path === LLAMA_SETTINGS_TAB_PATH ? (
             <LlamaSettingsPage />
           ) : activeTab.path === GENERAL_SETTINGS_TAB_PATH ? (

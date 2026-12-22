@@ -21,7 +21,7 @@ export const EXCLUDED_CHANNELS = new Set<string>([
   'devtools:attach', 'devtools:detach',    // native developer tools
   'browserView:create', 'browserView:setBounds', 'browserView:setVisible', 'browserView:capture', 'browserView:saveScreenshot', 'browserView:pageInfo', 'browserView:navigate',
   'browserView:goBack', 'browserView:goForward', 'browserView:reload', 'browserView:zoomIn',
-  'browserView:zoomOut', 'browserView:zoomReset', 'browserView:setMobileMode', 'browserView:clearCache',
+  'browserView:zoomOut', 'browserView:zoomReset', 'browserView:canvasBoard', 'browserView:setMobileMode', 'browserView:clearCache',
   'browserView:clearCookies', 'browserView:destroy', 'browserView:find', 'browserView:stopFind',  // native Electron BrowserView instances — composite ON THE MAC'S SCREEN, not visible to phone user
   'dialog:openFolder',  // native macOS/Linux folder picker — no phone equivalent
   'dialog:openFile',  // the same, for a file

@@ -65,3 +65,31 @@ describe('CanvasToolbar toggles', () => {
     expect((await findByLabelText('Comments')).getAttribute('aria-pressed')).toBe('true')
   })
 })
+
+describe('CanvasToolbar last update and board zoom', () => {
+  it('says when the shown version was made', async () => {
+    const { findByText } = render(<CanvasToolbar browserId="b" url={`vide-canvas://${ID}/v2/`} onNavigate={() => {}} />)
+    expect(await findByText('Updated 2h ago')).toBeTruthy()
+  })
+
+  it('drives a board from the toolbar and hides its own bar', async () => {
+    const board = vi.fn().mockResolvedValue({ pct: 62, fitted: true })
+    ;(window as any).api.browserViewCanvasBoard = board
+    api.canvasVersions.mockResolvedValue({ ...info, versions: [{ n: 3, created: Date.now(), kind: 'board', frameCount: 4 }] })
+    const { findByText } = render(<CanvasToolbar browserId="b" url={`vide-canvas://${ID}/`} onNavigate={() => {}} />)
+    expect(await findByText('62%')).toBeTruthy()
+    expect(board).toHaveBeenCalledWith('b', 'embed')
+    fireEvent.click(await findByText('Fit all'))
+    expect(board).toHaveBeenCalledWith('b', 'fit')
+  })
+
+  it('zooms a page like the tab does, with no Fit all', async () => {
+    const zoomIn = vi.fn().mockResolvedValue(undefined)
+    ;(window as any).api.browserViewZoomIn = zoomIn
+    const { findByText, queryByText, getByLabelText } = render(<CanvasToolbar browserId="b" url={`vide-canvas://${ID}/`} zoomPercent={110} onNavigate={() => {}} />)
+    expect(await findByText('110%')).toBeTruthy()
+    expect(queryByText('Fit all')).toBeNull()
+    fireEvent.click(getByLabelText('Zoom in'))
+    expect(zoomIn).toHaveBeenCalledWith('b')
+  })
+})

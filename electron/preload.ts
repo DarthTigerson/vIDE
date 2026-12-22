@@ -416,6 +416,8 @@ contextBridge.exposeInMainWorld('api', {
   browserViewZoomIn: (id: string) => ipcRenderer.invoke('browserView:zoomIn', id),
   browserViewZoomOut: (id: string) => ipcRenderer.invoke('browserView:zoomOut', id),
   browserViewZoomReset: (id: string) => ipcRenderer.invoke('browserView:zoomReset', id),
+  browserViewCanvasBoard: (id: string, command: 'zoomIn' | 'zoomOut' | 'reset' | 'fit' | 'state' | 'embed') =>
+    ipcRenderer.invoke('browserView:canvasBoard', id, command),
   browserViewSetMobileMode: (
     id: string,
     enabled: boolean,

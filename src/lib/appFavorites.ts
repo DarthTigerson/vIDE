@@ -14,6 +14,7 @@ export const MOVABLE_APP_IDS = [
   'todos',
   'notes',
   'scripts',
+  'canvas',
 ] as const
 
 export type MovableAppId = (typeof MOVABLE_APP_IDS)[number]

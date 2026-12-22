@@ -850,7 +850,7 @@ export function BrowserTab({ browserId }: Props) {
         </div>
       )}
       {canvasIdOfUrl(url) && (
-        <CanvasToolbar browserId={browserId} url={url} isLoading={tabState?.isLoading} onNavigate={goTo} />
+        <CanvasToolbar browserId={browserId} url={url} isLoading={tabState?.isLoading} zoomPercent={zoomPercent} onNavigate={goTo} />
       )}
       </>
       )}

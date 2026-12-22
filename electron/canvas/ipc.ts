@@ -3,7 +3,7 @@ import { writeFile } from 'fs/promises'
 import { exportCanvas, exportFileStem, isExportFormat } from './exportOp'
 import { resetPermissions } from './permissions'
 import { setCanvasTheme } from './theme'
-import { deleteCanvas, isValidCanvasId, latestVersion, listCanvases, readMeta, restoreVersion, setPinned, versionKind } from './store'
+import { deleteCanvas, findVersion, isValidCanvasId, latestVersion, listCanvases, readMeta, restoreVersion, setPinned, versionKind } from './store'
 import { listShares, shareCanvas, stopShare } from './share'
 
 export interface CanvasListItem {
@@ -13,6 +13,12 @@ export interface CanvasListItem {
   updated: number
   versionCount: number
   pinned: boolean
+  // Of the latest version, for the Canvas panel's rows.
+  kind: 'page' | 'board' | 'deck'
+  latest: number
+  frameCount: number
+  // Slug of the first frame of a board or deck; null for a page.
+  firstFrame: string | null
 }
 
 export interface CanvasVersionsInfo {
@@ -28,9 +34,13 @@ export interface CanvasVersionsInfo {
 export function registerCanvasHandlers(dataDir: string): void {
   ipcMain.on('canvas:theme', (_event, theme: unknown) => setCanvasTheme(theme))
   ipcMain.handle('canvas:list', (): CanvasListItem[] =>
-    listCanvases(dataDir).map((m) => ({
-      id: m.id, title: m.title, projectRoot: m.projectRoot, updated: m.updated, versionCount: m.versions.length || latestVersion(m), pinned: !!m.pinned,
-    }))
+    listCanvases(dataDir).map((m) => {
+      const version = findVersion(m)
+      return {
+        id: m.id, title: m.title, projectRoot: m.projectRoot, updated: m.updated, versionCount: m.versions.length || latestVersion(m), pinned: !!m.pinned,
+        kind: versionKind(version), latest: latestVersion(m), frameCount: version?.frames?.length ?? 0, firstFrame: version?.frames?.[0]?.slug ?? null,
+      }
+    })
   )
   ipcMain.handle('canvas:delete', (_event, id: unknown): void => {
     if (!isValidCanvasId(id)) throw new Error('Invalid canvas id')
