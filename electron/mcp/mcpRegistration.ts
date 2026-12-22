@@ -4,9 +4,11 @@ import { join } from 'path'
 import { mkdir, writeFile } from 'fs/promises'
 import { existsSync } from 'fs'
 import { isIsolatedDevProfile } from '../devProfile'
+import { configureCanvasLaunch, setCanvasEnabled } from '../canvas/agents'
 
 export const MCP_SERVER_NAME = 'vide-todos'
 export const NOTES_MCP_SERVER_NAME = 'vide-notes'
+export const CANVAS_MCP_SERVER_NAME = 'vide-canvas'
 export const BROWSER_MCP_SERVER_NAME = 'vide-browser'
 export const SCRIPTS_MCP_SERVER_NAME = 'vide-scripts'
 export const SEARCH_MCP_SERVER_NAME = 'vide-search'
@@ -242,6 +244,58 @@ export async function disableNotesMcp(): Promise<void> {
 export function registerNotesMcpHandlers(): void {
   ipcMain.handle('notes:mcp:enable', () => enableNotesMcp())
   ipcMain.handle('notes:mcp:disable', () => disableNotesMcp())
+}
+
+function canvasMcpScriptPath(): string {
+  return join(__dirname, 'canvasMcpServer.js')
+}
+
+// The window id and shim socket the server needs come from the CLI's
+// inherited env (as for vide-browser), so only the data dir is registered.
+export async function enableCanvasMcp(): Promise<void> {
+  const claudeBin = await resolveClaudeBinary()
+  try { await runClaude(claudeBin, ['mcp', 'remove', CANVAS_MCP_SERVER_NAME, '--scope', 'user']) } catch { /* not registered */ }
+  try {
+    await runClaude(claudeBin, [
+      'mcp',
+      'add',
+      CANVAS_MCP_SERVER_NAME,
+      '--scope',
+      'user',
+      '-e',
+      `VIDE_CANVAS_DATA_DIR=${app.getPath('userData')}`,
+      '-e',
+      'ELECTRON_RUN_AS_NODE=1',
+      '--',
+      process.execPath,
+      canvasMcpScriptPath(),
+    ])
+  } catch (err) {
+    const msg = ((err as { stderr?: string }).stderr ?? '') + ((err as Error).message ?? '')
+    if (!msg.includes('already exists')) throw err
+  }
+}
+
+export async function disableCanvasMcp(): Promise<void> {
+  try {
+    const claudeBin = await resolveClaudeBinary()
+    await runClaude(claudeBin, ['mcp', 'remove', CANVAS_MCP_SERVER_NAME, '--scope', 'user'])
+  } catch {
+    // ignore
+  }
+}
+
+export function registerCanvasMcpHandlers(): void {
+  configureCanvasLaunch({ dataDir: app.getPath('userData'), scriptPath: canvasMcpScriptPath(), execPath: process.execPath })
+  // The switch also decides what Codex and the chat view get at their next start.
+  ipcMain.handle('canvas:mcp:enable', () => {
+    setCanvasEnabled(true)
+    return enableCanvasMcp()
+  })
+  ipcMain.handle('canvas:mcp:disable', () => {
+    setCanvasEnabled(false)
+    return disableCanvasMcp()
+  })
 }
 
 function browserMcpScriptPath(): string {

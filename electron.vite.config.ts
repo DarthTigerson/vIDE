@@ -20,6 +20,7 @@ export default defineConfig(({ mode }) => ({
           index: 'electron/main.ts',
           todoMcpServer: 'electron/mcp/todoMcpServer.ts',
           notesMcpServer: 'electron/mcp/notesMcpServer.ts',
+          canvasMcpServer: 'electron/mcp/canvasMcpServer.ts',
           browserMcpServer: 'electron/mcp/browserMcpServer.ts',
           scriptsMcpServer: 'electron/mcp/scriptsMcpServer.ts',
           docsMcpServer: 'electron/mcp/docsMcpServer.ts',

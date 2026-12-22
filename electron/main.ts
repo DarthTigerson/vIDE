@@ -4,7 +4,7 @@ import { is } from '@electron-toolkit/utils'
 import { access, cp } from 'fs/promises'
 import { PtyManager } from './pty'
 import { ClaudeManager } from './claude'
-import { BrowserBridge } from './browserBridge'
+import { BrowserBridge, openUrlInWindow } from './browserBridge'
 import { VIDE_AGENT_ROUTE, VideAgents } from './videAgent'
 import { GitRunner } from './gitRunner'
 import { GraphifyManager } from './graphify'
@@ -21,7 +21,7 @@ import { AutocompleteManager } from './autocomplete/manager'
 import { InlineEditManager } from './inlineEdit'
 import { CommitMessageManager } from './commitMessage'
 import { registerTextModelHandlers } from './textModels'
-import { BrowserViewManager } from './browserViews'
+import { BrowserViewManager, getBrowserSession } from './browserViews'
 import { LanguageServerManager } from './lsp/manager'
 import { InstalledServers } from './lsp/installed'
 import {
@@ -35,7 +35,7 @@ import { childrenByParent, otherDescendantsRssBytes, readProcessTable, treeRssBy
 import { fitBoundsToDisplays } from './windowBounds'
 import { registerRecentProjectsHandlers, readRecents, addRecentProject, clearRecentProjects } from './recentProjects'
 import { registerTodoHandlers } from './todos'
-import { registerTodoMcpHandlers, registerNotesMcpHandlers, registerBrowserMcpHandlers, registerScriptsMcpHandlers, enableDocsMcp, enableAppsMcp, removeLegacySearchMcp } from './mcp/mcpRegistration'
+import { registerTodoMcpHandlers, registerNotesMcpHandlers, registerCanvasMcpHandlers, registerBrowserMcpHandlers, registerScriptsMcpHandlers, enableDocsMcp, enableAppsMcp, removeLegacySearchMcp } from './mcp/mcpRegistration'
 import { registerMcpCatalogHandlers, builtInToolNames } from './mcp/mcpCatalog'
 import { registerNotesHandlers } from './notes'
 import { registerScriptsHandlers, registerScriptRunRoute } from './scripts'
@@ -46,6 +46,8 @@ import { AppHost } from './apps/appHost'
 import { registerAppToolRoutes, type AppToolSource } from './mcp/appsTools'
 import { AppInstaller } from './apps/appInstaller'
 import { registerAppScheme, handleAppProtocol } from './apps/appProtocol'
+import { registerCanvasHandlers } from './canvas/ipc'
+import { canvasSchemeRegistration, handleCanvasProtocol } from './canvas/protocol'
 import { UpdateRunner } from './updateRunner'
 import { getChangelogForVersion, getChangelogReleases } from './changelog'
 import { getSystemMemoryUsage } from './systemMemory'
@@ -494,7 +496,7 @@ async function restoreOpenWindows(): Promise<void> {
 
 app.name = 'vIDE'
 applyDevProfile()
-registerAppScheme()
+registerAppScheme(canvasSchemeRegistration())
 
 // vide://store/<id> links from vsuite.tech. Packaged builds only: a dev build
 // must never take the scheme over from the installed app.
@@ -966,6 +968,8 @@ app.whenReady().then(async () => {
   registerTodoMcpHandlers()
   registerNotesHandlers()
   registerNotesMcpHandlers()
+  registerCanvasMcpHandlers()
+  registerCanvasHandlers(app.getPath('userData'))
   registerScriptsHandlers()
   registerBrowserMcpHandlers()
   registerScriptsMcpHandlers()
@@ -983,6 +987,8 @@ app.whenReady().then(async () => {
   ptyMgr.registerHandlers()
   browserViewMgr = new BrowserViewManager()
   browserViewMgr.registerHandlers()
+  // The tabs' own partition: handlers are per session.
+  handleCanvasProtocol(getBrowserSession(), app.getPath('userData'))
   const browserBridge = new BrowserBridge(app.getPath('userData'), browserViewMgr)
   browserBridge.start()
   registerScriptRunRoute(browserBridge, ptyMgr)
@@ -1032,7 +1038,7 @@ app.whenReady().then(async () => {
   gitWatcher.registerHandlers()
   fileWatcher = new FileWatcher()
   fileWatcher.registerHandlers()
-  bridgeMgr = new BridgeManager({ dataDir: app.getPath('userData'), socketPath: browserBridge.socketPath, shellEnv: (id) => (BrowserWindow.fromId(id) ? browserBridge.getSpawnEnv(id) : undefined), apps: appTools })
+  bridgeMgr = new BridgeManager({ dataDir: app.getPath('userData'), socketPath: browserBridge.socketPath, openUrl: openUrlInWindow, shellEnv: (id) => (BrowserWindow.fromId(id) ? browserBridge.getSpawnEnv(id) : undefined), apps: appTools })
   bridgeMgr.registerHandlers()
   autocompleteMgr = new AutocompleteManager()
   autocompleteMgr.registerHandlers()

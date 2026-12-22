@@ -40,6 +40,7 @@ vi.mock('../claudeChat', () => ({ CHAT_FLAGS: '--chat-flags', ClaudeChat: functi
 vi.mock('../claudeTrust', () => ({ isTrustedFolder: trustedMock }))
 
 import { ClaudeManager, ECHO_WINDOW_MS, IDLE_TIMEOUT_MS } from '../claude'
+import { configureCanvasLaunch, setCanvasEnabled } from '../canvas/agents'
 
 beforeEach(() => {
   broadcastEmitMock.mockReset()
@@ -785,6 +786,32 @@ describe('ClaudeManager codex sessions', () => {
       expect(prompt).toContain('You are Rocky Codex')
       expect(prompt).toContain('full absolute path')
       expect(prompt).not.toContain('DELEGATION')
+    }
+  })
+
+  it('gives Codex the vide-canvas MCP server while Canvas is on, and not when it is off', () => {
+    configureCanvasLaunch({ dataDir: '/data', scriptPath: '/out/canvasMcpServer.js', execPath: '/vide' })
+    const spawnCodex = (kind: string) => {
+      spawnMock.mockReset()
+      spawnMock.mockReturnValue(fakePty())
+      new ClaudeManager().spawn(fakeWin(1) as any, '/proj', kind, 'new', kind)
+      const [, args, options] = spawnMock.mock.calls[0]
+      return { command: args[1] as string, env: options.env as Record<string, string> }
+    }
+    try {
+      setCanvasEnabled(true)
+      for (const kind of ['codex', 'rocky-codex']) {
+        const { command, env } = spawnCodex(kind)
+        expect(command).toContain('-c "$VIDE_CODEX_CANVAS_COMMAND" -c "$VIDE_CODEX_CANVAS_ARGS" -c "$VIDE_CODEX_CANVAS_ENV"')
+        expect(env.VIDE_CODEX_CANVAS_COMMAND).toBe('mcp_servers.vide-canvas.command="/vide"')
+        expect(env.VIDE_CODEX_CANVAS_ARGS).toBe('mcp_servers.vide-canvas.args=["/out/canvasMcpServer.js"]')
+        expect(env.VIDE_CODEX_CANVAS_ENV).toContain('VIDE_CANVAS_DATA_DIR="/data"')
+      }
+      expect(spawnCodex('claude').command).not.toContain('VIDE_CODEX_CANVAS')
+      setCanvasEnabled(false)
+      expect(spawnCodex('codex').command).not.toContain('VIDE_CODEX_CANVAS')
+    } finally {
+      setCanvasEnabled(false)
     }
   })
 

@@ -12,6 +12,7 @@ vi.hoisted(() => {
 
 vi.mock('@/lib/platform', () => ({ isMac: true }))
 vi.mock('@/lib/openBrowserTab', () => ({ openNewBrowserTab: vi.fn() }))
+vi.mock('@/components/Chat/terminalLinks', () => ({ openUrlInBrowserTab: vi.fn() }))
 
 import { panelCommands } from '../panelCommands'
 import { openNewBrowserTab } from '@/lib/openBrowserTab'
@@ -24,6 +25,10 @@ import { useGraphifyStore } from '@/stores/graphifyStore'
 import { useGraphifySettingsStore } from '@/stores/graphifySettingsStore'
 import { usePanelRequestStore } from '@/stores/panelRequestStore'
 import { useEditorSettingsStore } from '@/stores/editorSettingsStore'
+import { openUrlInBrowserTab } from '@/components/Chat/terminalLinks'
+import { useBrowserStore } from '@/stores/browserStore'
+import { useEditorStore } from '@/stores/editorStore'
+import { useGitPromptStore } from '@/stores/gitPromptStore'
 
 const find = (id: string) => {
   const cmd = panelCommands().find((c) => c.id === id)
@@ -120,5 +125,53 @@ describe('inline diff highlight', () => {
     expect(find('inline-diff-show').condition?.()).toBe(true)
     find('inline-diff-show').action?.()
     expect(useEditorSettingsStore.getState().inlineDiffEnabled).toBe(true)
+  })
+})
+
+describe('canvas', () => {
+  const canvases = [
+    { id: 'aaaaaaaaaaaa', title: 'Sales report', projectRoot: '/work/shop', updated: Date.now() - 5 * 60_000, versionCount: 2 },
+    { id: 'bbbbbbbbbbbb', title: 'Scratch', projectRoot: '', updated: Date.now() - 3 * 86_400_000, versionCount: 1 },
+  ]
+  const api = { canvasList: vi.fn(), canvasDelete: vi.fn() }
+  beforeEach(() => {
+    api.canvasList.mockReset().mockResolvedValue(canvases)
+    api.canvasDelete.mockReset().mockResolvedValue(undefined)
+    ;(globalThis as { window?: unknown }).window = { api }
+    useGitPromptStore.setState({ prompt: null })
+  })
+
+  it('Open Canvas lists title and project folder, and opens the picked one in a browser tab', async () => {
+    const step = await find('canvas-open').pick!()
+    expect(step.emptyText).toBe('No canvases yet')
+    expect(step.items).toEqual([
+      { id: 'aaaaaaaaaaaa', label: 'Sales report', description: 'shop · 5m' },
+      { id: 'bbbbbbbbbbbb', label: 'Scratch', description: '3d' },
+    ])
+    step.onPick('aaaaaaaaaaaa')
+    expect(openUrlInBrowserTab).toHaveBeenCalledWith('vide-canvas://aaaaaaaaaaaa/')
+  })
+
+  it('Open Canvas has an empty list when there are none', async () => {
+    api.canvasList.mockResolvedValue([])
+    expect((await find('canvas-open').pick!()).items).toEqual([])
+  })
+
+  it('Delete Canvas is danger, confirms first, then deletes and closes the canvas tabs', async () => {
+    const cmd = find('canvas-delete')
+    expect(cmd.danger).toBe(true)
+    const step = await cmd.pick!()
+    step.onPick('aaaaaaaaaaaa')
+    expect(api.canvasDelete).not.toHaveBeenCalled()
+    const prompt = useGitPromptStore.getState().prompt
+    expect(prompt).toMatchObject({ kind: 'confirm', title: 'Delete Canvas' })
+
+    useBrowserStore.setState({ tabs: { t1: { url: 'vide-canvas://aaaaaaaaaaaa/v2/' }, t2: { url: 'https://example.com/' } } as never })
+    const closeTabEverywhere = vi.fn()
+    useEditorStore.setState({ closeTabEverywhere } as never)
+    if (prompt?.kind === 'confirm') prompt.onConfirm()
+    await vi.waitFor(() => expect(closeTabEverywhere).toHaveBeenCalledTimes(1))
+    expect(api.canvasDelete).toHaveBeenCalledWith('aaaaaaaaaaaa')
+    expect(closeTabEverywhere.mock.calls[0][0]).toContain('t1')
   })
 })

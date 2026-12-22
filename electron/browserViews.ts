@@ -11,7 +11,7 @@ import { readPageInfo } from './browserPageInfo'
 // silently zoomed the entire app UI (sidebar, tabs, everything) in lockstep.
 // Created lazily (not at module load) because session.fromPartition requires
 // the app to be ready.
-function getBrowserSession(): Electron.Session {
+export function getBrowserSession(): Electron.Session {
   return session.fromPartition('persist:browser-tabs')
 }
 

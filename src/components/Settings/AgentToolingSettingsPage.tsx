@@ -23,6 +23,7 @@ const SERVER_ICONS: Record<McpServerId, React.ReactNode> = {
   notes: <NotesIcon />,
   scripts: <ScriptsIcon />,
   docs: <DocsIcon />,
+  canvas: <CanvasIcon />,
 }
 
 const countLabel = (n: number) => `${n} ${n === 1 ? 'tool' : 'tools'}`
@@ -365,6 +366,15 @@ function ToolsModal({ name, meta, description, icon, tools, query, onClose }: {
 }
 
 // An open book, same size and stroke as the activity-bar icons.
+function CanvasIcon() {
+  return (
+    <svg width="1.25rem" height="1.25rem" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <rect x="4" y="5" width="16" height="14" rx="2" stroke="currentColor" strokeWidth="1.5" />
+      <path d="M4 9.5h16M8 14l2.5 2.5L15 12" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
 function DocsIcon() {
   return (
     <svg width="1.25rem" height="1.25rem" viewBox="0 0 24 24" fill="none" aria-hidden="true">

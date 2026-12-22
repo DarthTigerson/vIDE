@@ -8,6 +8,7 @@ const catalog = {
   notes: [{ name: 'read_note', description: 'Read a note.' }],
   scripts: [{ name: 'run_script', description: 'Run a script.' }],
   docs: [{ name: 'doc_outline', description: 'Outline.' }],
+  canvas: [{ name: 'canvas_publish', description: 'Publish a page.' }, { name: 'canvas_list', description: 'List pages.' }],
 }
 const api = {
   mcpCatalog: vi.fn(async () => catalog),
@@ -17,6 +18,8 @@ const api = {
   notesMcpDisable: vi.fn(async () => {}),
   browserMcpEnable: vi.fn(async () => {}),
   browserMcpDisable: vi.fn(async () => {}),
+  canvasMcpEnable: vi.fn(async () => {}),
+  canvasMcpDisable: vi.fn(async () => {}),
   scriptsMcpEnable: vi.fn(async () => {}),
   scriptsMcpDisable: vi.fn(async () => {}),
   appsSetEnabled: vi.fn(async () => ({ ok: true })),
@@ -36,6 +39,7 @@ import { AgentToolingSettingsPage } from '../AgentToolingSettingsPage'
 import { useAppContribStore } from '@/apps/appContribStore'
 import { useStoreStore } from '@/stores/storeStore'
 import { useTodoMcpStore } from '@/stores/todoMcpStore'
+import { useCanvasMcpStore } from '@/stores/canvasMcpStore'
 import type { AppInfo } from '@/types/api'
 
 function app(extra: Partial<AppInfo> = {}): AppInfo {
@@ -47,6 +51,7 @@ function app(extra: Partial<AppInfo> = {}): AppInfo {
 
 beforeEach(() => {
   useTodoMcpStore.setState({ enabled: true, pending: false, error: null })
+  useCanvasMcpStore.setState({ enabled: true, pending: false, error: null })
   useAppContribStore.setState({ apps: [] })
   useStoreStore.setState({ registry: null, busy: {}, presetCategory: null })
 })
@@ -66,7 +71,17 @@ describe('AgentToolingSettingsPage', () => {
     render(<AgentToolingSettingsPage />)
     expect(await within(card('vide-todos')).findByText('2 tools')).toBeInTheDocument()
     expect(within(card('vide-todos')).getByText('Disabled')).toBeInTheDocument()
-    expect(screen.getByText(/of 6 tools on/)).toBeInTheDocument()
+    expect(screen.getByText(/of 8 tools on/)).toBeInTheDocument()
+  })
+
+  it('lists vide-canvas with its tool count, and its switch turns it off', async () => {
+    render(<AgentToolingSettingsPage />)
+    expect(await within(card('vide-canvas')).findByText('2 tools')).toBeInTheDocument()
+    fireEvent.contextMenu(card('vide-canvas'))
+    expect(menuItems()).toEqual(['Disable'])
+    fireEvent.click(screen.getByText('Disable'))
+    await vi.waitFor(() => expect(api.canvasMcpDisable).toHaveBeenCalled())
+    expect(useCanvasMcpStore.getState().enabled).toBe(false)
   })
 
   it('docs is always on and has no menu', () => {

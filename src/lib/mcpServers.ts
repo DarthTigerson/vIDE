@@ -2,6 +2,7 @@ import type { McpServerId } from '../../electron/mcp/mcpTypes'
 import { useTodoMcpStore } from '@/stores/todoMcpStore'
 import { useBrowserMcpStore } from '@/stores/browserMcpStore'
 import { useNotesMcpStore } from '@/stores/notesMcpStore'
+import { useCanvasMcpStore } from '@/stores/canvasMcpStore'
 import { useScriptsMcpStore } from '@/stores/scriptsMcpStore'
 
 export type { McpServerId }
@@ -38,6 +39,12 @@ export const MCP_SERVERS: McpServerMeta[] = [
     agents: 'Claude Code, Bridge and Llama sessions, while enabled.',
   },
   {
+    id: 'canvas',
+    name: 'vide-canvas',
+    description: 'Makes pages, reports and small tools and shows them in a vIDE browser tab, with versions.',
+    agents: 'Claude Code, Codex, Bridge and Llama sessions, while enabled.',
+  },
+  {
     id: 'scripts',
     name: 'vide-scripts',
     description: 'Your saved shell routines: list, read, create, update and run them.',
@@ -64,12 +71,14 @@ export function useMcpServerStates(): Record<McpServerId, McpServerState> {
   const todos = useTodoMcpStore()
   const browser = useBrowserMcpStore()
   const notes = useNotesMcpStore()
+  const canvas = useCanvasMcpStore()
   const scripts = useScriptsMcpStore()
   const pick = (s: McpServerState): McpServerState => ({ enabled: s.enabled, pending: s.pending, error: s.error, setEnabled: s.setEnabled })
   return {
     todos: pick(todos),
     browser: pick(browser),
     notes: pick(notes),
+    canvas: pick(canvas),
     scripts: pick(scripts),
     docs: { enabled: true, pending: false, error: null },
   }

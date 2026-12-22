@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { mkdtempSync, rmSync } from 'fs'
 import { mkdtemp, rm, readFile } from 'fs/promises'
 import { tmpdir } from 'os'
 import { join } from 'path'
@@ -56,6 +57,33 @@ function sentToolNames(fetchMock: ReturnType<typeof vi.fn>, call = 0): string[] 
   const body = JSON.parse(fetchMock.mock.calls[call][1].body)
   return body.tools.map((t: any) => t.function.name)
 }
+
+describe('buildVideTools canvas group', () => {
+  it('adds the canvas tools only when the group is on', () => {
+    const names = (groups: Parameters<typeof buildVideTools>[0]) => buildVideTools(groups, { dataDir: '/data' }, 1).tools.map((t) => t.name)
+    expect(names(['canvas'])).toContain('canvas_publish')
+    expect(names(['notes'])).not.toContain('canvas_publish')
+    expect(buildVideTools(['canvas'], { dataDir: '/data' }, 1).instructions.join('\n')).toMatch(/vIDE Canvas/)
+  })
+
+  it('shows pages through the session window, and not at all for the phone window', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'bridge-canvas-'))
+    try {
+      const openUrl = vi.fn()
+      const publish = (windowId: number) =>
+        buildVideTools(['canvas'], { dataDir: dir, openUrl }, windowId, 'bridge', dir).tools.find((t) => t.name === 'canvas_publish')!
+          .handler({ title: 'Hi', html: '<p>hi</p>' })
+      await publish(7)
+      expect(openUrl).toHaveBeenCalledTimes(1)
+      expect(openUrl.mock.calls[0][0]).toBe(7)
+      expect(openUrl.mock.calls[0][1]).toMatch(/^vide-canvas:\/\//)
+      await publish(-1)
+      expect(openUrl).toHaveBeenCalledTimes(1)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
 
 describe('buildVideTools', () => {
   it('builds the same tool groups the MCP servers expose, with their instructions', () => {

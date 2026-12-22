@@ -7,6 +7,7 @@ import { selectActiveSession, useClaudeStore } from '@/stores/claudeStore'
 import { useDisplayStore } from '@/stores/displayStore'
 import { isCliKind } from '@/lib/agentKinds'
 import { buildBrowserPath } from '@/components/Settings/paths'
+import { canvasIdOfUrl, canvasTabTitle } from '@/lib/canvasUrl'
 import { normalizeUrlInput } from './urlBar'
 import { zoomLevelToPercent } from './zoomLevel'
 import { MOBILE_DEVICES, getMobileDevice } from './mobileDevices'
@@ -143,8 +144,13 @@ export function BrowserTab({ browserId }: Props) {
           if (!editingRef.current) setUrlDraft(event.url)
           break
         case 'page-title-updated': {
-          useBrowserStore.getState().updateTab(browserId, { title: event.title })
           const currentUrl = useBrowserStore.getState().tabs[browserId]?.url
+          if (currentUrl && canvasIdOfUrl(currentUrl)) {
+            // A canvas page without a <title> is named after the canvas, not its address.
+            void canvasTabTitle(currentUrl, event.title).then((title) => useBrowserStore.getState().updateTab(browserId, { title }))
+            break
+          }
+          useBrowserStore.getState().updateTab(browserId, { title: event.title })
           if (currentUrl && !isClaudeTab) useBrowserRecentStore.getState().recordVisit(currentUrl, event.title)
           break
         }

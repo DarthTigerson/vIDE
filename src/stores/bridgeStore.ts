@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { useBridgeSettingsStore } from './bridgeSettingsStore'
 import { useTodoMcpStore } from './todoMcpStore'
 import { useNotesMcpStore } from './notesMcpStore'
+import { useCanvasMcpStore } from './canvasMcpStore'
 import { useScriptsMcpStore } from './scriptsMcpStore'
 import { useBrowserMcpStore } from './browserMcpStore'
 import type { BridgeCompactResult, BridgeMessage, BridgeSessionEvent, BridgeSettings, VideToolGroup } from '@/types/api'
@@ -159,6 +160,7 @@ function enabledVideTools(): VideToolGroup[] {
   if (useNotesMcpStore.getState().enabled) groups.push('notes')
   if (useScriptsMcpStore.getState().enabled) groups.push('scripts')
   if (useBrowserMcpStore.getState().enabled) groups.push('browser')
+  if (useCanvasMcpStore.getState().enabled) groups.push('canvas')
   return groups
 }
 

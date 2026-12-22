@@ -411,6 +411,10 @@ export function createMobileApi(wsUrl: string): Window['api'] {
     todosMcpDisable: stubInvoke(undefined as void),
     notesMcpEnable: stubInvoke(undefined as void),
     notesMcpDisable: stubInvoke(undefined as void),
+    canvasMcpEnable: stubInvoke(undefined as void),
+    canvasMcpDisable: stubInvoke(undefined as void),
+    canvasList: stubInvoke([]),
+    canvasDelete: stubInvoke(undefined as void),
 
     // Scripts run in desktop terminals and are desktop-only for now; the
     // phone sees an empty list.

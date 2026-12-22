@@ -4,15 +4,16 @@ import { buildNotesTools } from './mcp/notesTools'
 import { buildScriptsTools, socketRunner, SCRIPTS_INSTRUCTIONS } from './mcp/scriptsTools'
 import { buildBrowserTools, BROWSER_INSTRUCTIONS } from './mcp/browserTools'
 import { buildDocsTools, DOCS_INSTRUCTIONS } from './mcp/docsTools'
+import { buildCanvasTools, CANVAS_INSTRUCTIONS } from './mcp/canvasTools'
 import { appToolSet, type AppToolSource } from './mcp/appsTools'
 
 // The vIDE tool groups Claude reaches over MCP (electron/mcp/*McpServer.ts).
 // Bridge/llama sessions get the exact same McpToolDef objects, called
 // in-process, so every agent has the same tools — a new vIDE tool is written
 // once in electron/mcp/ and shows up everywhere.
-export type VideToolGroup = 'todos' | 'notes' | 'scripts' | 'browser' | 'docs'
+export type VideToolGroup = 'todos' | 'notes' | 'scripts' | 'browser' | 'docs' | 'canvas'
 
-export const ALL_VIDE_TOOL_GROUPS: VideToolGroup[] = ['todos', 'notes', 'scripts', 'browser', 'docs']
+export const ALL_VIDE_TOOL_GROUPS: VideToolGroup[] = ['todos', 'notes', 'scripts', 'browser', 'docs', 'canvas']
 
 // Groups with no per-feature toggle: always on for every agent.
 export const ALWAYS_ON_VIDE_TOOL_GROUPS: VideToolGroup[] = ['docs']
@@ -26,6 +27,10 @@ export interface VideToolContext {
   // Env that puts vIDE's own `open` first on PATH (BrowserBridge.getSpawnEnv);
   // undefined for a window with no vIDE browser, such as a phone session.
   shellEnv?: (windowId: number) => Record<string, string> | undefined
+  // Shows a URL in a window's Browser panel (openUrlInWindow). Canvas pages
+  // open through it; without it, or for a window id below 0 (the phone's
+  // virtual window), canvas tools only report the address.
+  openUrl?: (windowId: number, url: string) => void
   // Store apps' agent tools, added to every session (no group, no toggle).
   apps?: AppToolSource
 }
@@ -40,7 +45,8 @@ export interface VideToolSet {
   shellEnv?: Record<string, string>
 }
 
-export function buildVideTools(groups: VideToolGroup[], ctx: VideToolContext, windowId: number, agent: BridgeAgentKind = 'bridge'): VideToolSet {
+// `cwd` is the session's project folder (what canvas source_path is confined to).
+export function buildVideTools(groups: VideToolGroup[], ctx: VideToolContext, windowId: number, agent: BridgeAgentKind = 'bridge', cwd?: string): VideToolSet {
   const tools: McpToolDef[] = []
   const instructions: string[] = []
   const win = String(windowId)
@@ -62,6 +68,13 @@ export function buildVideTools(groups: VideToolGroup[], ctx: VideToolContext, wi
         tools.push(...buildBrowserTools(ctx.socketPath, win))
         instructions.push(BROWSER_INSTRUCTIONS)
         break
+      case 'canvas': {
+        const openUrl = ctx.openUrl
+        const opener = openUrl && windowId >= 0 ? async (url: string) => openUrl(windowId, url) : null
+        tools.push(...buildCanvasTools(ctx.dataDir, opener, { cwd }))
+        instructions.push(CANVAS_INSTRUCTIONS)
+        break
+      }
       case 'docs':
         tools.push(...buildDocsTools())
         instructions.push(DOCS_INSTRUCTIONS)

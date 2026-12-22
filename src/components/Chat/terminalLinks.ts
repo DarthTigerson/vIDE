@@ -4,6 +4,7 @@ import { useBrowserStore } from '@/stores/browserStore'
 import { useFileStore } from '@/stores/fileStore'
 import { useGitReposStore } from '@/stores/gitReposStore'
 import { usePeekEventStore } from '@/stores/peekEventStore'
+import { canvasIdOfUrl } from '@/lib/canvasUrl'
 import { toRelativePath } from '@/lib/sendSelectionToAssistant'
 import { openFileAtLocation } from '@/lib/openFileLocation'
 import { buildBrowserPath } from '@/components/Settings/paths'
@@ -136,9 +137,33 @@ export function createFilePathActivateHandler() {
 // external/OS browser — mirroring how App.tsx's openTodo() seeds a specific
 // URL into a fresh browser tab.
 export function openUrlInBrowserTab(uri: string): void {
+  if (showInOpenCanvasTab(uri)) return
   const id = Date.now().toString(36)
   useBrowserStore.getState().ensureTab(id, uri)
   useEditorStore.getState().openTab({ path: buildBrowserPath(id), content: '', dirty: false })
+}
+
+// A canvas already shown in a tab is reloaded (or pointed at the requested
+// version) and focused rather than opened a second time. False = no such tab.
+function showInOpenCanvasTab(uri: string): boolean {
+  const canvasId = canvasIdOfUrl(uri)
+  if (!canvasId) return false
+  const editor = useEditorStore.getState()
+  const open = Object.entries(useBrowserStore.getState().tabs).find(
+    ([id, tab]) => canvasIdOfUrl(tab.url) === canvasId && editor.tabs.some((t) => t.path === buildBrowserPath(id))
+  )
+  if (!open) return false
+  const [id, tab] = open
+  editor.openTab({ path: buildBrowserPath(id), content: '', dirty: false })
+  if (tab.webContentsId == null) {
+    // No live view yet: it loads this URL when it mounts.
+    useBrowserStore.getState().updateTab(id, { url: uri })
+  } else if (tab.url === uri) {
+    void window.api.browserViewReload(id)
+  } else {
+    void window.api.browserViewNavigate(id, uri)
+  }
+  return true
 }
 
 export function createUrlActivateHandler() {

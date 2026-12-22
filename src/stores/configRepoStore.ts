@@ -31,7 +31,7 @@ export const CATEGORY_PREFIXES: Record<string, string[]> = {
   docker: ['vide:docker:'],
   integrations: [
     'vide:lsp:', 'vide:inlineEdit:', 'vide:graphify:',
-    'vide:mobile:', 'vide:browser:', 'vide:browserMcp:',
+    'vide:mobile:', 'vide:browser:', 'vide:browserMcp:', 'vide:canvas:',
   ],
   notes: ['vide:notes:', 'vide:notesMcp'],
   todo: ['vide:todo:', 'vide:todoMcp'],

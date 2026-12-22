@@ -171,7 +171,15 @@ export interface BridgeSettings {
   rocky?: boolean
 }
 
-export type VideToolGroup = 'todos' | 'notes' | 'scripts' | 'browser' | 'docs'
+export type VideToolGroup = 'todos' | 'notes' | 'scripts' | 'browser' | 'docs' | 'canvas'
+
+export interface CanvasListItem {
+  id: string
+  title: string
+  projectRoot: string
+  updated: number
+  versionCount: number
+}
 
 export interface RecentProject {
   path: string
@@ -523,6 +531,11 @@ declare global {
       notesReadDir: (dirPath: string) => Promise<FileNode[]>
       notesMcpEnable: () => Promise<void>
       notesMcpDisable: () => Promise<void>
+      canvasMcpEnable: () => Promise<void>
+      canvasMcpDisable: () => Promise<void>
+      // vIDE Canvas, newest first.
+      canvasList: () => Promise<CanvasListItem[]>
+      canvasDelete: (id: string) => Promise<void>
       scriptsList: () => Promise<Script[]>
       scriptsCreate: (input: ScriptInput) => Promise<Script>
       scriptsUpdate: (id: string, patch: ScriptPatch) => Promise<Script>

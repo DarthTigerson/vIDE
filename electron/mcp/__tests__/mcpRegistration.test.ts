@@ -28,6 +28,9 @@ import {
   disableTodoEnforcerPlugin,
   registerTodoMcpHandlers,
   enableBrowserMcp,
+  enableCanvasMcp,
+  disableCanvasMcp,
+  CANVAS_MCP_SERVER_NAME,
   disableBrowserMcp,
   registerBrowserMcpHandlers,
   enableAppsMcp,
@@ -75,6 +78,8 @@ describe('mcpRegistration', () => {
       await enableBrowserMcp()
       await enableTodoEnforcerPlugin()
       await enableAppsMcp()
+      await enableCanvasMcp()
+      await disableCanvasMcp()
     } finally {
       ;(app as any).isPackaged = true
     }
@@ -98,6 +103,21 @@ describe('mcpRegistration', () => {
     expect(addCall.args).toContain('ELECTRON_RUN_AS_NODE=1')
     expect(addCall.args).toContain('--')
     expect(addCall.args.at(-1)).toMatch(/todoMcpServer\.js$/)
+  })
+
+  it('enableCanvasMcp removes then registers vide-canvas with the data dir; disableCanvasMcp removes it', async () => {
+    const calls = mockClaudeResolvable()
+    await enableCanvasMcp()
+    expect(calls[1].args.slice(0, 3)).toEqual(['mcp', 'remove', CANVAS_MCP_SERVER_NAME])
+    const add = calls[2]
+    expect(add.args.slice(0, 3)).toEqual(['mcp', 'add', 'vide-canvas'])
+    expect(add.args).toContain('VIDE_CANVAS_DATA_DIR=/fake/userData')
+    expect(add.args).toContain('ELECTRON_RUN_AS_NODE=1')
+    expect(add.args.at(-1)).toMatch(/canvasMcpServer\.js$/)
+
+    const off = mockClaudeResolvable()
+    await disableCanvasMcp()
+    expect(off.at(-1)!.args).toEqual(['mcp', 'remove', 'vide-canvas', '--scope', 'user'])
   })
 
   it('enableTodoMcp throws a readable error when claude is not on PATH', async () => {

@@ -13,7 +13,14 @@ import { useEditorSettingsStore } from '@/stores/editorSettingsStore'
 import { useBottomTerminalStore } from '@/stores/bottomTerminalStore'
 import { openNewBrowserTab } from '@/lib/openBrowserTab'
 import { isMac } from '@/lib/platform'
-import { buildTerminalPath } from '@/components/Settings/paths'
+import { canvasIdOfUrl, canvasPageUrl } from '@/lib/canvasUrl'
+import { openUrlInBrowserTab } from '@/components/Chat/terminalLinks'
+import { useBrowserStore } from '@/stores/browserStore'
+import { useEditorStore } from '@/stores/editorStore'
+import { useGitPromptStore } from '@/stores/gitPromptStore'
+import { formatRelativeTime } from '@/components/Browser/formatRelativeTime'
+import type { CanvasListItem } from '@/types/api'
+import { buildBrowserPath, buildTerminalPath } from '@/components/Settings/paths'
 
 const NO_PROJECT = 'Open a project first'
 // Picker ids of the Rocky mode rows: this prefix, then the agent's kind.
@@ -27,6 +34,25 @@ function projectRoot(): string | null {
 // when the project has no git repos.
 function graphifyCwd(): string | null {
   return useGitReposStore.getState().selectedRepo ?? projectRoot()
+}
+
+function canvasItems(canvases: CanvasListItem[]) {
+  return canvases.map((c) => {
+    const folder = c.projectRoot.split('/').filter(Boolean).pop()
+    return {
+      id: c.id,
+      label: c.title,
+      description: [folder, formatRelativeTime(c.updated)].filter(Boolean).join(' · '),
+    }
+  })
+}
+
+// A deleted canvas's tabs would only show an error page.
+function closeCanvasTabs(id: string): void {
+  const editor = useEditorStore.getState()
+  for (const [browserId, tab] of Object.entries(useBrowserStore.getState().tabs)) {
+    if (canvasIdOfUrl(tab.url) === id) editor.closeTabEverywhere(buildBrowserPath(browserId))
+  }
 }
 
 export function panelCommands(): Command[] {
@@ -101,6 +127,46 @@ export function panelCommands(): Command[] {
           useClaudeStore.getState().setChatVisible(true)
         },
       }),
+    },
+    {
+      id: 'canvas-open',
+      label: 'Open Canvas…',
+      description: 'Show a page an agent made in a browser tab',
+      keywords: ['canvas', 'page', 'report', 'artifact', 'html'],
+      pick: async () => ({
+        placeholder: 'Open which canvas?',
+        emptyText: 'No canvases yet',
+        items: canvasItems(await window.api.canvasList()),
+        onPick: (id) => openUrlInBrowserTab(canvasPageUrl(id)),
+      }),
+    },
+    {
+      id: 'canvas-delete',
+      label: 'Delete Canvas…',
+      description: 'Remove a canvas and all its versions',
+      keywords: ['canvas', 'remove', 'page', 'report'],
+      danger: true,
+      pick: async () => {
+        const canvases = await window.api.canvasList()
+        return {
+          placeholder: 'Delete which canvas?',
+          emptyText: 'No canvases yet',
+          items: canvasItems(canvases),
+          onPick: (id) => {
+            const title = canvases.find((c) => c.id === id)?.title ?? id
+            useGitPromptStore.getState().open({
+              kind: 'confirm',
+              cwd: '',
+              title: 'Delete Canvas',
+              message: `Delete the canvas "${title}" and all its versions? This can't be undone.`,
+              confirmLabel: 'Delete',
+              onConfirm: () => {
+                void window.api.canvasDelete(id).then(() => closeCanvasTabs(id)).catch(() => {})
+              },
+            })
+          },
+        }
+      },
     },
     {
       id: 'browser-new-tab',

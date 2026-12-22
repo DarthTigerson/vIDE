@@ -90,6 +90,24 @@ served web assets live in `electron/mobileWeb/` and are included verbatim
 in packaged builds (see `build.files` in `package.json`), not bundled by
 Vite.
 
+**vIDE Canvas**: agents publish HTML pages ("canvases", with versions) that
+open in a vIDE browser tab. It exists because Claude Code's own `Artifact`
+tool is missing in the chat view: the CLI only offers it to sessions it
+thinks have an interactive UI, and `-p` is not one. The `canvas_*` tools live
+in `electron/mcp/canvasTools.ts`, reached by Claude through the
+`vide-canvas` MCP server, by Codex through the same server passed per launch
+as `-c mcp_servers.vide-canvas.*` (never written to `~/.codex/config.toml`),
+and by Bridge/llama in-process (the `'canvas'` tool group). Claude in the
+terminal view still uses its own `Artifact` when asked for an artifact; the
+chat view is told it has none and to use Canvas and say so
+(`electron/canvas/agents.ts`). Storage is `userData/canvas/<id>/` (`electron/canvas/store.ts`, all
+path checks there); pages are served as `vide-canvas://<id>/` by a protocol
+handler on the browser tabs' session only (`electron/canvas/protocol.ts`),
+no port, each canvas its own origin. The Settings › Agent Tooling switch
+(`canvasMcpStore`, default on) syncs; the canvases themselves are never
+synced, as a publish would be a commit (VIDE-119). Agents cannot delete
+canvases; the user does, from the Action Palette.
+
 **Go-to-definition (Cmd+click)**: language servers are not built in; users
 install them from the Store's *Language servers* category. The catalog
 (`registry.json`'s top-level `languageServers`, hand-written in the
