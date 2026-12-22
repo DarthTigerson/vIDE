@@ -1,6 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'child_process'
 import { randomUUID } from 'crypto'
-import { createReadStream, readFileSync } from 'fs'
+import { createReadStream, readFileSync, writeFileSync } from 'fs'
 import { createInterface } from 'readline'
 import type { ChatImageStore } from './chatImages'
 import { ChatItems, withImages, type RawItem } from './claudeChatItems'
@@ -18,6 +18,22 @@ const DELTA_MS = 60
 const STDERR_TAIL = 1500
 // Modes to carry over from the terminal view. Not bypassPermissions: that has to be chosen again.
 const CARRIED_MODES = new Set(['default', 'acceptEdits', 'plan', 'auto'])
+
+// The mode this chat panel was last in, kept next to its session file. The
+// transcript only has it when the CLI wrote a permission-mode line, and a new
+// conversation (or /clear) has none, so the panel would fall back to the
+// user's default mode on every start.
+const modeFileOf = (sessionFile?: string) => (sessionFile ? sessionFile.replace(/\.json$/, '') + '.mode' : undefined)
+function savedMode(sessionFile?: string): string | undefined {
+  const file = modeFileOf(sessionFile)
+  if (!file) return undefined
+  try {
+    const mode = readFileSync(file, 'utf8').trim()
+    return CARRIED_MODES.has(mode) ? mode : undefined
+  } catch {
+    return undefined
+  }
+}
 
 type Json = Record<string, unknown>
 const obj = (v: unknown): Json => (v && typeof v === 'object' ? (v as Json) : {})
@@ -133,7 +149,8 @@ export class ClaudeChat {
     if (this.held) return
     this.held = []
     const { items, info } = await readHistory(this.options.sessionFile)
-    if (first && info.mode && CARRIED_MODES.has(info.mode)) this.control('set_permission_mode', { mode: info.mode })
+    const carried = savedMode(this.options.sessionFile) ?? info.mode
+    if (first && carried && CARRIED_MODES.has(carried)) this.control('set_permission_mode', { mode: carried })
     // This process's own state is newer than the file's.
     this.info = { ...info, ...(first ? { mode: undefined } : {}), ...this.info }
     // Nothing from before this start can still be running.
@@ -329,6 +346,10 @@ export class ClaudeChat {
     if (Object.entries(info).every(([key, value]) => this.info[key as keyof ChatInfo] === value)) return
     this.info = { ...this.info, ...info }
     this.emit({ type: 'info', info })
+    const file = modeFileOf(this.options.sessionFile)
+    if (file && info.mode && CARRIED_MODES.has(info.mode)) {
+      try { writeFileSync(file, info.mode) } catch { /* only a convenience */ }
+    }
   }
 
   private setBusy(busy: boolean): void {
