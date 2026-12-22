@@ -4,7 +4,7 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 
 const handlers = vi.hoisted(() => ({} as Record<string, (...args: any[]) => any>))
-vi.mock('electron', () => ({ ipcMain: { handle: (c: string, fn: (...a: any[]) => any) => { handlers[c] = fn } } }))
+vi.mock('electron', () => ({ ipcMain: { handle: (c: string, fn: (...a: any[]) => any) => { handlers[c] = fn }, on: (c: string, fn: (...a: any[]) => any) => { handlers[c] = fn } } }))
 
 import { registerCanvasHandlers } from '../ipc'
 import { publishCanvas, canvasDir } from '../store'

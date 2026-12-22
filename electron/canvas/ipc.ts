@@ -2,6 +2,7 @@ import { ipcMain } from 'electron'
 import { writeFile } from 'fs/promises'
 import { exportCanvas, exportFileStem, isExportFormat } from './exportOp'
 import { resetPermissions } from './permissions'
+import { setCanvasTheme } from './theme'
 import { deleteCanvas, isValidCanvasId, latestVersion, listCanvases, readMeta, restoreVersion, setPinned, versionKind } from './store'
 import { listShares, shareCanvas, stopShare } from './share'
 
@@ -25,6 +26,7 @@ export interface CanvasVersionsInfo {
 // Palette's Open/Delete Canvas. The MCP server writes canvases; main only
 // lists and removes them.
 export function registerCanvasHandlers(dataDir: string): void {
+  ipcMain.on('canvas:theme', (_event, theme: unknown) => setCanvasTheme(theme))
   ipcMain.handle('canvas:list', (): CanvasListItem[] =>
     listCanvases(dataDir).map((m) => ({
       id: m.id, title: m.title, projectRoot: m.projectRoot, updated: m.updated, versionCount: m.versions.length || latestVersion(m), pinned: !!m.pinned,

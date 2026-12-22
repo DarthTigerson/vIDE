@@ -489,6 +489,7 @@ contextBridge.exposeInMainWorld('api', {
   canvasList: () => ipcRenderer.invoke('canvas:list'),
   canvasDelete: (id: string) => ipcRenderer.invoke('canvas:delete', id),
   canvasResetPermissions: (id?: string) => ipcRenderer.invoke('canvas:resetPermissions', id),
+  canvasSetTheme: (theme: Record<string, string | boolean>) => ipcRenderer.send('canvas:theme', theme),
   canvasVersions: (id: string) => ipcRenderer.invoke('canvas:versions', id),
   canvasRestore: (id: string, n: number) => ipcRenderer.invoke('canvas:restore', id, n),
   canvasExport: (id: string, version: number | null, format: 'pdf' | 'pptx') => ipcRenderer.invoke('canvas:export', id, version, format),

@@ -4,6 +4,7 @@ import { join } from 'path'
 import { CANVAS_SCHEME, contentTypeFor, parseCanvasUrl, resolveCanvasFile } from './resolve'
 import { findVersion, readMeta, realFileInside, versionKind } from './store'
 import { apiError, canvasApiRoute, canvasHost, type CanvasApiContext } from './api'
+import { canvasTheme } from './theme'
 
 // vIDE Canvas pages are served as vide-canvas://<id>/ from userData/canvas.
 //
@@ -46,7 +47,7 @@ async function runtimeScript(webDir: string, id: string, query: URLSearchParams)
   const names = (await readdir(dir)).filter((n) => n.endsWith('.js')).sort()
   const context = { id, version: Number(query.get('v')) || null, frame: query.get('frame') || null }
   const parts = await Promise.all(names.map(async (n) => `;(function(){\n${await readFile(join(dir, n), 'utf-8')}\n})();`))
-  return `window.__videCanvas = ${JSON.stringify(context)};\n${parts.join('\n')}`
+  return `window.__videCanvas = ${JSON.stringify(context)};\nwindow.__videTheme = ${JSON.stringify(canvasTheme())};\n${parts.join('\n')}`
 }
 
 async function serveVideFile(webDir: string, id: string, rel: string, query: URLSearchParams): Promise<Response> {

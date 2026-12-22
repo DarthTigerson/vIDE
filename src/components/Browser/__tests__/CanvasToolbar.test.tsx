@@ -31,7 +31,7 @@ describe('CanvasToolbar', () => {
     await findByText('My page')
     expect(getByLabelText('Canvas version').textContent).toContain('v3 · latest')
     fireEvent.click(getByLabelText('Canvas version'))
-    expect(screen.getByRole('option', { name: 'v2 · 2h ago' })).toBeTruthy()
+    expect(screen.getByRole('menuitemradio', { name: /v2.*2h ago/ })).toBeTruthy()
     expect(queryByText('Restore this version')).toBeNull()
   })
 
@@ -40,7 +40,7 @@ describe('CanvasToolbar', () => {
     const { findByText, getByLabelText } = render(<CanvasToolbar browserId="b" url={`vide-canvas://${ID}/`} onNavigate={onNavigate} />)
     await findByText('My page')
     fireEvent.click(getByLabelText('Canvas version'))
-    fireEvent.click(screen.getByRole('option', { name: 'v2 · 2h ago' }))
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /v2.*2h ago/ }))
     expect(onNavigate).toHaveBeenCalledWith(`vide-canvas://${ID}/v2/`)
   })
 

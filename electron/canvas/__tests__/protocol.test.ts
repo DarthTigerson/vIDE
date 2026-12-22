@@ -70,3 +70,14 @@ describe('serveCanvasRequest', () => {
     expect((await get(`vide-canvas://${id}/_vide/..%2F..%2Fstore.ts`)).status).toBe(404)
   })
 })
+
+describe('canvas theme', () => {
+  it("hands vIDE's colours to the runtime, dropping anything that is not a plain colour", async () => {
+    const { setCanvasTheme } = await import('../theme')
+    setCanvasTheme({ dark: true, bg: '#111111', accent: 'rgb(219,125,94)', fg: 'red;}</script>', popover: 'url(x)' })
+    const { id } = publishCanvas(dataDir, { title: 'A', html: 'x' })
+    const runtime = await (await get(`vide-canvas://${id}/_vide/runtime.js?v=1`)).text()
+    expect(runtime).toContain('window.__videTheme = {"dark":true,"bg":"#111111","accent":"rgb(219,125,94)"};')
+    setCanvasTheme({})
+  })
+})

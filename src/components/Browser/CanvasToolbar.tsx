@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { CanvasVersionsInfo } from '@/types/api'
 import { canvasIdOfUrl } from '@/lib/canvasUrl'
 import { formatRelativeTime } from './formatRelativeTime'
 import { CANVAS_TOOLBAR_ACTIONS } from './canvasToolbarActions'
 import { CanvasShareModal } from './CanvasShareModal'
-import { Select } from '@/components/ui/Select'
+import { useCoverNativeViews } from '@/lib/nativeViewCover'
+import { CaretIcon, DropdownItem } from './browserChrome'
 
 interface Props {
   browserId: string
@@ -60,26 +61,21 @@ export function CanvasToolbar({ browserId, url, isLoading, onNavigate }: Props) 
     }
   }
 
-  const versionOptions = (info?.versions ?? []).map((v) => ({
+  const versionOptions: VersionOption[] = (info?.versions ?? []).map((v) => ({
     value: v.n === latest ? LATEST : String(v.n),
-    label: v.n === latest ? `v${v.n} · latest` : `v${v.n} · ${formatRelativeTime(v.created)} ago`,
+    label: `v${v.n}`,
+    hint: v.n === latest ? 'latest' : `${formatRelativeTime(v.created)} ago`,
   }))
-  if (onOld && !info?.versions.some((v) => v.n === viewing)) versionOptions.push({ value: String(viewing), label: `v${viewing}` })
+  if (onOld && !info?.versions.some((v) => v.n === viewing)) versionOptions.push({ value: String(viewing), label: `v${viewing}`, hint: '' })
 
   const shown = info?.versions.find((v) => v.n === (viewing ?? latest))
   const ctx = { canvasId, version: viewing, url, browserId, kind: shown?.kind, pinned: info?.pinned ?? false }
   const actions = CANVAS_TOOLBAR_ACTIONS.filter((a) => !a.visible || a.visible(ctx))
 
   return (
-    <div className="flex items-center gap-2 px-2 h-8 border-b border-border shrink-0 bg-tab-bar text-xs" data-canvas-toolbar="">
+    <div className="flex items-center gap-2 px-2 py-1.5 border-b border-border shrink-0 bg-tab-bar text-xs" data-canvas-toolbar="">
       <span className="min-w-0 truncate text-fg font-medium" title={info?.title}>{info?.title ?? ''}</span>
-      <Select
-        chip
-        ariaLabel="Canvas version"
-        value={viewing === null || !onOld ? LATEST : String(viewing)}
-        onChange={pick}
-        options={versionOptions}
-      />
+      <VersionPicker value={viewing === null || !onOld ? LATEST : String(viewing)} options={versionOptions} onPick={pick} />
       {onOld && (
         <button
           type="button"
@@ -109,6 +105,69 @@ export function CanvasToolbar({ browserId, url, isLoading, onNavigate }: Props) 
         })}
       </div>
       <CanvasShareModal browserId={browserId} canvasId={canvasId} />
+    </div>
+  )
+}
+
+interface VersionOption {
+  value: string
+  label: string
+  hint: string
+}
+
+// Looks and behaves like the browser chrome's Device menu (BrowserTab.tsx).
+function VersionPicker({ value, options, onPick }: { value: string; options: VersionOption[]; onPick: (value: string) => void }) {
+  const [open, setOpen] = useState(false)
+  const rootRef = useRef<HTMLDivElement>(null)
+  // The menu drops over the page, which is a native view drawn above React.
+  useCoverNativeViews(open)
+
+  useEffect(() => {
+    if (!open) return
+    const close = (e: MouseEvent) => { if (!rootRef.current?.contains(e.target as Node)) setOpen(false) }
+    const closeOnEscape = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
+    window.addEventListener('mousedown', close, true)
+    window.addEventListener('keydown', closeOnEscape)
+    return () => {
+      window.removeEventListener('mousedown', close, true)
+      window.removeEventListener('keydown', closeOnEscape)
+    }
+  }, [open])
+
+  const selected = options.find((o) => o.value === value)
+  return (
+    <div ref={rootRef} className="relative flex items-center">
+      <div className="flex items-center rounded-full border border-border bg-bg">
+        <button
+          type="button"
+          aria-label="Canvas version"
+          aria-haspopup="menu"
+          aria-expanded={open}
+          title="Version"
+          onClick={() => setOpen((o) => !o)}
+          className="flex h-6 items-center gap-1 whitespace-nowrap rounded-full px-2 text-xs text-fg-muted hover:text-fg hover:bg-white/5"
+        >
+          <span className="tabular-nums">{selected ? `${selected.label}${selected.hint === 'latest' ? ' · latest' : ''}` : ''}</span>
+          <CaretIcon />
+        </button>
+      </div>
+      {open && (
+        <div role="menu" className="absolute left-0 top-7 z-10 min-w-max overflow-hidden rounded-sm border border-border bg-bg p-1 shadow-lg">
+          {options.map((o) => (
+            <DropdownItem
+              key={o.value}
+              checked={o.value === value}
+              hint={o.hint}
+              onClick={() => {
+                setOpen(false)
+                if (o.value !== value) onPick(o.value)
+              }}
+            >
+              {o.label}
+            </DropdownItem>
+          ))}
+        </div>
+      )}
     </div>
   )
 }

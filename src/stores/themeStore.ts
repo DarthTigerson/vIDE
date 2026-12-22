@@ -29,6 +29,26 @@ const MATCH_SYSTEM_STORAGE_KEY = 'vide:themeMatchSystem'
 function applyTheme(theme: ThemeId) {
   document.documentElement.setAttribute('data-theme', theme)
   localStorage.setItem(STORAGE_KEY, theme)
+  sendCanvasTheme(theme)
+}
+
+// Built-in canvas UI (comments panel, viewers) takes the app's colours.
+function sendCanvasTheme(theme: ThemeId) {
+  if (!window.api?.canvasSetTheme) return
+  const css = getComputedStyle(document.documentElement)
+  const read = (name: string) => css.getPropertyValue(name).trim()
+  const accent = read('--color-accent')
+  window.api.canvasSetTheme({
+    dark: theme.endsWith('-dark'),
+    bg: read('--color-bg'),
+    popover: read('--color-popover'),
+    tabBar: read('--color-tab-bar'),
+    border: read('--color-border'),
+    accent: /^\d/.test(accent) ? `rgb(${accent.split(/\s+/).join(',')})` : accent,
+    fg: read('--color-fg'),
+    fgMuted: read('--color-fg-muted'),
+    fgSubtle: read('--color-fg-subtle'),
+  })
 }
 
 export function familyOf(theme: ThemeId): string {

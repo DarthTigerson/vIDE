@@ -552,6 +552,8 @@ declare global {
       canvasList: () => Promise<CanvasListItem[]>
       canvasDelete: (id: string) => Promise<void>
       canvasResetPermissions: (id?: string) => Promise<void>
+      // Fire-and-forget: vIDE's theme colours for built-in canvas UI.
+      canvasSetTheme: (theme: Record<string, string | boolean>) => void
       // Versions newest first (null: no such canvas); restore publishes a copy of one as the new latest.
       canvasVersions: (id: string) => Promise<CanvasVersionsInfo | null>
       canvasRestore: (id: string, n: number) => Promise<number>

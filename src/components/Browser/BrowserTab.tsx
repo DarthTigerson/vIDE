@@ -21,6 +21,7 @@ import { StarIcon } from './StarIcon'
 import { SendScreenshotIcon } from './SendScreenshotIcon'
 import { ClearBrowsingDataModal } from './ClearBrowsingDataModal'
 import { useCoverNativeViews } from '@/lib/nativeViewCover'
+import { CaretIcon, DropdownItem } from './browserChrome'
 import { usePeekEventStore } from '@/stores/peekEventStore'
 import { isMac } from '@/lib/platform'
 
@@ -936,32 +937,6 @@ function MobileIcon() {
   )
 }
 
-function DropdownItem({
-  checked,
-  hint,
-  onClick,
-  children,
-}: {
-  checked?: boolean
-  hint?: string
-  onClick: () => void
-  children: ReactNode
-}) {
-  return (
-    <button
-      type="button"
-      role={checked === undefined ? 'menuitem' : 'menuitemradio'}
-      aria-checked={checked}
-      onClick={onClick}
-      className="flex w-full items-center gap-2 whitespace-nowrap rounded-sm px-2 py-1.5 text-left text-xs text-fg-muted hover:bg-white/5 hover:text-fg"
-    >
-      {checked !== undefined && <span className="w-3 shrink-0 text-center text-accent">{checked ? '✓' : ''}</span>}
-      <span>{children}</span>
-      {hint && <span className="ml-auto pl-4 tabular-nums text-fg-subtle">{hint}</span>}
-    </button>
-  )
-}
-
 function DesktopIcon() {
   return (
     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -971,13 +946,6 @@ function DesktopIcon() {
   )
 }
 
-function CaretIcon() {
-  return (
-    <svg width="9" height="9" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" className="opacity-70">
-      <path d="M5 9l7 7 7-7" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  )
-}
 
 function SearchIcon() {
   return (
