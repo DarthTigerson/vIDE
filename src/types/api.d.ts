@@ -1,7 +1,8 @@
 import type { FileNode, GitStatus, GitCommitResult, GitDiffContent, GitAheadBehind, GitCommandAction, GitCommandPayload, GitBranchList, GitCommit, GitBranchDiff, GitFileBlame, SearchMatch } from './index'
 import type { ChatAnswer, ChatAttachment, ChatControl, ChatEvent } from '../../electron/claudeChatTypes'
 import type { SavedSession } from '../../electron/claudeSessions'
-import type { BrowserViewEvent } from '../../electron/browserViews'
+import type { BrowserViewEvent, MeetFrame } from '../../electron/browserViews'
+import type { MeetTab, MeetActivity } from '../../electron/browserBridge'
 import type { CodexModelInfo, TextModel } from '../../electron/textModelTypes'
 import type { InlineEditStartPayload, InlineEditEvent } from '../../electron/inlineEdit'
 import type { LatestUsage, UsageSnapshot } from '../../electron/usagePoller'
@@ -27,6 +28,7 @@ export type PickPackageResult = import('../../electron/apps/appHost').PickResult
 export type InstallOutcome = import('../../electron/apps/appHost').InstallOutcome
 export type FileSummary = import('../../electron/apps/installFromFile').FileSummary
 export type { LatestUsage, UsageSnapshot, UpdateInfo }
+export type { MeetTab, MeetFrame, MeetActivity }
 
 export type { Script, ScriptTags }
 export type ScriptInput = { title: string; description?: string; body?: string; shareOutput?: boolean }
@@ -391,7 +393,25 @@ declare global {
       // Claude or Codex waits for the user's permission.
       onClaudeApproval: (cb: (instanceId: string) => void) => () => void
       onBrowserOpenExternalUrl: (cb: (url: string) => void) => () => void
-      onOpenClaudeBrowserTab: (cb: (url: string) => void) => () => void
+      onOpenClaudeBrowserTab: (cb: (url: string, tabId?: string, label?: string) => void) => () => void
+
+      // The Meet (VIDE-179). Agent browser tabs (`agent:*`) are offscreen
+      // 1280x800 pages, view-only for the user; they never appear as browser
+      // panel tabs.
+      // Agent tabs of this window that have a page, optionally one main
+      // session's ('' is the ungrouped bucket).
+      meetList: (mainSessionId?: string) => Promise<MeetTab[]>
+      // Which tabs' frames to send and at what rate (10 grid, 30 focused);
+      // every other agent tab drops to 1 fps and sends nothing.
+      meetWatch: (tabIds: string[], fps: number) => Promise<void>
+      // Opens the tab's current page as an ordinary tab in the browser panel.
+      // false when there was nothing to open (no page yet).
+      meetOpenCopy: (tabId: string) => Promise<boolean>
+      // The window's full tab list, pushed on open/close/navigate/title change.
+      onMeetTabs: (cb: (tabs: MeetTab[]) => void) => () => void
+      // Only for watched tabs, at most the watched fps per tab.
+      onMeetFrame: (cb: (frame: MeetFrame) => void) => () => void
+      onMeetActivity: (cb: (activity: MeetActivity) => void) => () => void
 
       onMenuOpenProject: (cb: () => void) => () => void
       getInitialProject: () => Promise<string | null>

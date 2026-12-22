@@ -153,3 +153,12 @@ export function buildAppSettingsPath(appId: string): string { return APP_SETTING
 export function appSettingsIdFromPath(path: string): string | null {
   return path.startsWith(APP_SETTINGS_PREFIX) ? path.slice(APP_SETTINGS_PREFIX.length) || null : null
 }
+
+// The Meet (VIDE-180): every sub-agent page of one main session, as tiles in
+// one tab. The id is the main session's instance id ('ungrouped' for pages no
+// session owns).
+const MEET_PREFIX = 'meet://'
+export const MEET_UNGROUPED = 'ungrouped'
+export function isMeetTab(path: string): boolean { return path.startsWith(MEET_PREFIX) }
+export function buildMeetPath(id: string): string { return MEET_PREFIX + id }
+export function getMeetId(path: string): string { return path.slice(MEET_PREFIX.length) }

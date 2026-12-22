@@ -23,7 +23,8 @@ new McpStdioServer({
   name: 'vide-browser',
   version: '1.0.0',
   instructions: BROWSER_INSTRUCTIONS,
-  tools: buildBrowserTools(socketPath, windowId),
+  // Set by claude.ts for every CLI it spawns; lets the bridge give each session its own tab.
+  tools: buildBrowserTools(socketPath, windowId, process.env.VIDE_INSTANCE_ID),
   input: process.stdin,
   output: process.stdout,
 }).start()

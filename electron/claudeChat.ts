@@ -39,6 +39,10 @@ interface Options {
   emit: (event: ChatEvent) => void
   onBusy: (busy: boolean) => void
   onAsk: () => void
+  // The CLI's task_* system lines: subagents starting and finishing. Some
+  // (web-fetch) never send the SubagentStart/Stop hooks, so the chat view
+  // also drives the agent bar's subagent rows from these.
+  onTask?: (line: Record<string, unknown>) => void
   onExit: () => void
 }
 
@@ -223,6 +227,7 @@ export class ClaudeChat {
           this.setBusy(true)
           this.setInfo({ model: String(line.model), mode: String(line.permissionMode) })
         } else if (line.subtype === 'status' && typeof line.permissionMode === 'string') this.setInfo({ mode: line.permissionMode })
+        else if (typeof line.subtype === 'string' && line.subtype.startsWith('task_')) this.options.onTask?.(line)
         break
       case 'result': return this.finished(line)
       case 'assistant':

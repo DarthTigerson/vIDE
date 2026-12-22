@@ -35,7 +35,7 @@ import { childrenByParent, otherDescendantsRssBytes, readProcessTable, treeRssBy
 import { fitBoundsToDisplays } from './windowBounds'
 import { registerRecentProjectsHandlers, readRecents, addRecentProject, clearRecentProjects } from './recentProjects'
 import { registerTodoHandlers } from './todos'
-import { registerTodoMcpHandlers, registerNotesMcpHandlers, registerCanvasMcpHandlers, registerBrowserMcpHandlers, registerScriptsMcpHandlers, enableDocsMcp, enableAppsMcp, removeLegacySearchMcp } from './mcp/mcpRegistration'
+import { registerTodoMcpHandlers, registerNotesMcpHandlers, registerCanvasMcpHandlers, registerBrowserMcpHandlers, registerScriptsMcpHandlers, enableDocsMcp, enableAppsMcp, removeLegacySearchMcp, removeLegacyBrowserMcp } from './mcp/mcpRegistration'
 import { registerMcpCatalogHandlers, builtInToolNames } from './mcp/mcpCatalog'
 import { registerNotesHandlers } from './notes'
 import { registerScriptsHandlers, registerScriptRunRoute } from './scripts'
@@ -258,6 +258,7 @@ app.on('before-quit', () => {
 let watchersClosed = false
 app.on('will-quit', (e) => {
   autocompleteMgr?.dispose()
+  browserBridgeRef?.stop()
   if (watchersClosed) return
   e.preventDefault()
   // Never let a stuck close keep vIDE from quitting.
@@ -426,6 +427,7 @@ function createWindow(projectRoot?: string, savedBounds?: WindowBounds): Browser
     fileWatcher.disposeWindow(win.id)
     bridgeMgr.disposeWindow(win.id)
     browserViewMgr.disposeWindow(win.id)
+    browserBridgeRef?.disposeWindow(win.id)
     autocompleteMgr.disposeWindow(win.id)
     inlineEditMgr.disposeWindow(win.id)
     commitMessageMgr.disposeWindow(win.id)
@@ -944,6 +946,7 @@ let gitWatcher: GitWatcher
 let fileWatcher: FileWatcher
 let bridgeMgr: BridgeManager
 let browserViewMgr: BrowserViewManager
+let browserBridgeRef: BrowserBridge | undefined
 let autocompleteMgr: AutocompleteManager
 let inlineEditMgr: InlineEditManager
 let commitMessageMgr: CommitMessageManager
@@ -982,6 +985,7 @@ app.whenReady().then(async () => {
   enableDocsMcp().catch(() => {})
   enableAppsMcp().catch(() => {})
   removeLegacySearchMcp(app.getPath('userData')).catch(() => {})
+  removeLegacyBrowserMcp(app.getPath('userData')).catch(() => {})
   registerWindowHandlers()
   registerSystemHandlers()
   registerOnboardingHandlers()
@@ -996,8 +1000,12 @@ app.whenReady().then(async () => {
   registerCanvasFeatures(canvasContext)
   handleCanvasProtocol(getBrowserSession(), canvasContext)
   registerCanvasPermissions(getBrowserSession(), canvasContext.dataDir)
-  const browserBridge = new BrowserBridge(app.getPath('userData'), browserViewMgr)
+  // The resolver asks the vide-agent registry, which is built just below.
+  let videAgentsForTabs: VideAgents | undefined
+  const browserBridge = new BrowserBridge(app.getPath('userData'), browserViewMgr, (windowId, instanceId) => videAgentsForTabs?.sessionInfo(windowId, instanceId) ?? null)
+  browserBridgeRef = browserBridge
   browserBridge.start()
+  browserBridge.registerMeetHandlers()
   registerCanvasOpRoute(browserBridge)
   registerScriptRunRoute(browserBridge, ptyMgr)
   // appHost is created further down; routes and Bridge only run later.
@@ -1055,6 +1063,8 @@ app.whenReady().then(async () => {
     }
     return false
   })
+  videAgentsForTabs = videAgents
+  sessions.setSessionEndHandler((windowId, instanceId) => browserBridge.closeSessionTabs(windowId, instanceId))
   browserBridge.registerRoute(VIDE_AGENT_ROUTE, (windowId, body, instanceId, signal) =>
     videAgents.handle(windowId, instanceId, body, signal))
   const gitRunner = new GitRunner()

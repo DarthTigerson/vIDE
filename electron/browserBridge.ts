@@ -1,14 +1,37 @@
-import { BrowserWindow, shell } from 'electron'
+import { BrowserWindow, ipcMain, shell } from 'electron'
 import { createServer, IncomingMessage, Server, ServerResponse } from 'http'
 import { mkdirSync, writeFileSync, chmodSync, existsSync, unlinkSync } from 'fs'
 import { join } from 'path'
 import { tmpdir } from 'os'
 import type { BrowserViewManager } from './browserViews'
-import { CLAUDE_TAB_ID } from './browserViews'
+import { AgentTabs, CLAUDE_TAB_ID, isAgentTabId, type SessionInfo } from './agentTabs'
 import { guardHookResponse } from './browserGuard'
 import { VIDE_AGENT_SCRIPT } from './videAgent'
 
+// The Meet's view of an agent tab (VIDE-179). `mainSessionId` is '' for a tab
+// no session claimed (a request that carried no instance id).
+export interface MeetTab {
+  tabId: string
+  mainSessionId: string
+  ownerInstanceId: string
+  label: string
+  url: string
+  title: string
+}
+
+// What an agent is doing in a tab, for the Meet tile's caption and cursor.
+export interface MeetActivity {
+  tabId: string
+  action: string
+  detail: string
+  // Page pixels (the tab is always 1280x800), for a click.
+  point?: { x: number; y: number }
+}
+
+const ACTIVITY_DETAIL_MAX = 80
+
 export const BROWSER_OPEN_EXTERNAL_URL_CHANNEL = 'browser:open-external-url'
+const IDLE_SWEEP_INTERVAL_MS = 60_000
 
 // A plain HTTP request over the unix socket, rather than a raw netcat pipe:
 // curl closes the connection itself once it gets a response, with no
@@ -55,7 +78,7 @@ if [ -z "$url" ]; then
 fi
 # A sub-agent (videAgent.ts) leaves it to the Claude that started it.
 if [ -n "$VIDE_SUB_AGENT" ]; then
-  echo "Not opened: sub-agents do not open web pages. Put this address in your final message and Claude will open it: $url" >&2
+  echo "Not opened: sub-agents do not open web pages. Use your vide-browser tools (browser_navigate) to look at it, or put this address in your final message so the parent session can open it: $url" >&2
   exit 1
 fi
 curl -s --unix-socket "$VIDE_BROWSER_SHIM_SOCK" -H "X-Vide-Window-Id: $VIDE_WINDOW_ID" --data-urlencode "url=$url" http://vide-browser-shim/open >/dev/null 2>&1
@@ -116,10 +139,12 @@ export class BrowserBridge {
   private readonly binDir: string
   readonly socketPath: string
   private server: Server | null = null
-  // Per-window target tab: defaults to the dedicated Claude tab, but Claude
-  // can switch to any user-open tab via browser_use_tab so it can pick up
-  // a session the user already has loaded (e.g. logged-in scraper target).
-  private readonly targetTabIds = new Map<number, string>()
+  // Which tab each call acts on: its tabId, else what the session took over
+  // with browser_use_tab (so it can pick up a page the user already has loaded,
+  // e.g. a logged-in scraper target), else the session's default — the
+  // dedicated Claude tab, or its own `agent:` tab for a vide-agent sub-agent.
+  readonly agentTabs: AgentTabs
+  private sweepTimer: NodeJS.Timeout | null = null
   // Window-scoped routes other features hang off this same socket (the
   // vide-scripts MCP server's /run-script), so a vIDE-spawned CLI has one
   // way back into its window rather than one socket per feature.
@@ -129,23 +154,103 @@ export class BrowserBridge {
     this.extraRoutes.set(url, handler)
   }
 
-  private getTargetTabId(windowId: number): string {
-    return this.targetTabIds.get(windowId) ?? CLAUDE_TAB_ID
-  }
-
-  constructor(userDataDir: string, private readonly browserViews: BrowserViewManager) {
+  // `sessionInfo` says whether an instance is a vide-agent sub-agent (those get
+  // their own tab by default) and which main session it belongs to; main.ts
+  // wires it to VideAgents. null: not a vide-agent, so a top-level session.
+  constructor(
+    userDataDir: string,
+    private readonly browserViews: BrowserViewManager,
+    private readonly sessionInfo: (windowId: number, instanceId: string) => SessionInfo | null = () => null,
+    agentTabs: AgentTabs = new AgentTabs()
+  ) {
     this.binDir = join(userDataDir, 'bin')
     this.socketPath = join(userDataDir, 'browser-shim.sock')
+    this.agentTabs = agentTabs
+    this.browserViews.setAgentTabListener?.((windowId) => this.pushMeetTabs(windowId))
+  }
+
+  // --- Meet (VIDE-179) ---
+
+  registerMeetHandlers(): void {
+    const winIdOf = (event: Electron.IpcMainInvokeEvent) => BrowserWindow.fromWebContents(event.sender)?.id ?? -1
+    ipcMain.handle('meet:list', (event, mainSessionId?: string) => this.meetList(winIdOf(event), mainSessionId))
+    ipcMain.handle('meet:watch', (event, tabIds: string[], fps: number) => {
+      this.browserViews.watchAgentTabs(winIdOf(event), Array.isArray(tabIds) ? tabIds.filter((t) => typeof t === 'string') : [], Number(fps))
+    })
+    ipcMain.handle('meet:open-copy', (event, tabId: string) => this.browserViews.openAgentTabCopy(winIdOf(event), tabId))
+  }
+
+  // The window's agent tabs that have a page, optionally of one main session.
+  meetList(windowId: number, mainSessionId?: string): MeetTab[] {
+    const tabs: MeetTab[] = []
+    for (const tab of this.agentTabs.list(windowId)) {
+      if (mainSessionId !== undefined && (tab.mainSessionId ?? '') !== mainSessionId) continue
+      const info = this.browserViews.agentTabInfo(windowId, tab.id)
+      if (!info) continue
+      tabs.push({
+        tabId: tab.id,
+        mainSessionId: tab.mainSessionId ?? '',
+        ownerInstanceId: tab.ownerId ?? '',
+        label: tab.label,
+        url: info.url,
+        title: info.title,
+      })
+    }
+    return tabs
+  }
+
+  private pushMeetTabs(windowId: number): void {
+    const win = BrowserWindow.fromId(windowId)
+    if (win && !win.isDestroyed()) win.webContents.send('meet:tabs', this.meetList(windowId))
+  }
+
+  // Best effort and cheap: a hint for the tile, never a reason to fail a call.
+  private emitActivity(windowId: number, tabId: string, action: string, detail = '', point?: { x: number; y: number }): void {
+    if (!isAgentTabId(tabId)) return
+    const win = BrowserWindow.fromId(windowId)
+    if (!win || win.isDestroyed()) return
+    const activity: MeetActivity = {
+      tabId, action,
+      detail: detail.length > ACTIVITY_DETAIL_MAX ? `${detail.slice(0, ACTIVITY_DETAIL_MAX)}…` : detail,
+      ...(point ? { point } : {}),
+    }
+    win.webContents.send('meet:activity', activity)
   }
 
   start(): void {
     this.writeShimScripts()
     this.startServer()
+    this.sweepTimer = setInterval(() => this.sweepIdleTabs(), IDLE_SWEEP_INTERVAL_MS)
+    this.sweepTimer.unref()
   }
 
   stop(): void {
+    if (this.sweepTimer) clearInterval(this.sweepTimer)
+    this.sweepTimer = null
     this.server?.close()
     this.server = null
+  }
+
+  // A session ended: close the agent tabs it opened.
+  closeSessionTabs(windowId: number, instanceId: string): void {
+    for (const tabId of this.agentTabs.closeAllOwnedBy(windowId, instanceId)) this.browserViews.closeAgentTab(windowId, tabId)
+    this.pushMeetTabs(windowId)
+  }
+
+  disposeWindow(windowId: number): void {
+    this.agentTabs.disposeWindow(windowId)
+  }
+
+  // Closes browser_open_tab tabs nobody has used for a while.
+  sweepIdleTabs(): void {
+    for (const { windowId, tabId } of this.agentTabs.sweepIdle()) this.browserViews.closeAgentTab(windowId, tabId)
+  }
+
+  // Forgets agent tabs whose view is gone (the user closed it in the panel).
+  private pruneClosedTabs(windowId: number): void {
+    for (const tab of this.agentTabs.list(windowId)) {
+      if (!this.browserViews.hasTab(windowId, tab.id)) this.agentTabs.close(windowId, tab.id, 'its page was closed (the page closed itself or crashed)')
+    }
   }
 
   getSpawnEnv(windowId: number): Record<string, string> {
@@ -210,11 +315,13 @@ export class BrowserBridge {
       return
     }
 
+    // Sent by callers that act on one agent session (claude.ts's hooks, the
+    // vide-browser MCP server).
+    const instanceHeader = req.headers['x-vide-instance-id']
+    const instanceId = (Array.isArray(instanceHeader) ? instanceHeader[0] : instanceHeader) || undefined
+
     const extraRoute = req.url ? this.extraRoutes.get(req.url) : undefined
     if (extraRoute) {
-      // Sent only by callers that act on one agent session (claude.ts's hooks).
-      const instanceHeader = req.headers['x-vide-instance-id']
-      const instanceId = Array.isArray(instanceHeader) ? instanceHeader[0] : instanceHeader
       const hangUp = new AbortController()
       res.on('close', () => hangUp.abort())
       const result = await extraRoute(windowId, body, instanceId, hangUp.signal)
@@ -223,38 +330,88 @@ export class BrowserBridge {
       return
     }
 
+    this.pruneClosedTabs(windowId)
+    const session = instanceId ? this.sessionInfo(windowId, instanceId) : null
+    const subAgent = session?.isSubAgent ?? false
+    // A top-level session is its own main session; no instance id, no group.
+    const mainSessionId = session?.mainSessionId ?? instanceId
+    const explicitTabId = new URLSearchParams(body).get('tabId') || undefined
     // Resolved once; all handlers below use this rather than hardcoding CLAUDE_TAB_ID.
-    const tabId = this.getTargetTabId(windowId)
+    const resolveTab = () => this.agentTabs.resolve(windowId, instanceId, explicitTabId, subAgent)
 
     if (req.url === '/list-tabs') {
       const tabs = this.browserViews.listUserTabs(windowId)
-      this.endJson(res, { tabs, activeTabId: tabId })
+      this.endJson(res, { tabs, activeTabId: this.agentTabs.target(windowId, instanceId) ?? this.agentTabs.defaultTabId(instanceId, subAgent) })
       return
     }
     if (req.url === '/use-tab') {
       const id = new URLSearchParams(body).get('id') ?? ''
       if (!id) throw new Error('Missing id')
       if (!this.browserViews.hasTab(windowId, id)) throw new Error(`Tab "${id}" not found — use browser_list_tabs to see available tabs`)
-      this.targetTabIds.set(windowId, id)
+      this.agentTabs.use(windowId, instanceId, id)
       this.endJson(res, { ok: true, activeTabId: id })
       return
     }
     if (req.url === '/release-tab') {
-      this.targetTabIds.delete(windowId)
+      this.agentTabs.release(windowId, instanceId)
+      const activeTabId = this.agentTabs.defaultTabId(instanceId, subAgent)
       // If the dedicated Claude tab was closed while a user tab was active,
-      // silently recreate it so the next tool call doesn't error.
-      if (!this.browserViews.hasTab(windowId, CLAUDE_TAB_ID)) {
+      // silently recreate it so the next tool call doesn't error. (A sub-agent's
+      // own tab is made on its next navigate.)
+      if (activeTabId === CLAUDE_TAB_ID && !this.browserViews.hasTab(windowId, CLAUDE_TAB_ID)) {
         await this.browserViews.navigateClaudeTab(windowId, 'about:blank')
       }
-      this.endJson(res, { ok: true, activeTabId: CLAUDE_TAB_ID })
+      this.endJson(res, { ok: true, activeTabId })
       return
     }
+    if (req.url === '/open-tab') {
+      const params = new URLSearchParams(body)
+      const label = (params.get('label') ?? '').trim()
+      if (!label) throw new Error('Missing label')
+      const isolated = params.get('isolated') === '1'
+      const tab = this.agentTabs.open(windowId, instanceId, label, isolated, mainSessionId)
+      try {
+        await this.browserViews.navigateAgentTab(windowId, tab.id, 'about:blank', { isolated })
+      } catch (err) {
+        this.agentTabs.close(windowId, tab.id)
+        throw err
+      }
+      this.pushMeetTabs(windowId)
+      this.endJson(res, { tabId: tab.id })
+      return
+    }
+    if (req.url === '/close-tab') {
+      if (!explicitTabId) throw new Error('Missing tabId')
+      if (!isAgentTabId(explicitTabId) || !this.agentTabs.get(windowId, explicitTabId)) {
+        throw new Error(`Tab "${explicitTabId}" is not a tab from browser_open_tab, so it cannot be closed here`)
+      }
+      // Throws for a tab the user holds.
+      this.agentTabs.resolve(windowId, instanceId, explicitTabId, subAgent)
+      this.agentTabs.close(windowId, explicitTabId, 'browser_close_tab closed it')
+      this.browserViews.closeAgentTab(windowId, explicitTabId)
+      this.pushMeetTabs(windowId)
+      this.endJson(res, { ok: true })
+      return
+    }
+
+    const tabId = resolveTab()
 
     if (req.url === '/navigate') {
       const url = new URLSearchParams(body).get('url')
       if (!url) throw new Error('Missing url')
       if (tabId === CLAUDE_TAB_ID) {
         await this.browserViews.navigateClaudeTab(windowId, url)
+      } else if (isAgentTabId(tabId)) {
+        // A sub-agent's own tab is created by its first navigate.
+        const tab = this.agentTabs.get(windowId, tabId) ?? this.agentTabs.ensureDefault(windowId, instanceId ?? '', 'Sub-agent', mainSessionId)
+        this.emitActivity(windowId, tabId, 'Navigating to', url)
+        try {
+          await this.browserViews.navigateAgentTab(windowId, tabId, url, { isolated: tab.isolated })
+        } catch (err) {
+          if (!this.browserViews.hasTab(windowId, tabId)) this.agentTabs.close(windowId, tabId)
+          throw err
+        }
+        this.pushMeetTabs(windowId)
       } else {
         await this.browserViews.navigateUserTab(windowId, tabId, url)
       }
@@ -262,6 +419,7 @@ export class BrowserBridge {
       return
     }
     if (req.url === '/screenshot') {
+      this.emitActivity(windowId, tabId, 'Taking a screenshot')
       const { png, imageSize, viewBounds } = await this.browserViews.captureClaudeTab(windowId, tabId)
       res.setHeader('Content-Type', 'image/png')
       res.setHeader('X-Vide-Image-Size', `${imageSize.width}x${imageSize.height}`)
@@ -274,12 +432,14 @@ export class BrowserBridge {
       const x = Number(params.get('x'))
       const y = Number(params.get('y'))
       if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error('Missing or invalid x/y')
+      this.emitActivity(windowId, tabId, 'Clicking', `(${Math.round(x)}, ${Math.round(y)})`, { x, y })
       const activeElement = await this.browserViews.clickClaudeTab(windowId, x, y, tabId)
       this.endJson(res, { ok: true, activeElement })
       return
     }
     if (req.url === '/type') {
       const text = new URLSearchParams(body).get('text') ?? ''
+      this.emitActivity(windowId, tabId, 'Typing', text)
       await this.browserViews.typeIntoClaudeTab(windowId, text, tabId)
       this.endJson(res, { ok: true })
       return
@@ -307,6 +467,7 @@ export class BrowserBridge {
     }
     if (req.url === '/wait-for-load') {
       const timeoutMs = Number(new URLSearchParams(body).get('timeout') ?? '10000')
+      this.emitActivity(windowId, tabId, 'Waiting for the page to load')
       await this.browserViews.waitForClaudeTabLoad(windowId, timeoutMs, tabId)
       this.endJson(res, { ok: true })
       return
@@ -316,6 +477,7 @@ export class BrowserBridge {
       const selector = params.get('selector') ?? ''
       if (!selector) throw new Error('Missing selector')
       const timeoutMs = Number(params.get('timeout') ?? '10000')
+      this.emitActivity(windowId, tabId, 'Waiting for', selector)
       await this.browserViews.waitForSelectorInClaudeTab(windowId, selector, timeoutMs, tabId)
       this.endJson(res, { ok: true })
       return
@@ -338,6 +500,7 @@ export class BrowserBridge {
       const selector = params.get('selector') ?? undefined
       const x = Number(params.get('x') ?? '0')
       const y = Number(params.get('y') ?? '0')
+      this.emitActivity(windowId, tabId, 'Scrolling', selector ?? `by (${x}, ${y})`)
       await this.browserViews.scrollClaudeTab(windowId, x, y, selector, tabId)
       this.endJson(res, { ok: true })
       return
@@ -345,6 +508,7 @@ export class BrowserBridge {
     if (req.url === '/key-press') {
       const key = new URLSearchParams(body).get('key') ?? ''
       if (!key) throw new Error('Missing key')
+      this.emitActivity(windowId, tabId, 'Pressing', key)
       await this.browserViews.keyPressInClaudeTab(windowId, key, tabId)
       this.endJson(res, { ok: true })
       return

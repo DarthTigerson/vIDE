@@ -98,7 +98,7 @@ export function BrowserTab({ browserId }: Props) {
 
     let cancelled = false
     // Claude's own browsing stays out of the user's Recent/Closed history.
-    const isClaudeTab = browserId === CLAUDE_BROWSER_ID
+    const isClaudeTab = browserId === CLAUDE_BROWSER_ID || browserId.startsWith('agent:')
     const initialUrl = useBrowserStore.getState().tabs[browserId]?.url ?? ''
     const alreadyLive = liveBrowserViews.has(browserId)
 

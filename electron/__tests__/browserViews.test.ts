@@ -30,8 +30,9 @@ function fakeCapturedImage() {
 function fakeWebContentsView() {
   return {
     setBackgroundColor: vi.fn(),
-    setBounds: vi.fn(),
-    getBounds: vi.fn(() => ({ x: 0, y: 0, width: 650, height: 400 })),
+    setBounds: vi.fn(function (this: any, b: any) { this.bounds = b }),
+    bounds: { x: 0, y: 0, width: 650, height: 400 } as any,
+    getBounds: vi.fn(function (this: any) { return this.bounds }),
     webContents: {
       id: Math.floor(Math.random() * 100000),
       loadURL: vi.fn(),
@@ -40,6 +41,12 @@ function fakeWebContentsView() {
       once: vi.fn(),
       getZoomLevel: vi.fn(() => 0),
       isDestroyed: vi.fn(() => false),
+      setFrameRate: vi.fn(),
+      invalidate: vi.fn(),
+      focus: vi.fn(),
+      navigationHistory: { canGoBack: () => false, canGoForward: () => false },
+      getURL: vi.fn(() => 'https://agent.test/'),
+      getTitle: vi.fn(() => 'Agent page'),
       close: vi.fn(),
       setUserAgent: vi.fn(),
       reload: vi.fn(),
@@ -55,25 +62,39 @@ function fakeWebContentsView() {
   }
 }
 
-vi.mock('electron', () => ({
+// An agent tab's host: a hidden offscreen BrowserWindow (VIDE-179). Looks like
+// the WebContentsView fake plus destroy(), and is what `instanceof` matches.
+function fakeHostWindow() {
+  const view: any = fakeWebContentsView()
+  view.bounds = { x: 0, y: 0, width: 1280, height: 800 }
+  view.destroy = vi.fn()
+  view.isDestroyed = vi.fn(() => false)
+  return view
+}
+
+vi.mock('electron', () => {
+  const BrowserWindow: any = vi.fn().mockImplementation(function (this: any) {
+    return Object.assign(this, fakeHostWindow())
+  })
+  BrowserWindow.fromWebContents = (sender: any) => {
+    winsById.set(sender.id, sender)
+    return sender
+  }
+  BrowserWindow.fromId = (id: number) => winsById.get(id)
+  return {
   ipcMain: {
     handle: (channel: string, fn: (...args: any[]) => unknown) => {
       handlers[channel] = fn
     },
   },
-  BrowserWindow: {
-    fromWebContents: (sender: any) => {
-      winsById.set(sender.id, sender)
-      return sender
-    },
-    fromId: (id: number) => winsById.get(id),
-  },
+  BrowserWindow,
   WebContentsView: vi.fn().mockImplementation(function () { return fakeWebContentsView() }),
   session: { fromPartition: vi.fn(() => fakeSession) },
-}))
+  }
+})
 
 import { BrowserViewManager } from '../browserViews'
-import { WebContentsView } from 'electron'
+import { WebContentsView, BrowserWindow } from 'electron'
 
 function fakeWin(id: number) {
   return {
@@ -608,5 +629,203 @@ describe('BrowserViewManager page failures', () => {
     fire('did-start-loading')
     show(true)
     expect(failures()).toHaveLength(2)
+  })
+})
+
+describe('BrowserViewManager agent tabs', () => {
+  function lastCreatedView() {
+    const created = (BrowserWindow as unknown as ReturnType<typeof vi.fn>).mock.results
+    return created[created.length - 1].value
+  }
+  const paint = (view: any, size = { width: 1280, height: 800 }) => {
+    const handler = view.webContents.on.mock.calls.find((c: any[]) => c[0] === 'paint')[1]
+    const image = { isEmpty: () => false, getSize: () => size, toJPEG: vi.fn(() => Buffer.from('jpeg')) }
+    handler({}, {}, image)
+    return image
+  }
+  const frames = (win: any) => win.webContents.send.mock.calls.filter((c: any[]) => c[0] === 'meet:frame').map((c: any[]) => c[1])
+
+  it('findElement reports the page\'s own reason when nothing matches, not "Script failed to execute"', async () => {
+    const manager = new BrowserViewManager()
+    const win = fakeWin(41)
+    winsById.set(41, win)
+    await manager.navigateAgentTab(41, 'agent:find', 'https://example.com')
+    const wc = lastCreatedView().webContents
+    wc.executeJavaScript.mockResolvedValueOnce({ error: 'Selector not found: "h1"' })
+    await expect(manager.findElementInClaudeTab(41, 'h1', undefined, 'agent:find')).rejects.toThrow('Selector not found: "h1"')
+    wc.executeJavaScript.mockResolvedValueOnce({ x: 5, y: 6, tag: 'A', description: 'A: Learn more' })
+    await expect(manager.findElementInClaudeTab(41, undefined, 'learn more', 'agent:find')).resolves.toMatchObject({ x: 5, y: 6, tag: 'A' })
+  })
+
+  it('creates an agent tab offscreen at 1280x800, without attaching it or telling the renderer', async () => {
+    const manager = new BrowserViewManager()
+    const win = fakeWin(40)
+    winsById.set(40, win)
+    const callsBefore = (BrowserWindow as any).mock.calls.length
+
+    await manager.navigateAgentTab(40, 'agent:abc', 'about:blank')
+    await manager.navigateAgentTab(40, 'agent:abc', 'https://example.com')
+
+    expect((BrowserWindow as any).mock.calls.at(-1)[0]).toMatchObject({ show: false, width: 1280, height: 800, useContentSize: true, webPreferences: { offscreen: true } })
+    expect(lastCreatedView().getBounds()).toEqual({ x: 0, y: 0, width: 1280, height: 800 })
+    expect(win.contentView.addChildView).not.toHaveBeenCalled()
+    expect(win.webContents.send).not.toHaveBeenCalled()
+    expect((BrowserWindow as any).mock.calls).toHaveLength(callsBefore + 1)
+    expect(lastCreatedView().webContents.loadURL).toHaveBeenCalledWith('https://example.com')
+    expect(manager.hasTab(40, 'agent:abc')).toBe(true)
+    expect(manager.listUserTabs(40)).toEqual([])
+  })
+
+  it('leaves the Claude tab and user tabs as ordinary attached views', async () => {
+    const manager = new BrowserViewManager()
+    const win = fakeWin(43)
+    winsById.set(43, win)
+    await manager.navigateClaudeTab(43, 'https://example.com')
+    expect((WebContentsView as any).mock.calls.at(-1)[0].webPreferences.offscreen).toBeUndefined()
+    expect(win.contentView.addChildView).toHaveBeenCalledTimes(1)
+  })
+
+  it('screenshots an agent tab at the fixed page size, so pixels equal click coordinates', async () => {
+    const manager = new BrowserViewManager()
+    winsById.set(44, fakeWin(44))
+    await manager.navigateAgentTab(44, 'agent:shot', 'about:blank')
+    const view = lastCreatedView()
+    const out = await manager.captureClaudeTab(44, 'agent:shot')
+    expect(out.viewBounds).toEqual({ width: 1280, height: 800 })
+    expect(view.webContents.invalidate).toHaveBeenCalled()
+    const image = await view.webContents.capturePage.mock.results[0].value
+    expect(image.resize).toHaveBeenCalledWith({ width: 1280, height: 800 })
+  })
+
+  it('focuses an offscreen page before sending it input', async () => {
+    const manager = new BrowserViewManager()
+    winsById.set(45, fakeWin(45))
+    await manager.navigateAgentTab(45, 'agent:in', 'about:blank')
+    const wc = lastCreatedView().webContents
+    await manager.clickClaudeTab(45, 10, 20, 'agent:in')
+    await manager.typeIntoClaudeTab(45, 'hi', 'agent:in')
+    await manager.keyPressInClaudeTab(45, 'Enter', 'agent:in')
+    expect(wc.focus).toHaveBeenCalledTimes(3)
+    expect(wc.sendInputEvent).toHaveBeenCalledWith({ type: 'mouseDown', x: 10, y: 20, button: 'left', clickCount: 1 })
+    expect(wc.insertText).toHaveBeenCalledWith('hi')
+  })
+
+  it('gives an isolated tab its own in-memory partition and a normal one the shared session', async () => {
+    const manager = new BrowserViewManager()
+    winsById.set(41, fakeWin(41))
+    await manager.navigateAgentTab(41, 'agent:iso', 'about:blank', { isolated: true })
+    const isolated = (BrowserWindow as any).mock.calls.at(-1)[0].webPreferences
+    expect(isolated.partition).toMatch(/^vide-agent-/)
+    expect(isolated.partition).not.toContain('persist:')
+    expect(isolated.session).toBeUndefined()
+
+    await manager.navigateAgentTab(41, 'agent:plain', 'about:blank')
+    const shared = (BrowserWindow as any).mock.calls.at(-1)[0].webPreferences
+    expect(shared.partition).toBeUndefined()
+    expect(shared.session).toBeDefined()
+  })
+
+  it('closeAgentTab destroys the view without touching the window, and tells the listener', async () => {
+    const manager = new BrowserViewManager()
+    const win = fakeWin(42)
+    winsById.set(42, win)
+    const listener = vi.fn()
+    manager.setAgentTabListener(listener)
+    await manager.navigateAgentTab(42, 'agent:x', 'about:blank')
+    const host = lastCreatedView()
+    const wc = host.webContents
+
+    manager.closeAgentTab(42, 'agent:x')
+
+    expect(manager.hasTab(42, 'agent:x')).toBe(false)
+    expect(wc.close).toHaveBeenCalled()
+    expect(host.destroy).toHaveBeenCalled()
+    expect(win.contentView.removeChildView).not.toHaveBeenCalled()
+    expect(win.webContents.send).not.toHaveBeenCalled()
+    expect(listener).toHaveBeenCalledWith(42, 'agent:x', 'closed')
+  })
+
+  it('sends frames only for watched tabs, at the watched rate, and idles the rest', async () => {
+    const manager = new BrowserViewManager()
+    const win = fakeWin(46)
+    winsById.set(46, win)
+    await manager.navigateAgentTab(46, 'agent:a', 'about:blank')
+    const a = lastCreatedView()
+    await manager.navigateAgentTab(46, 'agent:b', 'about:blank')
+    const b = lastCreatedView()
+    expect(a.webContents.setFrameRate).toHaveBeenLastCalledWith(1)
+
+    paint(a)
+    expect(frames(win)).toEqual([])
+
+    manager.watchAgentTabs(46, ['agent:a'], 10)
+    expect(a.webContents.setFrameRate).toHaveBeenLastCalledWith(10)
+    expect(b.webContents.setFrameRate).toHaveBeenLastCalledWith(1)
+    // The picture painted before it was watched goes out at once.
+    expect(frames(win)).toEqual([{ tabId: 'agent:a', jpeg: Buffer.from('jpeg'), width: 1280, height: 800 }])
+
+    paint(b)
+    paint(a)
+    paint(a)
+    expect(frames(win)).toHaveLength(1)
+
+    manager.watchAgentTabs(46, [], 10)
+    expect(a.webContents.setFrameRate).toHaveBeenLastCalledWith(1)
+  })
+
+  it('reports an agent tab\'s page for the Meet, and opens a copy as a normal browser tab', async () => {
+    const manager = new BrowserViewManager()
+    const win = fakeWin(47)
+    winsById.set(47, win)
+    await manager.navigateAgentTab(47, 'agent:c', 'about:blank')
+    expect(manager.agentTabInfo(47, 'agent:c')).toEqual({ url: 'https://agent.test/', title: 'Agent page' })
+    expect(manager.agentTabInfo(47, 'agent:none')).toBeNull()
+
+    expect(manager.openAgentTabCopy(47, 'agent:c')).toBe(true)
+    expect(win.webContents.send).toHaveBeenCalledWith('browser:open-external-url', 'https://agent.test/')
+    expect(manager.openAgentTabCopy(47, 'agent:none')).toBe(false)
+  })
+
+  it('tells the listener when an agent tab navigates or retitles', async () => {
+    const manager = new BrowserViewManager()
+    winsById.set(48, fakeWin(48))
+    const listener = vi.fn()
+    manager.setAgentTabListener(listener)
+    await manager.navigateAgentTab(48, 'agent:d', 'about:blank')
+    const on = lastCreatedView().webContents.on.mock.calls
+    on.find((c: any[]) => c[0] === 'did-navigate')[1]({}, 'https://x.test')
+    on.find((c: any[]) => c[0] === 'page-title-updated')[1]({}, 'T')
+    expect(listener).toHaveBeenCalledWith(48, 'agent:d', 'navigated')
+    expect(listener).toHaveBeenCalledWith(48, 'agent:d', 'title')
+  })
+
+  it('disposeWindow destroys the hidden host windows of agent tabs', async () => {
+    const manager = new BrowserViewManager()
+    winsById.set(49, fakeWin(49))
+    await manager.navigateAgentTab(49, 'agent:e', 'about:blank')
+    const host = lastCreatedView()
+    manager.disposeWindow(49)
+    expect(host.destroy).toHaveBeenCalled()
+  })
+
+  it('sends the last paint of a burst later, once the rate allows', async () => {
+    vi.useFakeTimers()
+    try {
+      const manager = new BrowserViewManager()
+      const win = fakeWin(50)
+      winsById.set(50, win)
+      await manager.navigateAgentTab(50, 'agent:f', 'about:blank')
+      const view = lastCreatedView()
+      manager.watchAgentTabs(50, ['agent:f'], 10)
+      paint(view)
+      expect(frames(win)).toHaveLength(1)
+      vi.advanceTimersByTime(20)
+      paint(view)
+      expect(frames(win)).toHaveLength(1)
+      vi.advanceTimersByTime(100)
+      expect(frames(win)).toHaveLength(2)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

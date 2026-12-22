@@ -11,6 +11,7 @@ import { SubagentTracker } from './subagents'
 import { REFUSAL_MAX_OUTPUT, refusedBackgroundSession } from './backgroundSession'
 import { isMultiRepoProject, MULTI_REPO_PATHS_PROMPT } from './multiRepoPaths'
 import { CHAT_FLAGS, ClaudeChat } from './claudeChat'
+import { CLAUDE_BROWSER_ARG, CLAUDE_BROWSER_FLAGS, claudeBrowserConfig, CODEX_BROWSER_FLAGS, codexBrowserConfig } from './browserAgents'
 import { chatViewPrompt, CLAUDE_CANVAS_FLAGS, claudeCanvasConfig, CODEX_CANVAS_FLAGS, codexCanvasConfig } from './canvas/agents'
 import { ChatImageStore } from './chatImages'
 import { lastSession, listSessions, sessionsDir, type SavedSession } from './claudeSessions'
@@ -164,6 +165,9 @@ function newInstanceState(): InstanceState {
 export class ClaudeManager {
   private byWindow = new Map<number, WindowState>()
   private agents?: VideAgents
+  // Told when a session's process ends, so what hangs off it (its agent
+  // browser tabs) can be closed.
+  private onSessionEnd?: (windowId: number, instanceId: string) => void
   private images?: ChatImageStore
 
   // sessionDir enables session restore (see SESSION_HOOK_SETTINGS); without
@@ -368,12 +372,16 @@ export class ClaudeManager {
       ].join('\n\n')
       const codexCanvas = codex ? codexCanvasConfig(shimEnv, instanceId) : null
       const claudeCanvas = codex ? null : claudeCanvasConfig(shimEnv, instanceId)
+      const codexBrowser = codex ? codexBrowserConfig(shimEnv, instanceId) : null
+      const claudeBrowser = codex ? null : claudeBrowserConfig(shimEnv, instanceId)
       if (claudeCanvas) baseCommand += ` ${CLAUDE_CANVAS_FLAGS}`
+      if (claudeBrowser) baseCommand += ` ${claudeCanvas ? CLAUDE_BROWSER_ARG : CLAUDE_BROWSER_FLAGS}`
       if (!codex && Object.keys(settings).length > 0) baseCommand += ` --settings '${JSON.stringify(settings)}'`
       if (rocky) baseCommand += ` ${ROCKY_FLAGS}`
       else if (rockyCodex) baseCommand += ` ${ROCKY_CODEX_FLAGS}`
       else if (prompts && !codex) baseCommand += ' --append-system-prompt "$VIDE_SYSTEM_PROMPT"'
       if (codexCanvas) baseCommand += ` ${CODEX_CANVAS_FLAGS}`
+      if (codexBrowser) baseCommand += ` ${CODEX_BROWSER_FLAGS}`
       if (task) baseCommand += ' -- "$VIDE_CODEX_TASK"'
       baseCommand += chat ? ` ${CHAT_FLAGS}` : chatMode
       if (backgroundId) baseCommand = `claude attach ${backgroundId}`
@@ -389,6 +397,8 @@ export class ClaudeManager {
         ...(task ? { VIDE_CODEX_TASK: task, VIDE_SUB_AGENT: '1' } : {}),
         ...codexCanvas,
         ...claudeCanvas,
+        ...codexBrowser,
+        ...claudeBrowser,
       }
       if (chat) {
         this.startChat(win, inst, instanceId, { shell, command, cwd, env, sessionFile })
@@ -442,6 +452,7 @@ export class ClaudeManager {
           inst.cwd = undefined
           inst.subagents?.clear()
           this.agents?.handleExit(instanceId)
+          this.onSessionEnd?.(win.id, instanceId)
         }
         clearTimeout(inst.busyTimer)
         inst.busyTimer = undefined
@@ -473,6 +484,7 @@ export class ClaudeManager {
       emit: (event) => { if (current()) this.send(win, 'claude:chat', instanceId, event) },
       onBusy: (busy) => { if (current()) this.setBusy(win, inst, instanceId, busy) },
       onAsk: () => { if (current()) inst.sendApproval?.() },
+      onTask: (line) => { if (current()) inst.subagents?.handleTask(line) },
       onExit: () => {
         if (!current()) return
         inst.proc = undefined
@@ -481,6 +493,7 @@ export class ClaudeManager {
         inst.turnEnded = false
         inst.subagents?.clear()
         this.agents?.handleExit(instanceId)
+        this.onSessionEnd?.(win.id, instanceId)
       },
     })
     inst.chat = chat
@@ -503,6 +516,10 @@ export class ClaudeManager {
   // Set once at startup: the two need each other.
   setAgents(agents: VideAgents): void {
     this.agents = agents
+  }
+
+  setSessionEndHandler(handler: (windowId: number, instanceId: string) => void): void {
+    this.onSessionEnd = handler
   }
 
   // Whether this session may start vIDE sub-agents: a running Claude.
@@ -548,6 +565,7 @@ export class ClaudeManager {
     inst.proc?.kill()
     inst.subagents?.clear()
     state.instances.delete(instanceId)
+    this.onSessionEnd?.(win.id, instanceId)
   }
 
   // Busy is only a guess from output timing (a launch banner or a resize

@@ -276,6 +276,27 @@ export class VideAgents {
       : `"${agent.name}" (${id}) was closed before it finished.${output && agent.type === 'terminal' ? `\n\nIts last output:\n${output}` : ''}`)
   }
 
+  // Whether this id is a sub-agent Claude started (vs. a top-level session).
+  isSubAgent(windowId: number, id: string): boolean {
+    return this.agents.get(id)?.windowId === windowId
+  }
+
+  // For the browser's tab grouping (VIDE-200): whether this is a sub-agent, and
+  // the top-level session at the root of its parent chain (itself, if it is one).
+  sessionInfo(windowId: number, id: string): { isSubAgent: boolean; mainSessionId: string } {
+    let agent = this.agents.get(id)
+    if (agent?.windowId !== windowId) return { isSubAgent: false, mainSessionId: id }
+    let root = agent.parentId
+    // Parents are Claude sessions today; the walk (and the bound) keep a
+    // nested sub-agent in its main session's group if that ever changes.
+    for (let depth = 0; depth < 8; depth++) {
+      agent = this.agents.get(root)
+      if (!agent) break
+      root = agent.parentId
+    }
+    return { isSubAgent: true, mainSessionId: root }
+  }
+
   // Someone will tell Claude about this one's finished turn.
   isAwaited(id: string): boolean {
     return (this.agents.get(id)?.waiters.size ?? 0) > 0

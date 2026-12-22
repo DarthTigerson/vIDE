@@ -61,6 +61,30 @@ export class SubagentTracker {
     else if (event.hook_event_name === 'SubagentStop') this.finish(id)
   }
 
+  // A task_* line from the chat view's stream (claudeChat.ts). Its task id is
+  // the hooks' agent id, so an agent both report is still one row. Only
+  // subagents (`local_agent`); background shell commands are tasks too.
+  handleTask(line: Record<string, unknown>): void {
+    const id = line.task_id
+    if (typeof id !== 'string' || !SAFE_ID.test(id)) return
+    if (line.subtype === 'task_started') {
+      if (line.task_type !== 'local_agent') return
+      const description = typeof line.description === 'string' ? line.description : ''
+      if (!this.agents.has(id) || this.agents.get(id)?.status === 'done') {
+        this.start(id, { agent_type: line.subagent_type })
+      }
+      const current = this.agents.get(id)
+      if (current && description && !current.description) {
+        this.agents.set(id, { ...current, description })
+        this.onChange(this.list())
+      }
+      return
+    }
+    const patch = line.patch as Record<string, unknown> | undefined
+    const status = line.subtype === 'task_notification' ? line.status : patch?.status
+    if (typeof status === 'string' && status !== 'running' && status !== 'pending') this.finish(id)
+  }
+
   // Session ended or is being replaced. `silent` when the window is gone.
   clear(silent = false): void {
     this.timers.forEach(clearTimeout)

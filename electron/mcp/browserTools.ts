@@ -7,14 +7,19 @@ interface RawResponse {
   headers: Record<string, string | string[] | undefined>
 }
 
-function postRaw(socketPath: string, windowId: string, path: string, body: string): Promise<RawResponse> {
+function postRaw(socketPath: string, windowId: string, path: string, body: string, instanceId?: string): Promise<RawResponse> {
   return new Promise((resolve, reject) => {
     const req = request(
       {
         socketPath,
         path,
         method: 'POST',
-        headers: { 'X-Vide-Window-Id': windowId, 'Content-Length': Buffer.byteLength(body) },
+        headers: {
+          'X-Vide-Window-Id': windowId,
+          // Which session is calling, so the bridge can route it to that session's tab.
+          ...(instanceId ? { 'X-Vide-Instance-Id': instanceId } : {}),
+          'Content-Length': Buffer.byteLength(body),
+        },
       },
       (res) => {
         const chunks: Buffer[] = []
@@ -32,11 +37,11 @@ function postRaw(socketPath: string, windowId: string, path: string, body: strin
 // e.g. the socket doesn't exist yet because vIDE hasn't started this
 // window's bridge server). Surface either as a plain thrown Error so it
 // reaches the model as normal tool-call failure text.
-async function call(socketPath: string, windowId: string, path: string, params: Record<string, string> = {}): Promise<RawResponse> {
+async function callRaw(socketPath: string, windowId: string, path: string, params: Record<string, string> = {}, instanceId?: string): Promise<RawResponse> {
   const body = new URLSearchParams(params).toString()
   let res: RawResponse
   try {
-    res = await postRaw(socketPath, windowId, path, body)
+    res = await postRaw(socketPath, windowId, path, body, instanceId)
   } catch (err) {
     throw new Error(
       `Could not reach vIDE's browser bridge (${err instanceof Error ? err.message : String(err)}). ` +
@@ -55,8 +60,8 @@ async function call(socketPath: string, windowId: string, path: string, params: 
   return res
 }
 
-async function callJson(socketPath: string, windowId: string, path: string, params?: Record<string, string>): Promise<any> {
-  const res = await call(socketPath, windowId, path, params)
+async function callJsonRaw(socketPath: string, windowId: string, path: string, params?: Record<string, string>, instanceId?: string): Promise<any> {
+  const res = await callRaw(socketPath, windowId, path, params, instanceId)
   return JSON.parse(res.buffer.toString('utf8'))
 }
 
@@ -66,8 +71,23 @@ export const BROWSER_INSTRUCTIONS =
   'browser-automation extension, with no separate install needed. Prefer these over asking the user to ' +
   'install one.'
 
-export function buildBrowserTools(socketPath: string, windowId: string): McpToolDef[] {
-  return [
+// Every tool that acts on a page takes an optional tabId (from browser_open_tab)
+// and forwards it to the bridge.
+const TAB_ID_PROPERTY = {
+  type: 'string',
+  description:
+    'Tab to act on, from browser_open_tab. Omit to use your own tab. When several subagents use the ' +
+    'browser at once, pass the tabId you were given on every call.',
+}
+
+function withTab(params: Record<string, string>, args: Record<string, unknown>): Record<string, string> {
+  return args.tabId ? { ...params, tabId: String(args.tabId) } : params
+}
+
+export function buildBrowserTools(socketPath: string, windowId: string, instanceId?: string): McpToolDef[] {
+  const call = (path: string, params?: Record<string, string>) => callRaw(socketPath, windowId, path, params, instanceId)
+  const callJson = (path: string, params?: Record<string, string>) => callJsonRaw(socketPath, windowId, path, params, instanceId)
+  const tools: McpToolDef[] = [
     {
       name: 'browser_list_tabs',
       description:
@@ -77,7 +97,7 @@ export function buildBrowserTools(socketPath: string, windowId: string): McpTool
         'can continue from the existing session without starting over.',
       inputSchema: { type: 'object', properties: {} },
       handler: async () => {
-        const { tabs, activeTabId } = await callJson(socketPath, windowId, '/list-tabs')
+        const { tabs, activeTabId } = await callJson('/list-tabs')
         const list = tabs as Array<{ id: string; url: string; title: string }>
         if (!list.length) return `No user tabs open. Active target: ${activeTabId as string}`
         const lines = list.map((t) => `id: ${t.id}\n  title: ${t.title}\n  url:   ${t.url}`)
@@ -99,7 +119,7 @@ export function buildBrowserTools(socketPath: string, windowId: string): McpTool
         required: ['id'],
       },
       handler: async (args) => {
-        const { activeTabId } = await callJson(socketPath, windowId, '/use-tab', { id: String(args.id) })
+        const { activeTabId } = await callJson('/use-tab', { id: String(args.id) })
         return `Now controlling tab: ${activeTabId as string}`
       },
     },
@@ -110,7 +130,7 @@ export function buildBrowserTools(socketPath: string, windowId: string): McpTool
         'previously taken over with browser_use_tab.',
       inputSchema: { type: 'object', properties: {} },
       handler: async () => {
-        await callJson(socketPath, windowId, '/release-tab')
+        await callJson('/release-tab')
         return 'Returned to dedicated Claude-controlled tab.'
       },
     },
@@ -119,14 +139,17 @@ export function buildBrowserTools(socketPath: string, windowId: string): McpTool
       description:
         "Navigate vIDE's dedicated Claude-controlled browser tab to a URL. This is a single tab reserved " +
         "for Claude — separate from any tab the user has open themselves — created automatically on first " +
-        'use. Call this before screenshot/click/type/read_console_logs/read_page_text.',
+        'use. Call this before screenshot/click/type/read_console_logs/read_page_text. ' +
+        'When several subagents will use the browser at the same time, call browser_open_tab once per ' +
+        'subagent and give each subagent its tabId to pass on every browser call; a vide-agent sub-agent ' +
+        'automatically gets its own tab. Those tabs show in the user\'s Agent Meet (Meet mode / QA view).',
       inputSchema: {
         type: 'object',
         properties: { url: { type: 'string' } },
         required: ['url'],
       },
       handler: async (args) => {
-        await callJson(socketPath, windowId, '/navigate', { url: String(args.url) })
+        await callJson('/navigate', withTab({ url: String(args.url) }, args))
         return `Navigated to ${String(args.url)}`
       },
     },
@@ -136,8 +159,8 @@ export function buildBrowserTools(socketPath: string, windowId: string): McpTool
         'Take a screenshot of the current page in the Claude-controlled browser tab. Use this to see the ' +
         'page before deciding where to click.',
       inputSchema: { type: 'object', properties: {} },
-      handler: async (): Promise<McpToolImageResult> => {
-        const res = await call(socketPath, windowId, '/screenshot')
+      handler: async (args): Promise<McpToolImageResult> => {
+        const res = await call('/screenshot', withTab({}, args))
         return {
           // Diagnostic (VIDE-53): a live test found click coordinates read
           // off the screenshot silently missing their target. Surfacing the
@@ -161,7 +184,7 @@ export function buildBrowserTools(socketPath: string, windowId: string): McpTool
         required: ['x', 'y'],
       },
       handler: async (args) => {
-        const { activeElement } = await callJson(socketPath, windowId, '/click', { x: String(args.x), y: String(args.y) })
+        const { activeElement } = await callJson('/click', withTab({ x: String(args.x), y: String(args.y) }, args))
         return `Clicked at (${args.x}, ${args.y}). Focused element afterward: ${activeElement}`
       },
     },
@@ -176,7 +199,7 @@ export function buildBrowserTools(socketPath: string, windowId: string): McpTool
         required: ['text'],
       },
       handler: async (args) => {
-        await callJson(socketPath, windowId, '/type', { text: String(args.text) })
+        await callJson('/type', withTab({ text: String(args.text) }, args))
         return `Typed ${String(args.text).length} character(s)`
       },
     },
@@ -186,8 +209,8 @@ export function buildBrowserTools(socketPath: string, windowId: string): McpTool
         "Read the Claude-controlled browser tab's buffered console messages (most recent 200), oldest first. " +
         'Useful for spotting JS errors or debug logging without a screenshot.',
       inputSchema: { type: 'object', properties: {} },
-      handler: async () => {
-        const { logs } = await callJson(socketPath, windowId, '/console-logs')
+      handler: async (args) => {
+        const { logs } = await callJson('/console-logs', withTab({}, args))
         return logs.length ? logs.join('\n') : 'No console messages yet.'
       },
     },
@@ -197,8 +220,8 @@ export function buildBrowserTools(socketPath: string, windowId: string): McpTool
         "Read the Claude-controlled browser tab's visible page text (document.body.innerText). Faster than a " +
         'screenshot for finding specific text or checking page content.',
       inputSchema: { type: 'object', properties: {} },
-      handler: async () => {
-        const { text } = await callJson(socketPath, windowId, '/read-text')
+      handler: async (args) => {
+        const { text } = await callJson('/read-text', withTab({}, args))
         return text || '(empty page)'
       },
     },
@@ -218,7 +241,7 @@ export function buildBrowserTools(socketPath: string, windowId: string): McpTool
       handler: async (args) => {
         const params: Record<string, string> = {}
         if (args.timeout != null) params.timeout = String(args.timeout)
-        await callJson(socketPath, windowId, '/wait-for-load', params)
+        await callJson('/wait-for-load', withTab(params, args))
         return 'Page finished loading.'
       },
     },
@@ -240,7 +263,7 @@ export function buildBrowserTools(socketPath: string, windowId: string): McpTool
       handler: async (args) => {
         const params: Record<string, string> = { selector: String(args.selector) }
         if (args.timeout != null) params.timeout = String(args.timeout)
-        await callJson(socketPath, windowId, '/wait-for-selector', params)
+        await callJson('/wait-for-selector', withTab(params, args))
         return `Selector "${String(args.selector)}" found.`
       },
     },
@@ -262,7 +285,7 @@ export function buildBrowserTools(socketPath: string, windowId: string): McpTool
         const params: Record<string, string> = {}
         if (args.selector) params.selector = String(args.selector)
         if (args.text) params.text = String(args.text)
-        const { x, y, tag, description } = await callJson(socketPath, windowId, '/find-element', params)
+        const { x, y, tag, description } = await callJson('/find-element', withTab(params, args))
         return `Found ${tag as string} "${description as string}" at (${x as number}, ${y as number}) — pass these coordinates to browser_click.`
       },
     },
@@ -271,8 +294,8 @@ export function buildBrowserTools(socketPath: string, windowId: string): McpTool
       description: 'Return the current URL of the Claude-controlled browser tab. Useful after navigations, ' +
         'redirects, or OAuth flows to confirm where the browser actually ended up.',
       inputSchema: { type: 'object', properties: {} },
-      handler: async () => {
-        const { url } = await callJson(socketPath, windowId, '/get-url')
+      handler: async (args) => {
+        const { url } = await callJson('/get-url', withTab({}, args))
         return url as string
       },
     },
@@ -295,7 +318,7 @@ export function buildBrowserTools(socketPath: string, windowId: string): McpTool
         if (args.selector) params.selector = String(args.selector)
         if (args.x != null) params.x = String(args.x)
         if (args.y != null) params.y = String(args.y)
-        await callJson(socketPath, windowId, '/scroll', params)
+        await callJson('/scroll', withTab(params, args))
         return args.selector ? `Scrolled "${String(args.selector)}" into view` : `Scrolled by (${args.x ?? 0}, ${args.y ?? 0})`
       },
     },
@@ -312,7 +335,7 @@ export function buildBrowserTools(socketPath: string, windowId: string): McpTool
         required: ['key'],
       },
       handler: async (args) => {
-        await callJson(socketPath, windowId, '/key-press', { key: String(args.key) })
+        await callJson('/key-press', withTab({ key: String(args.key) }, args))
         return `Pressed ${String(args.key)}`
       },
     },
@@ -331,7 +354,7 @@ export function buildBrowserTools(socketPath: string, windowId: string): McpTool
       handler: async (args) => {
         const params: Record<string, string> = {}
         if (args.path) params.path = String(args.path)
-        const { path } = await callJson(socketPath, windowId, '/save-html', params)
+        const { path } = await callJson('/save-html', withTab(params, args))
         return `HTML saved to ${path as string}`
       },
     },
@@ -342,8 +365,8 @@ export function buildBrowserTools(socketPath: string, windowId: string): McpTool
         'Useful for inspecting the DOM structure, finding CSS selectors, or extracting data that ' +
         'innerText would strip out.',
       inputSchema: { type: 'object', properties: {} },
-      handler: async () => {
-        const { html } = await callJson(socketPath, windowId, '/read-html')
+      handler: async (args) => {
+        const { html } = await callJson('/read-html', withTab({}, args))
         return html || '(empty page)'
       },
     },
@@ -360,7 +383,7 @@ export function buildBrowserTools(socketPath: string, windowId: string): McpTool
         required: ['script'],
       },
       handler: async (args) => {
-        const { result } = await callJson(socketPath, windowId, '/evaluate', { script: String(args.script) })
+        const { result } = await callJson('/evaluate', withTab({ script: String(args.script) }, args))
         return result === undefined ? '(undefined)' : JSON.stringify(result, null, 2)
       },
     },
@@ -380,7 +403,7 @@ export function buildBrowserTools(socketPath: string, windowId: string): McpTool
         required: ['url'],
       },
       handler: async (args) => {
-        const { body, base64Encoded } = await callJson(socketPath, windowId, '/response-body', { url: String(args.url) })
+        const { body, base64Encoded } = await callJson('/response-body', withTab({ url: String(args.url) }, args))
         const text = base64Encoded
           ? Buffer.from(body as string, 'base64').toString('utf8')
           : (body as string)
@@ -402,7 +425,7 @@ export function buildBrowserTools(socketPath: string, windowId: string): McpTool
       handler: async (args) => {
         const params: Record<string, string> = {}
         if (args.path) params.path = String(args.path)
-        const { path } = await callJson(socketPath, windowId, '/save-pdf', params)
+        const { path } = await callJson('/save-pdf', withTab(params, args))
         return `PDF saved to ${path as string}`
       },
     },
@@ -414,8 +437,8 @@ export function buildBrowserTools(socketPath: string, windowId: string): McpTool
         'More useful than HTML for understanding page structure and deciding what to interact with, ' +
         'and far more compact than a screenshot for complex UIs. Truncated at 300 nodes.',
       inputSchema: { type: 'object', properties: {} },
-      handler: async () => {
-        const { tree } = await callJson(socketPath, windowId, '/accessibility-tree')
+      handler: async (args) => {
+        const { tree } = await callJson('/accessibility-tree', withTab({}, args))
         return (tree as string) || '(empty tree)'
       },
     },
@@ -427,8 +450,8 @@ export function buildBrowserTools(socketPath: string, windowId: string): McpTool
         'days until expiry (negative = already expired), and the SHA-256 fingerprint. ' +
         'Only works on HTTPS pages — navigate first, then call this.',
       inputSchema: { type: 'object', properties: {} },
-      handler: async () => {
-        const info = await callJson(socketPath, windowId, '/check-certificate')
+      handler: async (args) => {
+        const info = await callJson('/check-certificate', withTab({}, args))
         const { subject, issuer, validFrom, validTo, isExpired, daysUntilExpiry, fingerprint256 } = info as {
           subject: string; issuer: string; validFrom: string; validTo: string
           isExpired: boolean; daysUntilExpiry: number; fingerprint256: string
@@ -466,7 +489,7 @@ export function buildBrowserTools(socketPath: string, windowId: string): McpTool
       },
       handler: async (args) => {
         const headers = (args.headers ?? {}) as Record<string, string>
-        await callJson(socketPath, windowId, '/set-extra-headers', { headers: JSON.stringify(headers) })
+        await callJson('/set-extra-headers', withTab({ headers: JSON.stringify(headers) }, args))
         const count = Object.keys(headers).length
         return count === 0 ? 'Extra headers cleared.' : `${count} header(s) set: ${Object.keys(headers).join(', ')}`
       },
@@ -487,7 +510,7 @@ export function buildBrowserTools(socketPath: string, windowId: string): McpTool
       handler: async (args) => {
         const params: Record<string, string> = {}
         if (args.clear) params.clear = '1'
-        const { log } = await callJson(socketPath, windowId, '/network-log', params)
+        const { log } = await callJson('/network-log', withTab(params, args))
         if (!log.length) return 'No network requests captured yet.'
         return (log as Array<{ method: string; status: number; type: string; url: string; startedAt: number }>)
           .map((e) => `[${e.method} ${e.status}] [${e.type}] ${e.url}`)
@@ -495,4 +518,55 @@ export function buildBrowserTools(socketPath: string, windowId: string): McpTool
       },
     },
   ]
+
+  tools.push(
+    {
+      name: 'browser_open_tab',
+      description:
+        'Open a new browser tab of your own in vIDE, owned by you, and return its tabId. When several ' +
+        'subagents will use the browser at the same time, call browser_open_tab once per subagent and give ' +
+        'each subagent its tabId to pass on every browser call (browser_navigate, browser_screenshot, ' +
+        'browser_click, ...), so they do not drive each other\'s pages. A vide-agent sub-agent automatically ' +
+        'gets its own tab and needs no tabId. These tabs are what the user watches in vIDE\'s Agent Meet ' +
+        '(also called Meet mode or the QA view): one view-only tile per tab, live, side by side. When the user ' +
+        'asks to QA, test or check something in vIDE with several agents, or to use Meet mode, this is the ' +
+        'tool. At most 6 agent tabs per main session; a tab nobody uses for 10 minutes is closed, and all of ' +
+        'a session\'s tabs close when the session ends or restarts. Pass isolated: true for a tab with its own empty cookies and storage ' +
+        '(to test as a different user); by default tabs share the browser\'s logins.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          label: { type: 'string', description: 'Short name for the tab, e.g. "Checkout" or "Login flow"' },
+          isolated: { type: 'boolean', description: 'Give the tab its own in-memory cookies and storage (default false)' },
+        },
+        required: ['label'],
+      },
+      handler: async (args) => {
+        const params: Record<string, string> = { label: String(args.label) }
+        if (args.isolated) params.isolated = '1'
+        const { tabId } = await callJson('/open-tab', params)
+        return `Opened tab ${tabId as string}. Pass tabId "${tabId as string}" on every browser call that should use it.`
+      },
+    },
+    {
+      name: 'browser_close_tab',
+      description: 'Close a tab opened with browser_open_tab once its work is done.',
+      inputSchema: {
+        type: 'object',
+        properties: { tabId: { type: 'string', description: 'Tab ID returned by browser_open_tab' } },
+        required: ['tabId'],
+      },
+      handler: async (args) => {
+        await callJson('/close-tab', { tabId: String(args.tabId) })
+        return `Closed tab ${String(args.tabId)}.`
+      },
+    }
+  )
+
+  const NO_TAB_ID = new Set(['browser_list_tabs', 'browser_use_tab', 'browser_release_tab', 'browser_open_tab', 'browser_close_tab'])
+  return tools.map((tool) =>
+    NO_TAB_ID.has(tool.name)
+      ? tool
+      : { ...tool, inputSchema: { ...tool.inputSchema, properties: { ...(tool.inputSchema.properties as object), tabId: TAB_ID_PROPERTY } } }
+  )
 }

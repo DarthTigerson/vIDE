@@ -54,7 +54,7 @@ export const useClosedHistoryStore = create<{
 function closedItem(path: string, closedAt: number): ClosedItem | null {
   const file = fileBehindTab(path)
   if (file) return { kind: 'file', path: file, closedAt }
-  if (!isBrowserTab(path) || getBrowserId(path) === CLAUDE_BROWSER_ID) return null
+  if (!isBrowserTab(path) || getBrowserId(path) === CLAUDE_BROWSER_ID || getBrowserId(path).startsWith('agent:')) return null
   // Still there: BrowserTab drops its state when it unmounts, after this.
   const page = useBrowserStore.getState().tabs[getBrowserId(path)]
   return page?.url ? { kind: 'page', url: page.url, title: page.title, closedAt } : null
