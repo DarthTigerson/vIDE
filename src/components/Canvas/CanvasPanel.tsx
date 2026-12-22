@@ -139,12 +139,6 @@ export function CanvasPanel({ open = true }: { open?: boolean }) {
             </button>
           ))}
         </div>
-        <HeaderButton
-          label={sort === 'recent' ? 'Sort: Recent' : 'Sort: Title'}
-          onClick={() => setSort(sort === 'recent' ? 'title' : 'recent')}
-        >
-          <path d="M7 4v16M7 20l-3-3M7 20l3-3M17 20V4M17 4l-3 3M17 4l3 3" strokeLinecap="round" strokeLinejoin="round" />
-        </HeaderButton>
       </div>
       <div className="px-3 py-2 border-b border-border shrink-0 flex flex-col gap-2">
         <div className="relative">
