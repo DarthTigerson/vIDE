@@ -5,7 +5,8 @@ import { MenuButton, MenuDivider } from '@/components/ui/MenuItems'
 import { formatRelativeTime } from '@/components/Browser/formatRelativeTime'
 import { useCoverNativeViews } from '@/lib/nativeViewCover'
 import { useCanvasThumbnail } from '@/lib/canvasThumbnail'
-import { KIND_BADGE } from './canvasKind'
+import { KIND_BADGE, KIND_TEXT } from './canvasKind'
+import { Select } from '@/components/ui/Select'
 import { activeCanvasId, openCanvasInCanvasTab, shareCanvasInCanvasTab } from '@/lib/canvasTab'
 import { useBrowserStore } from '@/stores/browserStore'
 import { useEditorStore } from '@/stores/editorStore'
@@ -19,7 +20,7 @@ import type { CanvasListItem } from '@/types/api'
 const REFRESH_MS = 10_000
 
 const KIND_FILTERS: { id: CanvasKindFilter; label: string }[] = [
-  { id: 'all', label: 'All' },
+  { id: 'all', label: 'All canvases' },
   { id: 'board', label: 'Boards' },
   { id: 'page', label: 'Pages' },
   { id: 'deck', label: 'Decks' },
@@ -57,11 +58,9 @@ export function CanvasPanel({ open = true }: { open?: boolean }) {
   const loaded = useCanvasStore((s) => s.loaded)
   const query = useCanvasStore((s) => s.query)
   const kind = useCanvasStore((s) => s.kind)
-  const sort = useCanvasStore((s) => s.sort)
   const load = useCanvasStore((s) => s.load)
   const setQuery = useCanvasStore((s) => s.setQuery)
   const setKind = useCanvasStore((s) => s.setKind)
-  const setSort = useCanvasStore((s) => s.setSort)
   const view = useCanvasStore((s) => s.view)
   const setView = useCanvasStore((s) => s.setView)
   const [menu, setMenu] = useState<{ x: number; y: number; canvas: CanvasListItem } | null>(null)
@@ -84,8 +83,9 @@ export function CanvasPanel({ open = true }: { open?: boolean }) {
     }
   }, [open, projectRoot, load])
 
-  const { pinned, rest, total } = selectCanvasSections(items, projectRoot, query, kind, sort)
+  const { pinned, rest, total } = selectCanvasSections(items, projectRoot, query, kind, 'recent')
   const name = projectRoot ? projectName(projectRoot) : ''
+  const kindCounts = countKinds(items, projectRoot)
   const filtering = query.trim() !== '' || kind !== 'all'
 
   function confirmDelete(c: CanvasListItem) {
@@ -160,22 +160,19 @@ export function CanvasPanel({ open = true }: { open?: boolean }) {
             </button>
           )}
         </div>
-        <div className="flex h-7 rounded-sm border border-border bg-bg p-0.5" role="group" aria-label="Filter by kind">
-          {KIND_FILTERS.map((f) => (
-            <button
-              key={f.id}
-              type="button"
-              aria-pressed={kind === f.id}
-              onClick={() => setKind(f.id)}
-              className={[
-                'flex-1 rounded-[2px] text-[11px] transition-colors',
-                kind === f.id ? 'bg-accent/15 text-accent font-medium' : 'text-fg-muted hover:text-fg hover:bg-white/5',
-              ].join(' ')}
-            >
-              {f.label}
-            </button>
-          ))}
-        </div>
+        <Select
+          field
+          ariaLabel="Filter by kind"
+          value={kind}
+          onChange={(v) => setKind(v as CanvasKindFilter)}
+          options={KIND_FILTERS.map((f) => ({
+            value: f.id,
+            label: f.label,
+            icon: <KindIcon kind={f.id} />,
+            // Picked: "3 of 5", so a filtered list never reads as the whole list.
+            hint: f.id === kind && f.id !== 'all' ? `${kindCounts[f.id]} of ${total}` : String(kindCounts[f.id]),
+          }))}
+        />
       </div>
       <div className="flex-1 min-h-0 overflow-y-auto">
         {loaded && total === 0 ? (
@@ -222,28 +219,37 @@ export function CanvasPanel({ open = true }: { open?: boolean }) {
   )
 }
 
+function countKinds(items: CanvasListItem[], projectRoot: string | null): Record<CanvasKindFilter, number> {
+  const counts = { all: 0, board: 0, page: 0, deck: 0 }
+  for (const c of items) {
+    if (!projectRoot || c.projectRoot !== projectRoot) continue
+    counts.all++
+    counts[c.kind]++
+  }
+  return counts
+}
+
+const KIND_ICON_PATH: Record<CanvasKindFilter, string> = {
+  all: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
+  board: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
+  page: 'M6 3h9l3 3v15H6zM9 10h6M9 14h6',
+  deck: 'M3 6h14v10H3zM7 20h14V10',
+}
+
+function KindIcon({ kind }: { kind: CanvasKindFilter }) {
+  return (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true" className={`shrink-0 ${KIND_TEXT[kind]}`}>
+      <path d={KIND_ICON_PATH[kind]} />
+    </svg>
+  )
+}
+
 function SectionHeading({ title, count }: { title: string; count: number }) {
   return (
     <div className="px-3 pt-2.5 pb-1.5 flex items-center gap-2 text-[0.6875rem] font-semibold uppercase tracking-wider text-fg-muted">
       {title}
       <span className="px-1.5 rounded-full bg-border text-fg-muted font-medium tracking-normal">{count}</span>
     </div>
-  )
-}
-
-function HeaderButton({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
-  return (
-    <button
-      type="button"
-      title={label}
-      aria-label={label}
-      onClick={onClick}
-      className="w-6 h-6 rounded-sm flex items-center justify-center text-fg-subtle hover:text-fg hover:bg-white/5"
-    >
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-        {children}
-      </svg>
-    </button>
   )
 }
 

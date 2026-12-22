@@ -72,10 +72,16 @@ describe('CanvasPanel', () => {
   it('filters by kind and by search', async () => {
     render(<CanvasPanel />)
     await screen.findByText('Pricing page')
-    fireEvent.click(screen.getByRole('button', { name: 'Decks' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Filter by kind' }))
+    expect(screen.getByRole('option', { name: /Pages/ })).toHaveTextContent('Pages1')
+    fireEvent.click(screen.getByRole('option', { name: /Decks/ }))
     expect(screen.queryByText('Pricing page')).toBeNull()
     expect(screen.getByText('Launch deck')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'All' }))
+    // Picked, the dropdown says how much of the project it shows.
+    expect(screen.getByRole('button', { name: 'Filter by kind' })).toHaveTextContent('Decks1 of 3')
+    fireEvent.click(screen.getByRole('button', { name: 'Filter by kind' }))
+    fireEvent.click(screen.getByRole('option', { name: /All canvases/ }))
+    expect(screen.getByRole('button', { name: 'Filter by kind' })).toHaveTextContent('All canvases3')
     fireEvent.change(screen.getByLabelText('Search canvases'), { target: { value: 'logo' } })
     expect(screen.queryByText('Launch deck')).toBeNull()
     expect(screen.getByText('Logo options')).toBeInTheDocument()
@@ -102,15 +108,6 @@ describe('CanvasPanel', () => {
     expect(screen.getByRole('button', { name: 'One a row' })).toHaveAttribute('aria-pressed', 'true')
     fireEvent.click(screen.getByText('Pricing page').closest('button')!)
     expect(openCanvas).toHaveBeenCalledWith('aaaaaaaaaaa1')
-  })
-
-  it('toggles the sort', async () => {
-    render(<CanvasPanel />)
-    await screen.findByText('Pricing page')
-    fireEvent.click(screen.getByRole('button', { name: 'Sort: Recent' }))
-    expect(useCanvasStore.getState().sort).toBe('title')
-    expect(screen.getByRole('button', { name: 'Sort: Title' })).toBeInTheDocument()
-    useCanvasStore.getState().setSort('recent')
   })
 
   it('right-click: pin, share and delete with a confirm', async () => {
