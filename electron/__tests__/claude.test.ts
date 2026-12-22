@@ -807,9 +807,16 @@ describe('ClaudeManager codex sessions', () => {
         expect(env.VIDE_CODEX_CANVAS_ARGS).toBe('mcp_servers.vide-canvas.args=["/out/canvasMcpServer.js"]')
         expect(env.VIDE_CODEX_CANVAS_ENV).toContain('VIDE_CANVAS_DATA_DIR="/data"')
       }
-      expect(spawnCodex('claude').command).not.toContain('VIDE_CODEX_CANVAS')
+      const claude = spawnCodex('claude')
+      expect(claude.command).not.toContain('VIDE_CODEX_CANVAS')
+      // Per launch for Claude too; it takes several values, so a flag must follow, never a positional.
+      expect(claude.command).toMatch(/^claude --mcp-config "\$VIDE_CANVAS_MCP_CONFIG"( --|$)/)
+      const server = JSON.parse(claude.env.VIDE_CANVAS_MCP_CONFIG).mcpServers['vide-canvas']
+      expect(server).toMatchObject({ type: 'stdio', command: '/vide', args: ['/out/canvasMcpServer.js'] })
+      expect(server.env.VIDE_CANVAS_DATA_DIR).toBe('/data')
       setCanvasEnabled(false)
       expect(spawnCodex('codex').command).not.toContain('VIDE_CODEX_CANVAS')
+      expect(spawnCodex('claude').command).not.toContain('--mcp-config')
     } finally {
       setCanvasEnabled(false)
     }

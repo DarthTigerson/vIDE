@@ -32,9 +32,8 @@ export const useCanvasMcpStore = create<CanvasMcpStore>((set) => ({
   },
 }))
 
-// Sync Claude's user config with the stored toggle state on every app start.
-// Prevents the MCP server from remaining registered across sessions when the
-// toggle is off (e.g. after a crash or first-run before the user ever toggled).
+// Tells main the stored state on every app start: main hands vide-canvas to
+// each Claude and Codex session it starts while this is on (canvas/agents.ts).
 Promise.resolve().then(() => {
   // Imported (via bridgeStore) by node-env tests too, where there's no preload API.
   if (typeof window === 'undefined' || !window.api?.canvasMcpEnable) return

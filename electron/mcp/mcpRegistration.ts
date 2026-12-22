@@ -250,52 +250,14 @@ function canvasMcpScriptPath(): string {
   return join(__dirname, 'canvasMcpServer.js')
 }
 
-// The window id and shim socket the server needs come from the CLI's
-// inherited env (as for vide-browser), so only the data dir is registered.
-export async function enableCanvasMcp(): Promise<void> {
-  const claudeBin = await resolveClaudeBinary()
-  try { await runClaude(claudeBin, ['mcp', 'remove', CANVAS_MCP_SERVER_NAME, '--scope', 'user']) } catch { /* not registered */ }
-  try {
-    await runClaude(claudeBin, [
-      'mcp',
-      'add',
-      CANVAS_MCP_SERVER_NAME,
-      '--scope',
-      'user',
-      '-e',
-      `VIDE_CANVAS_DATA_DIR=${app.getPath('userData')}`,
-      '-e',
-      'ELECTRON_RUN_AS_NODE=1',
-      '--',
-      process.execPath,
-      canvasMcpScriptPath(),
-    ])
-  } catch (err) {
-    const msg = ((err as { stderr?: string }).stderr ?? '') + ((err as Error).message ?? '')
-    if (!msg.includes('already exists')) throw err
-  }
-}
-
-export async function disableCanvasMcp(): Promise<void> {
-  try {
-    const claudeBin = await resolveClaudeBinary()
-    await runClaude(claudeBin, ['mcp', 'remove', CANVAS_MCP_SERVER_NAME, '--scope', 'user'])
-  } catch {
-    // ignore
-  }
-}
-
+// Unlike the other servers, vide-canvas is never registered in Claude Code's
+// user config: claude.ts and Codex get it per launch (canvas/agents.ts), so it
+// exists only in sessions vIDE starts (it needs their window to open pages),
+// works in the isolated dev profile, and follows the switch at once.
 export function registerCanvasMcpHandlers(): void {
   configureCanvasLaunch({ dataDir: app.getPath('userData'), scriptPath: canvasMcpScriptPath(), execPath: process.execPath })
-  // The switch also decides what Codex and the chat view get at their next start.
-  ipcMain.handle('canvas:mcp:enable', () => {
-    setCanvasEnabled(true)
-    return enableCanvasMcp()
-  })
-  ipcMain.handle('canvas:mcp:disable', () => {
-    setCanvasEnabled(false)
-    return disableCanvasMcp()
-  })
+  ipcMain.handle('canvas:mcp:enable', () => setCanvasEnabled(true))
+  ipcMain.handle('canvas:mcp:disable', () => setCanvasEnabled(false))
 }
 
 function browserMcpScriptPath(): string {

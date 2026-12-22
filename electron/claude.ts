@@ -11,7 +11,7 @@ import { SubagentTracker } from './subagents'
 import { REFUSAL_MAX_OUTPUT, refusedBackgroundSession } from './backgroundSession'
 import { isMultiRepoProject, MULTI_REPO_PATHS_PROMPT } from './multiRepoPaths'
 import { CHAT_FLAGS, ClaudeChat } from './claudeChat'
-import { chatViewPrompt, CODEX_CANVAS_FLAGS, codexCanvasConfig } from './canvas/agents'
+import { chatViewPrompt, CLAUDE_CANVAS_FLAGS, claudeCanvasConfig, CODEX_CANVAS_FLAGS, codexCanvasConfig } from './canvas/agents'
 import { ChatImageStore } from './chatImages'
 import { lastSession, listSessions, sessionsDir, type SavedSession } from './claudeSessions'
 import { isTrustedFolder } from './claudeTrust'
@@ -367,6 +367,8 @@ export class ClaudeManager {
         ...(chat && !codex ? [chatViewPrompt()] : []),
       ].join('\n\n')
       const codexCanvas = codex ? codexCanvasConfig(shimEnv) : null
+      const claudeCanvas = codex ? null : claudeCanvasConfig(shimEnv)
+      if (claudeCanvas) baseCommand += ` ${CLAUDE_CANVAS_FLAGS}`
       if (!codex && Object.keys(settings).length > 0) baseCommand += ` --settings '${JSON.stringify(settings)}'`
       if (rocky) baseCommand += ` ${ROCKY_FLAGS}`
       else if (rockyCodex) baseCommand += ` ${ROCKY_CODEX_FLAGS}`
@@ -386,6 +388,7 @@ export class ClaudeManager {
         ...(!rocky && !codex && prompts ? { VIDE_SYSTEM_PROMPT: prompts } : {}),
         ...(task ? { VIDE_CODEX_TASK: task, VIDE_SUB_AGENT: '1' } : {}),
         ...codexCanvas,
+        ...claudeCanvas,
       }
       if (chat) {
         this.startChat(win, inst, instanceId, { shell, command, cwd, env, sessionFile })

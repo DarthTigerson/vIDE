@@ -94,10 +94,12 @@ Vite.
 open in a vIDE browser tab. It exists because Claude Code's own `Artifact`
 tool is missing in the chat view: the CLI only offers it to sessions it
 thinks have an interactive UI, and `-p` is not one. The `canvas_*` tools live
-in `electron/mcp/canvasTools.ts`, reached by Claude through the
-`vide-canvas` MCP server, by Codex through the same server passed per launch
-as `-c mcp_servers.vide-canvas.*` (never written to `~/.codex/config.toml`),
-and by Bridge/llama in-process (the `'canvas'` tool group). Claude in the
+in `electron/mcp/canvasTools.ts`. Claude and Codex get the `vide-canvas` MCP
+server per launch, never through their global config: `--mcp-config` for
+Claude, `-c mcp_servers.vide-canvas.*` for Codex (`electron/canvas/agents.ts`),
+so it exists only in sessions vIDE starts and also in the isolated dev
+profile. Bridge/llama call the same tools in-process (the `'canvas'` tool
+group). Claude in the
 terminal view still uses its own `Artifact` when asked for an artifact; the
 chat view is told it has none and to use Canvas and say so
 (`electron/canvas/agents.ts`). Storage is `userData/canvas/<id>/` (`electron/canvas/store.ts`, all
