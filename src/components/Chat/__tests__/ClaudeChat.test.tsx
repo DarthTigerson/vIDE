@@ -283,5 +283,7 @@ it('runs Compact and Clear in the chat', () => {
   open()
   useClaudeStore.getState().compact()
   expect(api.claudeChatSend).toHaveBeenCalledWith(ID, '/compact', [])
+  useClaudeStore.getState().clearContext()
+  expect(api.claudeChatSend).toHaveBeenCalledWith(ID, '/clear', [])
   expect(api.claudeWrite).not.toHaveBeenCalled()
 })
