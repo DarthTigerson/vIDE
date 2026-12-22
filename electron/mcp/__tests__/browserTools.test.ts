@@ -169,3 +169,79 @@ describe('browserTools', () => {
     )
   })
 })
+
+describe('browserTools — per-agent tabs', () => {
+  let dir: string
+  let socketPath: string
+  let server: Server | undefined
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'vide-browsertools-test-'))
+    socketPath = join(dir, 'bridge.sock')
+  })
+
+  afterEach(() => {
+    server?.close()
+    server = undefined
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('sends the instance id header only when there is one', async () => {
+    const seen: Array<string | undefined> = []
+    server = startFakeBridge(socketPath, (req, res) => {
+      seen.push(req.headers['x-vide-instance-id'] as string | undefined)
+      res.end(JSON.stringify({ ok: true }))
+    })
+    await findTool(buildBrowserTools(socketPath, '5', 'inst-1'), 'browser_get_url').handler({})
+    await findTool(buildBrowserTools(socketPath, '5'), 'browser_get_url').handler({})
+    expect(seen).toEqual(['inst-1', undefined])
+  })
+
+  it('gives every page tool an optional tabId and forwards it, but not the tab-management tools', async () => {
+    const tools = buildBrowserTools(socketPath, '5')
+    const exempt = ['browser_list_tabs', 'browser_use_tab', 'browser_release_tab', 'browser_open_tab', 'browser_close_tab']
+    for (const tool of tools) {
+      const props = (tool.inputSchema as any).properties
+      const required = ((tool.inputSchema as any).required ?? []) as string[]
+      if (exempt.includes(tool.name)) {
+        if (tool.name !== 'browser_close_tab') expect(props.tabId).toBeUndefined()
+      } else {
+        expect(props.tabId, tool.name).toMatchObject({ type: 'string' })
+        expect(required).not.toContain('tabId')
+      }
+    }
+
+    let seenBody = ''
+    server = startFakeBridge(socketPath, (_req, res, body) => {
+      seenBody = body
+      res.end(JSON.stringify({ ok: true }))
+    })
+    await findTool(tools, 'browser_navigate').handler({ url: 'https://example.com', tabId: 'agent:abc' })
+    expect(new URLSearchParams(seenBody).get('tabId')).toBe('agent:abc')
+    await findTool(tools, 'browser_navigate').handler({ url: 'https://example.com' })
+    expect(new URLSearchParams(seenBody).has('tabId')).toBe(false)
+  })
+
+  it('browser_open_tab posts label and isolated, and returns the tab id; browser_close_tab posts the id', async () => {
+    const seen: Array<{ path: string; body: string }> = []
+    server = startFakeBridge(socketPath, (req, res, body) => {
+      seen.push({ path: req.url ?? '', body })
+      res.end(JSON.stringify({ tabId: 'agent:abc123', ok: true }))
+    })
+    const tools = buildBrowserTools(socketPath, '5')
+    const opened = await findTool(tools, 'browser_open_tab').handler({ label: 'Login flow', isolated: true })
+    expect(String(opened)).toContain('agent:abc123')
+    await findTool(tools, 'browser_close_tab').handler({ tabId: 'agent:abc123' })
+    expect(seen[0].path).toBe('/open-tab')
+    expect(Object.fromEntries(new URLSearchParams(seen[0].body))).toEqual({ label: 'Login flow', isolated: '1' })
+    expect(seen[1].path).toBe('/close-tab')
+    expect(new URLSearchParams(seen[1].body).get('tabId')).toBe('agent:abc123')
+  })
+
+  it('tells Claude to open one tab per subagent', () => {
+    const tools = buildBrowserTools(socketPath, '5')
+    for (const name of ['browser_navigate', 'browser_open_tab']) {
+      expect(findTool(tools, name).description).toContain('browser_open_tab once per subagent')
+    }
+  })
+})

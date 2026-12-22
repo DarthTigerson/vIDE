@@ -2,6 +2,7 @@ import { BrowserWindow, WebContentsView, ipcMain, session } from 'electron'
 import { X509Certificate } from 'crypto'
 import { saveBrowserScreenshot } from './browserScreenshots'
 import { readPageInfo } from './browserPageInfo'
+import { CLAUDE_TAB_ID, isAgentTabId } from './agentTabs'
 
 // Guest pages share this dedicated partition with each other (so cookies/logins
 // persist across browser tabs like normal browser tabs would) but NOT with the
@@ -122,10 +123,11 @@ interface Entry {
   networkLog: NetworkLogEntry[]
 }
 
-// Reserved browser-view id for the single tab the vide-browser MCP server
-// (VIDE-53) drives on Claude's behalf — never one of the user's own tabs,
-// which are addressed by the path-like ids buildBrowserPath generates.
-export const CLAUDE_TAB_ID = 'claude-controlled'
+// CLAUDE_TAB_ID is the reserved browser-view id for the tab the vide-browser
+// MCP server (VIDE-53) drives on Claude's behalf — never one of the user's own
+// tabs, which are addressed by the path-like ids buildBrowserPath generates.
+// Other agents' tabs have `agent:` ids (agentTabs.ts) and are driven the same way.
+export { CLAUDE_TAB_ID }
 const MAX_CONSOLE_LOGS = 200
 const MAX_NETWORK_LOG = 100
 
@@ -272,7 +274,7 @@ export class BrowserViewManager {
     return this.viewsByWindow.get(winId)?.get(id)?.view
   }
 
-  private create(win: BrowserWindow, id: string, url: string): number | null {
+  private create(win: BrowserWindow, id: string, url: string, isolated = false): number | null {
     const entries = this.entriesFor(win.id)
     const existing = entries.get(id)
     if (existing) return existing.view.webContents.id
@@ -282,7 +284,9 @@ export class BrowserViewManager {
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: true,
-        session: getBrowserSession(),
+        // An isolated agent tab gets its own in-memory session (no `persist:`
+        // prefix), unique per tab, so its cookies and storage stay separate.
+        ...(isolated ? { partition: `vide-agent-${id.replace(/[^A-Za-z0-9_-]/g, '')}` } : { session: getBrowserSession() }),
       },
     })
     view.webContents.loadURL(url)
@@ -298,7 +302,7 @@ export class BrowserViewManager {
     this.wireEvents(win, id, view)
     win.contentView.addChildView(view)
     this.entriesFor(win.id).set(id, { view, attached: true, loadError: null, mobileMode: false, consoleLogs: [], networkLog: [] })
-    if (id === CLAUDE_TAB_ID) this.attachNetworkDebugger(win.id, id, view.webContents)
+    if (id === CLAUDE_TAB_ID || isAgentTabId(id)) this.attachNetworkDebugger(win.id, id, view.webContents)
   }
 
   // A window the page opened itself (window.open, target="_blank"). Chromium
@@ -609,12 +613,42 @@ export class BrowserViewManager {
     }
   }
 
+  // Any `agent:` tab is created and driven the same way as the Claude tab:
+  // created on its first navigate (or by browser_open_tab, at about:blank), and
+  // shown in the browser panel as an ordinary tab titled with its label. The
+  // renderer is told with the tab id and label; the Claude tab's message keeps
+  // its url-only shape.
+  async navigateAgentTab(winId: number, tabId: string, url: string, opts: { label?: string; isolated?: boolean } = {}): Promise<void> {
+    if (tabId === CLAUDE_TAB_ID) return this.navigateClaudeTab(winId, url)
+    const win = BrowserWindow.fromId(winId)
+    if (!win || win.isDestroyed()) throw new Error(`vIDE window ${winId} not found`)
+
+    if (!this.get(winId, tabId)) {
+      this.create(win, tabId, url, opts.isolated)
+      win.webContents.send('browser:open-claude-tab', url, tabId, opts.label)
+    } else {
+      await this.claudeTabWebContents(winId, tabId).loadURL(url)
+    }
+  }
+
+  // Closes an agent tab's view and its entry in the browser panel's tab strip.
+  closeAgentTab(winId: number, tabId: string): void {
+    const win = BrowserWindow.fromId(winId)
+    if (!win || win.isDestroyed() || !this.get(winId, tabId)) return
+    this.destroy(win, tabId)
+    // destroy() drops the entry first, so the view's own `destroyed` handler
+    // stays quiet; tell the renderer to close the tab.
+    this.sendEvent(win, tabId, { type: 'closed-by-page' })
+  }
+
   private claudeTabWebContents(winId: number, tabId = CLAUDE_TAB_ID): Electron.WebContents {
     const wc = this.get(winId, tabId)?.webContents
     if (!wc) throw new Error(
       tabId === CLAUDE_TAB_ID
         ? 'No Claude-controlled tab open for this window yet — call browser_navigate first'
-        : `Tab "${tabId}" not found — use browser_list_tabs to see open tabs`
+        : isAgentTabId(tabId)
+          ? `Tab "${tabId}" has no page yet — call browser_navigate with this tabId first`
+          : `Tab "${tabId}" not found — use browser_list_tabs to see open tabs`
     )
     return wc
   }
@@ -840,7 +874,7 @@ export class BrowserViewManager {
     if (!entries) return []
     const result: Array<{ id: string; url: string; title: string }> = []
     for (const [id, entry] of entries) {
-      if (id === CLAUDE_TAB_ID) continue
+      if (id === CLAUDE_TAB_ID || isAgentTabId(id)) continue
       const wc = entry.view.webContents
       // A page that closes itself (window.close()) destroys its webContents
       // without going through destroy(), leaving a stale entry whose

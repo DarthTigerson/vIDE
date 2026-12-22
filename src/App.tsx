@@ -367,14 +367,17 @@ export default function App() {
   // drives on Claude's behalf (VIDE-53) — main process already created and
   // navigated the underlying view by the time this fires; this just surfaces
   // it in the tab strip, same as any other tab, so the user can watch.
-  function openClaudeBrowserTab(url: string) {
+  // An agent's own tab (browser_open_tab / a sub-agent) arrives with its `agent:`
+  // id and label; the Claude tab sends only the url.
+  function openClaudeBrowserTab(url: string, tabId = CLAUDE_BROWSER_ID, label?: string) {
     // Seed the store with the URL main just loaded, before the tab (and so
     // BrowserTab) mounts. Without it
     // BrowserTab would mount with an empty url, skip creating/registering the
     // native view it already has, and silently swallow the first manual
     // navigation the user types into that tab's address bar.
-    useBrowserStore.getState().ensureTab(CLAUDE_BROWSER_ID, url)
-    useEditorStore.getState().openTab({ path: buildBrowserPath(CLAUDE_BROWSER_ID), content: '', dirty: false })
+    useBrowserStore.getState().ensureTab(tabId, url)
+    if (label) useBrowserStore.getState().updateTab(tabId, { title: label })
+    useEditorStore.getState().openTab({ path: buildBrowserPath(tabId), content: '', dirty: false })
   }
 
   const sidebarPercent = remToPercent(clampRem(sidebarRem, SIDEBAR_PANEL, groupPx, rootPx), groupPx, rootPx)
@@ -809,8 +812,8 @@ export default function App() {
   }, [])
 
   useEffect(() => {
-    return window.api.onOpenClaudeBrowserTab((url) => {
-      openClaudeBrowserTab(url)
+    return window.api.onOpenClaudeBrowserTab((url, tabId, label) => {
+      openClaudeBrowserTab(url, tabId, label)
     })
   }, [])
 

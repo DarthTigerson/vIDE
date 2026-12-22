@@ -391,7 +391,7 @@ declare global {
       // Claude or Codex waits for the user's permission.
       onClaudeApproval: (cb: (instanceId: string) => void) => () => void
       onBrowserOpenExternalUrl: (cb: (url: string) => void) => () => void
-      onOpenClaudeBrowserTab: (cb: (url: string) => void) => () => void
+      onOpenClaudeBrowserTab: (cb: (url: string, tabId?: string, label?: string) => void) => () => void
 
       onMenuOpenProject: (cb: () => void) => () => void
       getInitialProject: () => Promise<string | null>

@@ -66,6 +66,11 @@ function postOpen(socketPath: string, windowId: string, url: string): Promise<Js
 function fakeBrowserViews() {
   return {
     navigateClaudeTab: vi.fn(async () => {}),
+    navigateAgentTab: vi.fn(async () => {}),
+    navigateUserTab: vi.fn(async () => {}),
+    closeAgentTab: vi.fn(),
+    hasTab: vi.fn(() => true),
+    listUserTabs: vi.fn(() => []),
     captureClaudeTab: vi.fn(async () => ({
       png: Buffer.from('fake-png'),
       imageSize: { width: 650, height: 400 },
@@ -326,6 +331,126 @@ describe('BrowserBridge — Claude tab control routes (VIDE-53)', () => {
     const res = await post(socketPath, '/navigate', { 'X-Vide-Window-Id': '7' }, new URLSearchParams({ url: 'https://example.com' }).toString())
     expect(res.status).toBe(400)
     expect(JSON.parse(res.body)).toEqual({ error: 'vIDE window 7 not found' })
+  })
+})
+
+describe('BrowserBridge — one tab per agent', () => {
+  let userDataDir: string
+  let bridge: BrowserBridge
+  let browserViews: ReturnType<typeof fakeBrowserViews>
+  let socketPath: string
+  let subAgents: Set<string>
+
+  const call = (path: string, params: Record<string, string> = {}, instance?: string, windowId = '7') =>
+    post(socketPath, path, { 'X-Vide-Window-Id': windowId, ...(instance ? { 'X-Vide-Instance-Id': instance } : {}) }, new URLSearchParams(params).toString())
+
+  beforeEach(() => {
+    userDataDir = mkdtempSync(join(tmpdir(), 'vide-browserbridge-test-'))
+    fromIdMock.mockReset()
+    browserViews = fakeBrowserViews()
+    subAgents = new Set()
+    bridge = new BrowserBridge(userDataDir, browserViews as any, (_w, id) => subAgents.has(id))
+    bridge.start()
+    socketPath = join(userDataDir, 'browser-shim.sock')
+  })
+
+  afterEach(() => {
+    bridge.stop()
+    rmSync(userDataDir, { recursive: true, force: true })
+  })
+
+  it('keeps a top-level session on the claude-controlled tab, with or without an instance id', async () => {
+    await call('/navigate', { url: 'https://a.test' }, 'main-1')
+    await call('/navigate', { url: 'https://b.test' })
+    expect(browserViews.navigateClaudeTab).toHaveBeenCalledTimes(2)
+    expect(browserViews.navigateAgentTab).not.toHaveBeenCalled()
+  })
+
+  it('gives a vide-agent sub-agent its own tab, created by its first navigate', async () => {
+    subAgents.add('codex-1')
+    const res = await call('/navigate', { url: 'https://a.test' }, 'codex-1')
+    expect(res.status).toBe(200)
+    expect(browserViews.navigateAgentTab).toHaveBeenCalledWith(7, 'agent:codex-1', 'https://a.test', { label: 'Sub-agent', isolated: false })
+    expect(browserViews.navigateClaudeTab).not.toHaveBeenCalled()
+    await call('/screenshot', {}, 'codex-1')
+    expect(browserViews.captureClaudeTab).toHaveBeenCalledWith(7, 'agent:codex-1')
+  })
+
+  it('/open-tab opens a labelled tab owned by the caller and returns its id; tabId then routes to it', async () => {
+    const res = await call('/open-tab', { label: 'Checkout', isolated: '1' }, 'main-1')
+    const { tabId } = JSON.parse(res.body)
+    expect(tabId).toMatch(/^agent:/)
+    expect(browserViews.navigateAgentTab).toHaveBeenCalledWith(7, tabId, 'about:blank', { label: 'Checkout', isolated: true })
+
+    await call('/navigate', { url: 'https://shop.test', tabId }, 'main-1')
+    expect(browserViews.navigateAgentTab).toHaveBeenLastCalledWith(7, tabId, 'https://shop.test', { label: 'Checkout', isolated: true })
+    await call('/click', { x: '1', y: '2', tabId })
+    expect(browserViews.clickClaudeTab).toHaveBeenCalledWith(7, 1, 2, tabId)
+  })
+
+  it('/open-tab 400s without a label and at the 6-tab limit', async () => {
+    expect((await call('/open-tab')).status).toBe(400)
+    for (let i = 0; i < 6; i++) expect((await call('/open-tab', { label: `t${i}` })).status).toBe(200)
+    const res = await call('/open-tab', { label: 'seventh' })
+    expect(res.status).toBe(400)
+    expect(JSON.parse(res.body).error).toMatch(/6 agent browser tabs/)
+  })
+
+  it('400s on an unknown agent tabId', async () => {
+    const res = await call('/screenshot', { tabId: 'agent:nope' })
+    expect(res.status).toBe(400)
+    expect(JSON.parse(res.body).error).toMatch(/not found/)
+  })
+
+  it('/close-tab closes the view and frees the tab; only open_tab tabs can be closed', async () => {
+    const { tabId } = JSON.parse((await call('/open-tab', { label: 'x' })).body)
+    expect((await call('/close-tab', { tabId: CLAUDE_TAB_ID })).status).toBe(400)
+    expect((await call('/close-tab', { tabId })).status).toBe(200)
+    expect(browserViews.closeAgentTab).toHaveBeenCalledWith(7, tabId)
+    expect((await call('/screenshot', { tabId })).status).toBe(400)
+  })
+
+  it('keeps use_tab per session', async () => {
+    await call('/use-tab', { id: 'user-tab' }, 'a')
+    await call('/navigate', { url: 'https://a.test' }, 'a')
+    await call('/navigate', { url: 'https://b.test' }, 'b')
+    expect(browserViews.navigateUserTab).toHaveBeenCalledTimes(1)
+    expect(browserViews.navigateUserTab).toHaveBeenCalledWith(7, 'user-tab', 'https://a.test')
+    expect(browserViews.navigateClaudeTab).toHaveBeenCalledWith(7, 'https://b.test')
+  })
+
+  it('rejects calls to a held tab', async () => {
+    const { tabId } = JSON.parse((await call('/open-tab', { label: 'x' })).body)
+    bridge.agentTabs.setHeld(7, tabId, true)
+    const res = await call('/screenshot', { tabId })
+    expect(res.status).toBe(400)
+    expect(JSON.parse(res.body).error).toBe('The user has taken over this tab. Wait, or ask the user to give it back.')
+    bridge.agentTabs.setHeld(7, tabId, false)
+    expect((await call('/screenshot', { tabId })).status).toBe(200)
+  })
+
+  it('closeSessionTabs closes the tabs a session owns, and forgets tabs whose view is gone', async () => {
+    const mine = JSON.parse((await call('/open-tab', { label: 'a' }, 'a')).body).tabId
+    const theirs = JSON.parse((await call('/open-tab', { label: 'b' }, 'b')).body).tabId
+    bridge.closeSessionTabs(7, 'a')
+    expect(browserViews.closeAgentTab).toHaveBeenCalledWith(7, mine)
+    expect(browserViews.closeAgentTab).not.toHaveBeenCalledWith(7, theirs)
+
+    browserViews.hasTab.mockImplementation(((_w: number, id: string) => id !== theirs) as any)
+    await call('/screenshot')
+    expect(bridge.agentTabs.list(7)).toEqual([])
+  })
+
+  it('sweepIdleTabs closes tabs that open_tab made and nobody used', async () => {
+    const { tabId } = JSON.parse((await call('/open-tab', { label: 'x' })).body)
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(Date.now() + 11 * 60 * 1000)
+      bridge.sweepIdleTabs()
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(browserViews.closeAgentTab).toHaveBeenCalledWith(7, tabId)
   })
 })
 

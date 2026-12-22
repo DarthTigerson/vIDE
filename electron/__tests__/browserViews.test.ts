@@ -610,3 +610,55 @@ describe('BrowserViewManager page failures', () => {
     expect(failures()).toHaveLength(2)
   })
 })
+
+describe('BrowserViewManager agent tabs', () => {
+  function lastCreatedView() {
+    const created = (WebContentsView as unknown as ReturnType<typeof vi.fn>).mock.results
+    return created[created.length - 1].value
+  }
+
+  it('navigateAgentTab creates an agent: tab on first use, tells the renderer its id and label, then reuses it', async () => {
+    const manager = new BrowserViewManager()
+    const win = fakeWin(40)
+    winsById.set(40, win)
+
+    await manager.navigateAgentTab(40, 'agent:abc', 'about:blank', { label: 'Checkout' })
+    await manager.navigateAgentTab(40, 'agent:abc', 'https://example.com')
+
+    expect(win.contentView.addChildView).toHaveBeenCalledTimes(1)
+    expect(win.webContents.send).toHaveBeenCalledTimes(1)
+    expect(win.webContents.send).toHaveBeenCalledWith('browser:open-claude-tab', 'about:blank', 'agent:abc', 'Checkout')
+    expect(lastCreatedView().webContents.loadURL).toHaveBeenCalledWith('https://example.com')
+    expect(manager.hasTab(40, 'agent:abc')).toBe(true)
+    expect(manager.listUserTabs(40)).toEqual([])
+  })
+
+  it('gives an isolated tab its own in-memory partition and a normal one the shared session', async () => {
+    const manager = new BrowserViewManager()
+    winsById.set(41, fakeWin(41))
+    await manager.navigateAgentTab(41, 'agent:iso', 'about:blank', { isolated: true })
+    const isolated = (WebContentsView as any).mock.calls.at(-1)[0].webPreferences
+    expect(isolated.partition).toMatch(/^vide-agent-/)
+    expect(isolated.partition).not.toContain('persist:')
+    expect(isolated.session).toBeUndefined()
+
+    await manager.navigateAgentTab(41, 'agent:plain', 'about:blank')
+    const shared = (WebContentsView as any).mock.calls.at(-1)[0].webPreferences
+    expect(shared.partition).toBeUndefined()
+    expect(shared.session).toBeDefined()
+  })
+
+  it('closeAgentTab removes the view and tells the renderer to close the tab', async () => {
+    const manager = new BrowserViewManager()
+    const win = fakeWin(42)
+    winsById.set(42, win)
+    await manager.navigateAgentTab(42, 'agent:x', 'about:blank')
+    win.webContents.send.mockClear()
+
+    manager.closeAgentTab(42, 'agent:x')
+
+    expect(manager.hasTab(42, 'agent:x')).toBe(false)
+    expect(win.contentView.removeChildView).toHaveBeenCalledTimes(1)
+    expect(win.webContents.send).toHaveBeenCalledWith('browserView:event', 'agent:x', { type: 'closed-by-page' })
+  })
+})

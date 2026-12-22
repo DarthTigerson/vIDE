@@ -164,6 +164,9 @@ function newInstanceState(): InstanceState {
 export class ClaudeManager {
   private byWindow = new Map<number, WindowState>()
   private agents?: VideAgents
+  // Told when a session's process ends, so what hangs off it (its agent
+  // browser tabs) can be closed.
+  private onSessionEnd?: (windowId: number, instanceId: string) => void
   private images?: ChatImageStore
 
   // sessionDir enables session restore (see SESSION_HOOK_SETTINGS); without
@@ -442,6 +445,7 @@ export class ClaudeManager {
           inst.cwd = undefined
           inst.subagents?.clear()
           this.agents?.handleExit(instanceId)
+          this.onSessionEnd?.(win.id, instanceId)
         }
         clearTimeout(inst.busyTimer)
         inst.busyTimer = undefined
@@ -481,6 +485,7 @@ export class ClaudeManager {
         inst.turnEnded = false
         inst.subagents?.clear()
         this.agents?.handleExit(instanceId)
+        this.onSessionEnd?.(win.id, instanceId)
       },
     })
     inst.chat = chat
@@ -503,6 +508,10 @@ export class ClaudeManager {
   // Set once at startup: the two need each other.
   setAgents(agents: VideAgents): void {
     this.agents = agents
+  }
+
+  setSessionEndHandler(handler: (windowId: number, instanceId: string) => void): void {
+    this.onSessionEnd = handler
   }
 
   // Whether this session may start vIDE sub-agents: a running Claude.
@@ -548,6 +557,7 @@ export class ClaudeManager {
     inst.proc?.kill()
     inst.subagents?.clear()
     state.instances.delete(instanceId)
+    this.onSessionEnd?.(win.id, instanceId)
   }
 
   // Busy is only a guess from output timing (a launch banner or a resize

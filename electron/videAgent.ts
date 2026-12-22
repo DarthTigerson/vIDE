@@ -276,6 +276,11 @@ export class VideAgents {
       : `"${agent.name}" (${id}) was closed before it finished.${output && agent.type === 'terminal' ? `\n\nIts last output:\n${output}` : ''}`)
   }
 
+  // Whether this id is a sub-agent Claude started (vs. a top-level session).
+  isSubAgent(windowId: number, id: string): boolean {
+    return this.agents.get(id)?.windowId === windowId
+  }
+
   // Someone will tell Claude about this one's finished turn.
   isAwaited(id: string): boolean {
     return (this.agents.get(id)?.waiters.size ?? 0) > 0
