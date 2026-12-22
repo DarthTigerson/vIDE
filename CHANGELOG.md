@@ -1,4 +1,13 @@
 # vIDE
+## v0.4.4 (2026-12-22)
+- **Select several files at once**: Cmd-click or Shift-click to select more than one file in the file tree or in Git's Changes and Staged lists. Right-click the selection to cut, copy, copy their paths or move them all to the trash, or in Git to stage them or discard their changes together. Click an empty part of the file tree to clear the selection, and paste there to put files in the project's root folder
+- **Chat view improvements**: code blocks in Claude's replies are now coloured like the editor, with the language named at the top and a copy button. Your messages and Claude's answers have copy buttons under them, and your messages now match the editor's background with an accent outline. Up and Down in the message box bring back your earlier messages, and a draft you were writing is kept when you switch to the terminal and back. Sending a message scrolls to the bottom, and when you scroll up, a button with the scroll position takes you back to the latest reply
+- Selected rows in the file tree no longer change colour on hover
+
+**Bug fixes**
+- Fixed saved scripts and terminal sub-agents sometimes never reporting that their command had finished, when the command read input it was not meant to
+
+
 ## v0.4.3 (2026-12-20)
 - **Chat view for Claude (Beta)**: Claude sessions can now run in vIDE's own chat instead of the terminal. Each step Claude takes has its own icon, edits show as diffs with the number of lines added and removed, and Claude's questions and permission requests come with buttons. Attach, paste or drop in images, and pick the model and permission mode under the message box. The terminal stays the default: turn the chat on in Settings > Claude, or right-click a session and choose Switch to Chat (Beta). You can switch back at any time and keep the conversation
 - **Continue earlier sessions in the chat view**: right-click a session and choose Continue Last Session, or Continue a Session… for a searchable list of the project's earlier conversations. A conversation that is already open is marked, and picking it takes you there
