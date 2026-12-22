@@ -45,13 +45,15 @@ export function chatViewPrompt(): string {
 // while Canvas is off. JSON strings are valid TOML basic strings. The window
 // id and shim socket go in explicitly: Codex does not hand its own
 // environment to MCP servers.
-export function codexCanvasConfig(windowEnv: Record<string, string> | undefined): Record<string, string> | null {
+export function codexCanvasConfig(windowEnv: Record<string, string> | undefined, instanceId?: string): Record<string, string> | null {
   if (!enabled || !launch) return null
   const env: Record<string, string> = { VIDE_CANVAS_DATA_DIR: launch.dataDir, ELECTRON_RUN_AS_NODE: '1' }
   if (windowEnv?.VIDE_WINDOW_ID && windowEnv.VIDE_BROWSER_SHIM_SOCK) {
     env.VIDE_WINDOW_ID = windowEnv.VIDE_WINDOW_ID
     env.VIDE_BROWSER_SHIM_SOCK = windowEnv.VIDE_BROWSER_SHIM_SOCK
   }
+  // Which session published a canvas, so a comment can be sent back to it.
+  if (instanceId) env.VIDE_INSTANCE_ID = instanceId
   const table = Object.entries(env).map(([key, value]) => `${key}=${JSON.stringify(value)}`).join(',')
   return {
     VIDE_CODEX_CANVAS_COMMAND: `mcp_servers.vide-canvas.command=${JSON.stringify(launch.execPath)}`,
@@ -66,13 +68,15 @@ export const CODEX_CANVAS_FLAGS = '-c "$VIDE_CODEX_CANVAS_COMMAND" -c "$VIDE_COD
 
 // Claude's --mcp-config JSON for vide-canvas, or null while Canvas is off.
 // Its window env goes in explicitly too, so the server can open pages.
-export function claudeCanvasConfig(windowEnv: Record<string, string> | undefined): Record<string, string> | null {
+export function claudeCanvasConfig(windowEnv: Record<string, string> | undefined, instanceId?: string): Record<string, string> | null {
   if (!enabled || !launch) return null
   const env: Record<string, string> = { VIDE_CANVAS_DATA_DIR: launch.dataDir, ELECTRON_RUN_AS_NODE: '1' }
   if (windowEnv?.VIDE_WINDOW_ID && windowEnv.VIDE_BROWSER_SHIM_SOCK) {
     env.VIDE_WINDOW_ID = windowEnv.VIDE_WINDOW_ID
     env.VIDE_BROWSER_SHIM_SOCK = windowEnv.VIDE_BROWSER_SHIM_SOCK
   }
+  // Which session published a canvas, so a comment can be sent back to it.
+  if (instanceId) env.VIDE_INSTANCE_ID = instanceId
   const server = { type: 'stdio', command: launch.execPath, args: [launch.scriptPath], env }
   return { VIDE_CANVAS_MCP_CONFIG: JSON.stringify({ mcpServers: { 'vide-canvas': server } }) }
 }

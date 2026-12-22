@@ -1,123 +1,138 @@
-import { readFileSync, realpathSync, statSync } from 'fs'
-import { resolve, sep } from 'path'
 import type { McpToolDef } from './protocol'
+import { publisherOf } from './canvas/context'
+import type { CanvasMainClient } from '../canvas/ops'
+import { CANVAS_FEATURES } from './canvas'
 import {
-  MAX_ASSET_BYTES, MAX_CANVAS_BYTES, MAX_HTML_BYTES, MAX_VERSIONS,
-  listCanvases, publishCanvas, readCanvasHtml, writeAsset, latestVersion,
+  MB, formatDate, optionalVersion, readSourceFile, requireString, show, type CanvasOpener, type CanvasToolContext,
+} from './canvas/context'
+import {
+  MAX_ASSET_BYTES, MAX_CANVAS_BYTES, MAX_FRAMES, MAX_HTML_BYTES, MAX_VERSIONS,
+  listCanvases, readMeta, publishCanvas, publishEdits, readCanvasHtml, writeAsset, latestVersion, findVersion, versionKind,
+  type CanvasFrameInput, type TextEdit,
 } from '../canvas/store'
 import { canvasUrl } from '../canvas/resolve'
 
 // Shared by the vide-canvas MCP server (Claude) and Bridge's system prompt.
-export const CANVAS_INSTRUCTIONS =
+const CORE_INSTRUCTIONS =
   'vIDE Canvas shows the user a page in a vIDE browser tab: a report, chart, mock-up or small tool. Use it ' +
   'when the user wants something to look at or use rather than text. Prefer one self-contained HTML file: ' +
   'define colours as CSS variables with a dark-mode variant (prefers-color-scheme), make it work at phone ' +
   'width, and load scripts only from cdnjs.cloudflare.com, cdn.jsdelivr.net or unpkg.com with exact versions. ' +
-  'Pages are sandboxed: they cannot call vIDE or read the project. To change a page, publish again with the ' +
+  'Pages run apart from vIDE and cannot read the project; what a page can ask of vIDE (window.vide) is ' +
+  'described below. To change a page, publish again with the ' +
   'same id (canvas_read gives its current HTML); each publish is a new version and reloads the open tab. ' +
   'Put images and other files in with canvas_add_asset and link them relatively (assets/logo.png). ' +
   "If Claude Code's own Artifact tool is available and the user asks for an artifact or a claude.ai link, " +
   'use Artifact, not vIDE Canvas. Without an Artifact tool, an artifact request is made with vIDE Canvas; ' +
   'say in one line that it is a vIDE Canvas page in a vIDE browser tab.'
 
-// Shows a canvas URL to the user. Rejects when it cannot.
-export type CanvasOpener = (url: string) => Promise<void>
+export const CANVAS_INSTRUCTIONS = [CORE_INSTRUCTIONS, ...CANVAS_FEATURES.map((f) => f.instructions).filter(Boolean)].join(' ')
+
+export type { CanvasOpener } from './canvas/context'
 
 export interface CanvasToolOptions {
   // What source_path is resolved against and confined to (the session's
   // project folder). Defaults to the process's cwd.
   cwd?: string
-}
-
-const MB = 1024 * 1024
-
-function requireString(args: Record<string, unknown>, key: string): string {
-  const value = args[key]
-  if (typeof value !== 'string' || !value) throw new Error(`${key} is required`)
-  return value
-}
-
-function optionalVersion(args: Record<string, unknown>): number | undefined {
-  if (args.version === undefined || args.version === null) return undefined
-  const n = Number(args.version)
-  if (!Number.isInteger(n) || n < 1) throw new Error('version must be a positive whole number')
-  return n
-}
-
-// Reads a file the agent named, only if it is inside `cwd` once symlinks are
-// resolved.
-function readSourceFile(cwd: string, sourcePath: string): string {
-  let realCwd: string
-  let real: string
-  try {
-    realCwd = realpathSync(cwd)
-    real = realpathSync(resolve(realCwd, sourcePath))
-  } catch {
-    throw new Error(`source_path "${sourcePath}" does not exist (relative paths are resolved against ${cwd})`)
-  }
-  if (!real.startsWith(realCwd + sep)) throw new Error(`source_path "${sourcePath}" is outside the working directory`)
-  const stat = statSync(real)
-  if (!stat.isFile()) throw new Error(`source_path "${sourcePath}" is not a file`)
-  if (stat.size > MAX_HTML_BYTES) {
-    throw new Error(`source_path "${sourcePath}" is ${(stat.size / MB).toFixed(1)} MB; the limit is ${MAX_HTML_BYTES / MB} MB per version`)
-  }
-  return readFileSync(real, 'utf-8')
-}
-
-async function show(opener: CanvasOpener | null, url: string): Promise<string> {
-  if (!opener) return 'Not opened: this session is not connected to a vIDE window. Tell the user the address.'
-  try {
-    await opener(url)
-    return 'Opened in a vIDE browser tab.'
-  } catch (err) {
-    return `Could not open it (${err instanceof Error ? err.message : String(err)}). Tell the user the address.`
-  }
-}
-
-function formatDate(ms: number): string {
-  return new Date(ms).toISOString().slice(0, 16).replace('T', ' ') + 'Z'
+  // How to reach vIDE's main process; null or absent outside a vIDE window.
+  main?: CanvasMainClient | null
+  // The vIDE session these tools serve (VIDE_INSTANCE_ID); canvases it publishes remember it so comments can be sent back.
+  instanceId?: string
 }
 
 // `opener` is null when there is no window to show pages in.
 export function buildCanvasTools(dataDir: string, opener: CanvasOpener | null, options: CanvasToolOptions = {}): McpToolDef[] {
   const cwd = options.cwd ?? process.cwd()
+  const ctx: CanvasToolContext = { dataDir, opener, cwd, main: options.main ?? null, instanceId: options.instanceId }
+  return [...coreTools(ctx), ...CANVAS_FEATURES.flatMap((feature) => feature.tools(ctx))]
+}
+
+function coreTools({ dataDir, opener, cwd, instanceId }: CanvasToolContext): McpToolDef[] {
   return [
     {
       name: 'canvas_publish',
       description:
-        'Publish an HTML page as a vIDE Canvas and show it to the user in a vIDE browser tab. Give the page either ' +
-        'as `html` (the full document) or as `source_path` (a file inside the working directory, read for you; ' +
-        'good for large pages). Without `id` a new canvas is created; with the `id` of an existing one it becomes ' +
-        `its next version and the tab showing it reloads. Limits: ${MAX_HTML_BYTES / MB} MB of HTML per version, ` +
-        `${MAX_VERSIONS} versions kept. Returns the canvas id, version number and vide-canvas:// URL.`,
+        'Publish a page or a board as a vIDE Canvas and show it in a vIDE browser tab. Give exactly one of: ' +
+        '`html` (the full document), `source_path` (a file inside the working directory, read for you; good for ' +
+        'large pages), `frames` (a board), or `edits` (a small change to the latest version). Use a BOARD (`frames`) ' +
+        'whenever the user asks for options, examples, variants, alternatives or a comparison: one frame per ' +
+        'option, each a full HTML document with a clear `name`, shown side by side on a zoomable board. Set ' +
+        '`interactive: true` on frames the user should try (they get a "Try it" button; others a Play button); ' +
+        'give `width`/`height` (200-4000) when a frame is not desktop-sized. Use `edits` for small changes ' +
+        '(requires `id`; each old_str must occur exactly once, all-or-nothing; on a board name the `frame`): it ' +
+        'saves resending the whole page. Without `id` a new canvas is created; with the `id` of an existing one it ' +
+        `becomes its next version and the tab showing it reloads. Limits: ${MAX_HTML_BYTES / MB} MB of HTML per ` +
+        `page, ${MAX_FRAMES.board} frames per board, ${MAX_VERSIONS} versions kept. Returns the canvas id, version ` +
+        'number and vide-canvas:// URL. For a presentation, slides or a deck use `frames` with kind "deck": one frame ' +
+        'per slide, a full HTML document at 1280x720 (the default), and `notes` on a frame for speaker notes; up to ' +
+        `${MAX_FRAMES.deck} slides. canvas_export saves a deck or board as PDF (and a deck as PowerPoint).`,
       inputSchema: {
         type: 'object',
         properties: {
-          title: { type: 'string', description: 'Short name shown in lists' },
-          html: { type: 'string', description: 'The full HTML document. Use this or source_path.' },
-          source_path: { type: 'string', description: 'Path of an HTML file inside the working directory. Use this or html.' },
+          title: { type: 'string', description: 'Short name shown in lists (optional with edits)' },
+          html: { type: 'string', description: 'The full HTML document of a single page.' },
+          source_path: { type: 'string', description: 'Path of an HTML file inside the working directory.' },
+          frames: {
+            type: 'array',
+            description: 'A board: one frame per option or example, shown side by side.',
+            items: {
+              type: 'object',
+              properties: {
+                name: { type: 'string', description: 'Label shown above the frame' },
+                html: { type: 'string', description: 'The full HTML document of this frame' },
+                width: { type: 'number', description: 'Frame width in px (default 1280)' },
+                height: { type: 'number', description: 'Frame height in px (default 800)' },
+                interactive: { type: 'boolean', description: 'The user is meant to click around in it' },
+                notes: { type: 'string', description: 'Speaker notes for this slide (decks), up to 5000 characters' },
+              },
+              required: ['name', 'html'],
+            },
+          },
+          kind: { type: 'string', enum: ['board', 'deck'], description: 'With frames: board (default; options side by side) or deck (slides shown one at a time)' },
+          edits: {
+            type: 'array',
+            description: 'Replace text in the latest version instead of resending it. Needs id.',
+            items: {
+              type: 'object',
+              properties: { old_str: { type: 'string' }, new_str: { type: 'string' } },
+              required: ['old_str', 'new_str'],
+            },
+          },
+          frame: { type: 'string', description: 'With edits on a board: the name of the frame to edit' },
           id: { type: 'string', description: 'Existing canvas id, to publish a new version of it' },
         },
-        required: ['title'],
+        required: [],
       },
       handler: async (args) => {
         const hasHtml = typeof args.html === 'string'
         const hasSource = typeof args.source_path === 'string' && args.source_path !== ''
-        if (hasHtml === hasSource) throw new Error('Give exactly one of html or source_path')
-        const html = hasHtml ? (args.html as string) : readSourceFile(cwd, args.source_path as string)
+        const hasFrames = args.frames !== undefined && args.frames !== null
+        const hasEdits = args.edits !== undefined && args.edits !== null
+        if ([hasHtml, hasSource, hasFrames, hasEdits].filter(Boolean).length !== 1) {
+          throw new Error('Give exactly one of html, source_path, frames or edits')
+        }
         const id = args.id === undefined || args.id === null || args.id === '' ? undefined : String(args.id)
-        const { id: canvasId, version, created } = publishCanvas(dataDir, {
-          title: String(args.title ?? ''),
-          html,
-          id,
-          projectRoot: cwd,
-        })
+        const title = String(args.title ?? '')
+        let result: { id: string; version: number; created: boolean }
+        if (hasEdits) {
+          if (!id) throw new Error('edits needs the id of the canvas to change')
+          if (!Array.isArray(args.edits)) throw new Error('edits must be a list of {old_str, new_str}')
+          const frame = typeof args.frame === 'string' && args.frame ? args.frame : undefined
+          result = publishEdits(dataDir, { id, edits: args.edits as TextEdit[], frame, title, publisher: publisherOf(instanceId) })
+        } else if (hasFrames) {
+          if (!Array.isArray(args.frames)) throw new Error('frames must be a list of {name, html, ...}')
+          result = publishCanvas(dataDir, { title, frames: args.frames as CanvasFrameInput[], kind: args.kind === 'deck' ? 'deck' : 'board', id, projectRoot: cwd, publisher: publisherOf(instanceId) })
+        } else {
+          const html = hasHtml ? (args.html as string) : readSourceFile(cwd, args.source_path as string)
+          result = publishCanvas(dataDir, { title, html, id, projectRoot: cwd, publisher: publisherOf(instanceId) })
+        }
+        const { id: canvasId, version, created } = result
         const url = canvasUrl(canvasId)
         return [
           `${created ? 'Created' : 'Updated'} canvas ${canvasId}, version ${version}.`,
           `URL: ${url}`,
           await show(opener, url),
-          `Publish again with id "${canvasId}" to change it.`,
+          `Publish again with id "${canvasId}" to change it${hasFrames ? ' (edits with `frame` change one option)' : ''}.`,
         ].join('\n')
       },
     },
@@ -166,15 +181,28 @@ export function buildCanvasTools(dataDir: string, opener: CanvasOpener | null, o
     {
       name: 'canvas_read',
       description:
-        "Read a canvas page's HTML (the latest version, or a given one), to edit it and publish again with the same id.",
+        "Read a canvas page's HTML (the latest version, or a given one), to edit it and publish again with the " +
+        'same id. For a board, without `frame` it lists the frames; give `frame` (its name) to read one.',
       inputSchema: {
         type: 'object',
-        properties: { id: { type: 'string' }, version: { type: 'number' } },
+        properties: { id: { type: 'string' }, version: { type: 'number' }, frame: { type: 'string', description: 'Board frame name' } },
         required: ['id'],
       },
       handler: async (args) => {
-        const { html, version, meta } = readCanvasHtml(dataDir, requireString(args, 'id'), optionalVersion(args))
-        return `Canvas ${meta.id} "${meta.title}", version ${version}:\n\n${html}`
+        const id = requireString(args, 'id')
+        const version = optionalVersion(args)
+        const frame = typeof args.frame === 'string' && args.frame ? args.frame : undefined
+        if (!frame) {
+          // A board has no single page: list its frames instead of failing.
+          const meta = readMeta(dataDir, id)
+          const entry = meta && findVersion(meta, version)
+          if (meta && entry && versionKind(entry) !== 'page') {
+            const list = (entry.frames ?? []).map((f) => `- "${f.name}" ${f.width}x${f.height}${f.interactive ? ' (interactive)' : ''}`)
+            return `Canvas ${meta.id} "${meta.title}", version ${entry.n} is a ${versionKind(entry)} of ${list.length} frame(s):\n${list.join('\n')}\nCall canvas_read again with \`frame\` set to a name to get its HTML.`
+          }
+        }
+        const { html, version: n, meta, frame: found } = readCanvasHtml(dataDir, id, version, frame)
+        return `Canvas ${meta.id} "${meta.title}", version ${n}${found ? `, frame "${found.name}"` : ''}:\n\n${html}`
       },
     },
     {

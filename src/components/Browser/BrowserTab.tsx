@@ -16,6 +16,7 @@ import { useBrowserRecentStore } from '@/stores/browserRecentStore'
 import { useBrowserClosedTabsStore } from '@/stores/browserClosedTabsStore'
 import { useBrowserFavoritesStore } from '@/stores/browserFavoritesStore'
 import { BrowserLandingPage } from './BrowserLandingPage'
+import { CanvasToolbar } from './CanvasToolbar'
 import { StarIcon } from './StarIcon'
 import { SendScreenshotIcon } from './SendScreenshotIcon'
 import { ClearBrowsingDataModal } from './ClearBrowsingDataModal'
@@ -846,6 +847,9 @@ export function BrowserTab({ browserId }: Props) {
             </div>
           </div>
         </div>
+      )}
+      {canvasIdOfUrl(url) && (
+        <CanvasToolbar browserId={browserId} url={url} isLoading={tabState?.isLoading} onNavigate={goTo} />
       )}
       </>
       )}

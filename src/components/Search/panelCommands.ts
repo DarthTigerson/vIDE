@@ -13,7 +13,7 @@ import { useEditorSettingsStore } from '@/stores/editorSettingsStore'
 import { useBottomTerminalStore } from '@/stores/bottomTerminalStore'
 import { openNewBrowserTab } from '@/lib/openBrowserTab'
 import { isMac } from '@/lib/platform'
-import { canvasIdOfUrl, canvasPageUrl } from '@/lib/canvasUrl'
+import { canvasGalleryUrl, canvasIdOfUrl, canvasPageUrl } from '@/lib/canvasUrl'
 import { openUrlInBrowserTab } from '@/components/Chat/terminalLinks'
 import { useBrowserStore } from '@/stores/browserStore'
 import { useEditorStore } from '@/stores/editorStore'
@@ -36,12 +36,14 @@ function graphifyCwd(): string | null {
   return useGitReposStore.getState().selectedRepo ?? projectRoot()
 }
 
+const ALL_CANVASES = '__all__'
+
 function canvasItems(canvases: CanvasListItem[]) {
   return canvases.map((c) => {
     const folder = c.projectRoot.split('/').filter(Boolean).pop()
     return {
       id: c.id,
-      label: c.title,
+      label: c.pinned ? `★ ${c.title}` : c.title,
       description: [folder, formatRelativeTime(c.updated)].filter(Boolean).join(' · '),
     }
   })
@@ -141,6 +143,37 @@ export function panelCommands(): Command[] {
       }),
     },
     {
+      id: 'canvas-gallery',
+      label: 'Canvas Gallery',
+      description: 'Browse every canvas by repo in a browser tab',
+      keywords: ['canvas', 'gallery', 'pages', 'repo', 'all'],
+      action: () => openUrlInBrowserTab(canvasGalleryUrl(projectRoot())),
+    },
+    {
+      id: 'canvas-pin',
+      label: 'Pin Canvas…',
+      description: 'Keep a canvas at the top of the list and the gallery',
+      keywords: ['canvas', 'pin', 'favorite', 'star'],
+      pick: async () => ({
+        placeholder: 'Pin which canvas?',
+        emptyText: 'No canvases to pin',
+        items: canvasItems((await window.api.canvasList()).filter((c) => !c.pinned)),
+        onPick: (id) => { void window.api.canvasPin(id, true).catch(() => {}) },
+      }),
+    },
+    {
+      id: 'canvas-unpin',
+      label: 'Unpin Canvas…',
+      description: 'Remove a canvas from the pinned list',
+      keywords: ['canvas', 'unpin', 'favorite', 'star'],
+      pick: async () => ({
+        placeholder: 'Unpin which canvas?',
+        emptyText: 'No pinned canvases',
+        items: canvasItems((await window.api.canvasList()).filter((c) => c.pinned)),
+        onPick: (id) => { void window.api.canvasPin(id, false).catch(() => {}) },
+      }),
+    },
+    {
       id: 'canvas-delete',
       label: 'Delete Canvas…',
       description: 'Remove a canvas and all its versions',
@@ -162,6 +195,36 @@ export function panelCommands(): Command[] {
               confirmLabel: 'Delete',
               onConfirm: () => {
                 void window.api.canvasDelete(id).then(() => closeCanvasTabs(id)).catch(() => {})
+              },
+            })
+          },
+        }
+      },
+    },
+    {
+      id: 'canvas-reset-permissions',
+      label: 'Reset Canvas Permissions…',
+      description: 'Forget what a canvas was allowed: asking Claude, camera, location and more',
+      keywords: ['canvas', 'permission', 'camera', 'microphone', 'location', 'allow', 'ask'],
+      pick: async () => {
+        const canvases = await window.api.canvasList()
+        return {
+          placeholder: 'Reset permissions for which canvas?',
+          emptyText: 'No canvases yet',
+          items: [{ id: ALL_CANVASES, label: 'All canvases' }, ...canvasItems(canvases)],
+          onPick: (id) => {
+            const all = id === ALL_CANVASES
+            const title = canvases.find((c) => c.id === id)?.title ?? id
+            useGitPromptStore.getState().open({
+              kind: 'confirm',
+              cwd: '',
+              title: 'Reset Canvas Permissions',
+              message: all
+                ? 'Forget every permission given to canvases? They will ask again.'
+                : `Forget the permissions given to "${title}"? It will ask again.`,
+              confirmLabel: 'Reset',
+              onConfirm: () => {
+                void window.api.canvasResetPermissions(all ? undefined : id).catch(() => {})
               },
             })
           },

@@ -366,8 +366,8 @@ export class ClaudeManager {
         ...(shimEnv && this.agents && !codex ? [videAgentPrompt(codexAgents)] : []),
         ...(chat && !codex ? [chatViewPrompt()] : []),
       ].join('\n\n')
-      const codexCanvas = codex ? codexCanvasConfig(shimEnv) : null
-      const claudeCanvas = codex ? null : claudeCanvasConfig(shimEnv)
+      const codexCanvas = codex ? codexCanvasConfig(shimEnv, instanceId) : null
+      const claudeCanvas = codex ? null : claudeCanvasConfig(shimEnv, instanceId)
       if (claudeCanvas) baseCommand += ` ${CLAUDE_CANVAS_FLAGS}`
       if (!codex && Object.keys(settings).length > 0) baseCommand += ` --settings '${JSON.stringify(settings)}'`
       if (rocky) baseCommand += ` ${ROCKY_FLAGS}`
@@ -509,6 +509,11 @@ export class ClaudeManager {
   agentParent(windowId: number, instanceId: string): { codex: boolean; rocky: boolean } | null {
     const inst = this.byWindow.get(windowId)?.instances.get(instanceId)
     return inst?.proc && (inst.kind === undefined || inst.kind === 'claude' || inst.kind === 'rocky') ? { codex: inst.codexAgents ?? false, rocky: inst.kind === 'rocky' } : null
+  }
+
+  // Whether a session is running in this window (comment relay, canvas/relay.ts).
+  hasSession(windowId: number, instanceId: string): boolean {
+    return !!this.byWindow.get(windowId)?.instances.get(instanceId)?.proc
   }
 
   isBusy(windowId: number, instanceId: string): boolean {

@@ -90,6 +90,7 @@
     "files": [
       "out/**/*",
       "electron/mobileWeb/**/*",
+      "electron/canvas/web/**/*",
       "icon.png",
       "CHANGELOG.md"
     ],

@@ -179,6 +179,21 @@ export interface CanvasListItem {
   projectRoot: string
   updated: number
   versionCount: number
+  pinned: boolean
+}
+
+// A canvas shared read-only on the local network.
+export interface CanvasShareInfo {
+  id: string
+  url: string
+  qrDataUrl: string
+}
+
+export interface CanvasVersionsInfo {
+  title: string
+  pinned: boolean
+  latest: number
+  versions: { n: number; created: number; kind: 'page' | 'board' | 'deck'; frameCount: number }[]
 }
 
 export interface RecentProject {
@@ -536,6 +551,17 @@ declare global {
       // vIDE Canvas, newest first.
       canvasList: () => Promise<CanvasListItem[]>
       canvasDelete: (id: string) => Promise<void>
+      canvasResetPermissions: (id?: string) => Promise<void>
+      // Versions newest first (null: no such canvas); restore publishes a copy of one as the new latest.
+      canvasVersions: (id: string) => Promise<CanvasVersionsInfo | null>
+      canvasRestore: (id: string, n: number) => Promise<number>
+      // Renders a board/deck (version null: latest), asks where to save; the path, or null when cancelled.
+      canvasExport: (id: string, version: number | null, format: 'pdf' | 'pptx') => Promise<string | null>
+      canvasPin: (id: string, pinned: boolean) => Promise<void>
+      // Read-only LAN link with a QR code; shares live until stopped or the app quits.
+      canvasShare: (id: string) => Promise<CanvasShareInfo>
+      canvasUnshare: (id: string) => Promise<void>
+      canvasShares: () => Promise<CanvasShareInfo[]>
       scriptsList: () => Promise<Script[]>
       scriptsCreate: (input: ScriptInput) => Promise<Script>
       scriptsUpdate: (id: string, patch: ScriptPatch) => Promise<Script>

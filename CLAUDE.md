@@ -110,6 +110,21 @@ no port, each canvas its own origin. The Settings › Agent Tooling switch
 synced, as a publish would be a commit (VIDE-119). Agents cannot delete
 canvases; the user does, from the Action Palette.
 
+Canvas has Artifact's other features too (VIDE-190..198). A version is a page,
+a board (options side by side, snapshot per frame, one live at a time) or a
+deck (PDF/PPTX export). Every page gets `/_vide/runtime.js`
+(`electron/canvas/web/runtime/*.js`, shipped verbatim) giving `window.vide`:
+`db`, `files`, `ask` (Claude CLI, asked once per canvas), comments. Pages
+reach vIDE only through `/_api/<route>` (`canvas/api.ts`, registered in
+`canvas/features.ts`); a route answers only its own canvas origin
+(`protocol.ts` `fromOwnOrigin`). Tools needing main (screenshot, export) go
+through `canvas/ops.ts` over the shim's `/canvas-op`. One tool module per
+feature in `electron/mcp/canvas/`. Device permissions are asked per canvas;
+other sites keep Electron's default. Comment "Send to agent" always asks the
+user first: a page script must not type into a session. Gallery app at
+`vide-canvas://gallery/`, grouped by repo; LAN share is one read-only server
+per shared canvas.
+
 **Go-to-definition (Cmd+click)**: language servers are not built in; users
 install them from the Store's *Language servers* category. The catalog
 (`registry.json`'s top-level `languageServers`, hand-written in the

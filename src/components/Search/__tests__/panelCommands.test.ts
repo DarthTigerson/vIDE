@@ -133,10 +133,11 @@ describe('canvas', () => {
     { id: 'aaaaaaaaaaaa', title: 'Sales report', projectRoot: '/work/shop', updated: Date.now() - 5 * 60_000, versionCount: 2 },
     { id: 'bbbbbbbbbbbb', title: 'Scratch', projectRoot: '', updated: Date.now() - 3 * 86_400_000, versionCount: 1 },
   ]
-  const api = { canvasList: vi.fn(), canvasDelete: vi.fn() }
+  const api = { canvasList: vi.fn(), canvasDelete: vi.fn(), canvasPin: vi.fn() }
   beforeEach(() => {
     api.canvasList.mockReset().mockResolvedValue(canvases)
     api.canvasDelete.mockReset().mockResolvedValue(undefined)
+    api.canvasPin.mockReset().mockResolvedValue(undefined)
     ;(globalThis as { window?: unknown }).window = { api }
     useGitPromptStore.setState({ prompt: null })
   })
@@ -150,6 +151,34 @@ describe('canvas', () => {
     ])
     step.onPick('aaaaaaaaaaaa')
     expect(openUrlInBrowserTab).toHaveBeenCalledWith('vide-canvas://aaaaaaaaaaaa/')
+  })
+
+  it('Open Canvas marks pinned canvases with a star', async () => {
+    api.canvasList.mockResolvedValue([{ ...canvases[0], pinned: true }, canvases[1]])
+    const step = await find('canvas-open').pick!()
+    expect(step.items[0].label).toBe('★ Sales report')
+    expect(step.items[1].label).toBe('Scratch')
+  })
+
+  it('Pin Canvas offers the unpinned ones and Unpin Canvas the pinned ones', async () => {
+    api.canvasList.mockResolvedValue([{ ...canvases[0], pinned: true }, { ...canvases[1], pinned: false }])
+    const pin = await find('canvas-pin').pick!()
+    expect(pin.items.map((i: { id: string }) => i.id)).toEqual(['bbbbbbbbbbbb'])
+    pin.onPick('bbbbbbbbbbbb')
+    expect(api.canvasPin).toHaveBeenCalledWith('bbbbbbbbbbbb', true)
+    const unpin = await find('canvas-unpin').pick!()
+    expect(unpin.items.map((i: { id: string }) => i.id)).toEqual(['aaaaaaaaaaaa'])
+    unpin.onPick('aaaaaaaaaaaa')
+    expect(api.canvasPin).toHaveBeenCalledWith('aaaaaaaaaaaa', false)
+  })
+
+  it('Canvas Gallery opens the gallery, preselecting the open project', () => {
+    useFileStore.setState({ projectRoot: '/work/shop' } as never)
+    find('canvas-gallery').action!()
+    expect(openUrlInBrowserTab).toHaveBeenCalledWith('vide-canvas://gallery/?repo=%2Fwork%2Fshop')
+    useFileStore.setState({ projectRoot: null } as never)
+    find('canvas-gallery').action!()
+    expect(openUrlInBrowserTab).toHaveBeenLastCalledWith('vide-canvas://gallery/')
   })
 
   it('Open Canvas has an empty list when there are none', async () => {

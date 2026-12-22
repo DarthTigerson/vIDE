@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Canvas Gallery</title>
+<style>
+  :root {
+    --bg: #f5f5f3; --surface: #ffffff; --text: #1d1d1f; --muted: #6b6b70; --border: #dcdcd7;
+    --accent: #3b6fd4; --accent-soft: rgba(59,111,212,.12); --thumb: #ececea;
+    --shadow: 0 1px 2px rgba(0,0,0,.06), 0 6px 18px rgba(0,0,0,.06);
+    --shadow-hover: 0 2px 4px rgba(0,0,0,.08), 0 14px 32px rgba(0,0,0,.12);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1a1b1e; --surface: #25262a; --text: #e6e6e8; --muted: #9a9aa2; --border: #3a3b40;
+      --accent: #6b9bf2; --accent-soft: rgba(107,155,242,.16); --thumb: #1f2023;
+      --shadow: 0 1px 2px rgba(0,0,0,.4), 0 6px 18px rgba(0,0,0,.3);
+      --shadow-hover: 0 2px 4px rgba(0,0,0,.5), 0 14px 32px rgba(0,0,0,.5);
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
+  header { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+    padding: 14px 28px; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--border); }
+  h1 { margin: 0 12px 0 0; font-size: 18px; font-weight: 650; letter-spacing: -.01em; }
+  input, select { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border);
+    border-radius: 8px; height: 34px; padding: 0 10px; outline: none; }
+  input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  input[type=search] { flex: 1 1 220px; max-width: 360px; }
+  main { padding: 8px 28px 56px; max-width: 1500px; margin: 0 auto; }
+  section { margin-top: 28px; }
+  h2 { display: flex; align-items: baseline; gap: 8px; margin: 0 0 12px; font-size: 13px; font-weight: 600;
+    text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  h2 .count { font-weight: 500; letter-spacing: 0; text-transform: none; opacity: .8; }
+  h2 .path { font-weight: 400; letter-spacing: 0; text-transform: none; opacity: .65; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 18px; }
+  a.card { display: block; color: inherit; text-decoration: none; background: var(--surface); border: 1px solid var(--border);
+    border-radius: 12px; overflow: hidden; box-shadow: var(--shadow); transition: transform .15s, box-shadow .15s, border-color .15s; }
+  a.card:hover, a.card:focus-visible { transform: translateY(-2px); box-shadow: var(--shadow-hover); border-color: var(--accent); outline: none; }
+  .thumb { position: relative; aspect-ratio: 16 / 10; background: var(--thumb); overflow: hidden; }
+  .thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top left; opacity: 0; transition: opacity .25s; }
+  .thumb img.loaded { opacity: 1; }
+  .thumb .ph { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 12px; }
+  .thumb .spin { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--border); border-top-color: var(--accent); animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .badge { position: absolute; top: 8px; left: 8px; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600;
+    text-transform: capitalize; background: color-mix(in srgb, var(--surface) 90%, transparent); border: 1px solid var(--border); }
+  .pin { position: absolute; top: 8px; right: 8px; width: 24px; height: 24px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+    background: var(--accent); color: #fff; }
+  .meta { padding: 10px 12px 12px; }
+  .title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sub { margin-top: 2px; color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .empty { margin: 14vh auto 0; max-width: 460px; text-align: center; color: var(--muted); }
+  .empty h2 { display: block; font-size: 18px; text-transform: none; letter-spacing: -.01em; color: var(--text); }
+  .empty code { background: var(--accent-soft); color: var(--accent); padding: 1px 6px; border-radius: 5px; font-size: 13px; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Canvas Gallery</h1>
+  <input id="q" type="search" placeholder="Search title or repo" aria-label="Search canvases" autocomplete="off">
+  <select id="repo" aria-label="Filter by repo"></select>
+  <select id="sort" aria-label="Sort">
+    <option value="recent">Recent</option>
+    <option value="title">Title</option>
+  </select>
+</header>
+<main id="main"></main>
+<script>
+(function () {
+  var main = document.getElementById('main')
+  var qEl = document.getElementById('q')
+  var repoEl = document.getElementById('repo')
+  var sortEl = document.getElementById('sort')
+  var items = []
+  var params = new URLSearchParams(location.search)
+  var wantedRepo = params.get('repo') || ''
+  var ALL = '\u0000all'
+
+  function el(tag, cls, text) {
+    var e = document.createElement(tag)
+    if (cls) e.className = cls
+    if (text != null) e.textContent = text
+    return e
+  }
+
+  function ago(ms) {
+    var s = Math.max(1, Math.round((Date.now() - ms) / 1000))
+    if (s < 60) return 'just now'
+    var m = Math.round(s / 60)
+    if (m < 60) return m + ' min ago'
+    var h = Math.round(m / 60)
+    if (h < 24) return h + ' h ago'
+    var d = Math.round(h / 24)
+    if (d < 30) return d + ' d ago'
+    var mo = Math.round(d / 30)
+    return mo < 12 ? mo + ' mo ago' : Math.round(mo / 12) + ' y ago'
+  }
+
+  function plural(n, word) { return n + ' ' + word + (n === 1 ? '' : 's') }
+
+  function card(c) {
+    var a = el('a', 'card')
+    a.href = 'vide-canvas://' + c.id + '/'
+    a.title = c.title
+    var thumb = el('div', 'thumb')
+    var ph = el('div', 'ph')
+    ph.appendChild(el('div', 'spin'))
+    thumb.appendChild(ph)
+    var img = new Image()
+    img.alt = ''
+    img.loading = 'lazy'
+    img.onload = function () { img.classList.add('loaded'); ph.remove() }
+    img.onerror = function () { ph.textContent = 'No preview' }
+    img.src = c.thumbnail
+    thumb.appendChild(img)
+    thumb.appendChild(el('span', 'badge', c.kind))
+    if (c.pinned) {
+      var pin = el('span', 'pin')
+      pin.title = 'Pinned'
+      pin.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M16 3l5 5-3 1-4 4 1 5-2 2-4-4-5 5-1-1 5-5-4-4 2-2 5 1 4-4z"/></svg>'
+      thumb.appendChild(pin)
+    }
+    a.appendChild(thumb)
+    var meta = el('div', 'meta')
+    meta.appendChild(el('div', 'title', c.title))
+    var extra = c.kind === 'page' ? '' : ' · ' + plural(c.frameCount, c.kind === 'deck' ? 'slide' : 'frame')
+    meta.appendChild(el('div', 'sub', plural(c.versionCount, 'version') + ' · ' + ago(c.updated) + extra))
+    a.appendChild(meta)
+    return a
+  }
+
+  function section(title, list, path) {
+    var s = el('section')
+    var h = el('h2', null, title)
+    h.appendChild(el('span', 'count', String(list.length)))
+    if (path) { var p = el('span', 'path', path); p.title = path; h.appendChild(p) }
+    s.appendChild(h)
+    var g = el('div', 'grid')
+    list.forEach(function (c) { g.appendChild(card(c)) })
+    s.appendChild(g)
+    return s
+  }
+
+  function sorter() {
+    return sortEl.value === 'title'
+      ? function (a, b) { return a.title.localeCompare(b.title) }
+      : function (a, b) { return b.updated - a.updated }
+  }
+
+  function render() {
+    main.textContent = ''
+    if (!items.length) {
+      var empty = el('div', 'empty')
+      empty.appendChild(el('h2', null, 'No canvases yet'))
+      var p = el('p')
+      p.innerHTML = 'Ask an agent to make one: <code>make a canvas of the architecture</code>. Pages, boards and decks it publishes show up here, grouped by project.'
+      empty.appendChild(p)
+      main.appendChild(empty)
+      return
+    }
+    var q = qEl.value.trim().toLowerCase()
+    var repo = repoEl.value
+    var shown = items.filter(function (c) {
+      if (repo !== ALL && c.projectRoot !== repo) return false
+      return !q || c.title.toLowerCase().indexOf(q) >= 0 || c.repo.toLowerCase().indexOf(q) >= 0
+    })
+    if (!shown.length) {
+      var none = el('div', 'empty')
+      none.appendChild(el('h2', null, 'Nothing matches'))
+      none.appendChild(el('p', null, 'Try another search or repo.'))
+      main.appendChild(none)
+      return
+    }
+    var cmp = sorter()
+    var pinned = shown.filter(function (c) { return c.pinned }).sort(cmp)
+    if (pinned.length) main.appendChild(section('Pinned', pinned))
+    var groups = {}
+    shown.forEach(function (c) { (groups[c.projectRoot] = groups[c.projectRoot] || []).push(c) })
+    Object.keys(groups)
+      .map(function (k) { return { root: k, list: groups[k].sort(cmp), newest: Math.max.apply(null, groups[k].map(function (c) { return c.updated })) } })
+      .sort(function (a, b) { return sortEl.value === 'title' ? a.list[0].repo.localeCompare(b.list[0].repo) : b.newest - a.newest })
+      .forEach(function (g) { main.appendChild(section(g.list[0].repo, g.list, g.root)) })
+  }
+
+  function fillRepos() {
+    var roots = {}
+    items.forEach(function (c) { roots[c.projectRoot] = c.repo })
+    repoEl.textContent = ''
+    var all = el('option', null, 'All repos')
+    all.value = ALL
+    repoEl.appendChild(all)
+    Object.keys(roots).sort(function (a, b) { return roots[a].localeCompare(roots[b]) }).forEach(function (r) {
+      var o = el('option', null, roots[r])
+      o.value = r
+      repoEl.appendChild(o)
+    })
+    repoEl.value = roots[wantedRepo] !== undefined ? wantedRepo : ALL
+  }
+
+  qEl.addEventListener('input', render)
+  repoEl.addEventListener('change', render)
+  sortEl.addEventListener('change', render)
+
+  fetch('/list.json', { cache: 'no-store' })
+    .then(function (r) { return r.json() })
+    .then(function (list) { items = list; fillRepos(); render() })
+    .catch(function () { main.textContent = ''; main.appendChild(el('div', 'empty', 'Could not load the canvases.')) })
+})()
+</script>
+</body>
+</html>

@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deck</title>
+<style>
+  :root {
+    --bg: #ececea; --surface: #ffffff; --text: #1d1d1f; --muted: #6b6b70; --border: #d9d9d4;
+    --accent: #3b6fd4; --accent-text: #ffffff; --bar: rgba(255,255,255,.9); --hover: rgba(0,0,0,.06);
+    --shadow: 0 1px 2px rgba(0,0,0,.08), 0 12px 36px rgba(0,0,0,.14);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #17181b; --surface: #25262a; --text: #e6e6e8; --muted: #9a9aa2; --border: #3a3b40;
+      --accent: #6b9bf2; --accent-text: #0e1522; --bar: rgba(37,38,42,.92); --hover: rgba(255,255,255,.08);
+      --shadow: 0 1px 2px rgba(0,0,0,.4), 0 14px 40px rgba(0,0,0,.45);
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
+  body:not(.print) { overflow: hidden; }
+  button { font: inherit; color: inherit; background: transparent; border: 0; border-radius: 6px; cursor: pointer;
+    min-width: 30px; height: 28px; padding: 0 8px; }
+  button:hover:not(:disabled) { background: var(--hover); }
+  button:disabled { opacity: .35; cursor: default; }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  button[aria-pressed="true"] { background: var(--accent); color: var(--accent-text); }
+
+  #app { position: fixed; inset: 0; display: grid; grid-template-columns: auto 1fr; grid-template-rows: 1fr auto auto; }
+  #thumbs { grid-row: 1 / 4; width: 168px; overflow-y: auto; padding: 12px 10px; border-right: 1px solid var(--border);
+    background: var(--surface); display: none; flex-direction: column; gap: 10px; }
+  body.thumbs-open #thumbs { display: flex; }
+  .thumb { display: block; width: 100%; padding: 0; height: auto; border: 2px solid transparent; border-radius: 6px; text-align: left; position: relative; }
+  .thumb .img { display: block; width: 100%; background: #fff; border-radius: 4px; border: 1px solid var(--border); overflow: hidden; }
+  .thumb img { display: block; width: 100%; height: 100%; object-fit: contain; }
+  .thumb .n { position: absolute; left: 6px; bottom: 5px; font-size: 11px; font-weight: 600; padding: 0 5px; border-radius: 4px;
+    background: var(--bar); color: var(--text); }
+  .thumb[aria-current="true"] { border-color: var(--accent); }
+  #stage { grid-column: 2; position: relative; overflow: hidden; display: flex; align-items: center; justify-content: center; min-height: 0; }
+  #frameBox { position: relative; background: #fff; box-shadow: var(--shadow); border-radius: 2px; overflow: hidden; flex: none; }
+  #frameBox iframe { position: absolute; left: 0; top: 0; border: 0; background: #fff; transform-origin: 0 0; visibility: hidden; }
+  #frameBox iframe.current { visibility: visible; }
+  .zone { position: absolute; top: 0; bottom: 0; width: 72px; min-width: 0; height: auto; border-radius: 0; opacity: 0; z-index: 3; }
+  .zone:hover:not(:disabled) { opacity: 1; background: linear-gradient(to var(--dir), transparent, rgba(0,0,0,.14)); }
+  .zone.prev { left: 0; --dir: left; } .zone.next { right: 0; --dir: right; }
+  .zone:disabled { pointer-events: none; }
+  #notes { grid-column: 2; display: none; max-height: 30vh; min-height: 72px; overflow-y: auto; padding: 12px 20px; background: var(--surface);
+    border-top: 1px solid var(--border); font-size: 14px; white-space: pre-wrap; }
+  body.notes-open #notes { display: block; }
+  #notes.empty { color: var(--muted); font-style: italic; }
+  #bar { grid-column: 2; display: flex; align-items: center; gap: 4px; padding: 6px 12px; background: var(--bar);
+    border-top: 1px solid var(--border); }
+  #bar .title { font-weight: 600; margin-right: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40%; }
+  #counter { min-width: 64px; text-align: center; font-variant-numeric: tabular-nums; color: var(--muted); }
+  #bar .sep { width: 1px; height: 16px; background: var(--border); margin: 0 6px; }
+  #bar .right { margin-left: auto; display: flex; gap: 2px; align-items: center; }
+  #bar .mid { position: absolute; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 2px; }
+  #bar { position: relative; }
+  body.fullscreen { background: #000; }
+  body.fullscreen #bar, body.fullscreen #thumbs { display: none; }
+  body.fullscreen #frameBox { box-shadow: none; border-radius: 0; }
+  body.fullscreen.notes-open #notes { display: none; }
+  #error { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; color: var(--muted); }
+
+  /* Print mode: every slide stacked, one per page. */
+  body.print { background: #fff; }
+  body.print .page { position: relative; overflow: hidden; break-after: page; page-break-after: always; background: #fff; }
+  body.print .page iframe { position: absolute; left: 0; top: 0; width: 100%; height: 100%; border: 0; }
+  @media print { html, body { height: auto; } }
+</style>
+<style id="pageRules"></style>
+</head>
+<body>
+<div id="error"></div>
+<div id="app">
+  <nav id="thumbs" aria-label="Slides"></nav>
+  <div id="stage">
+    <div id="frameBox"></div>
+    <button class="zone prev" id="zonePrev" aria-label="Previous slide" tabindex="-1"></button>
+    <button class="zone next" id="zoneNext" aria-label="Next slide" tabindex="-1"></button>
+  </div>
+  <div id="notes" aria-live="polite"></div>
+  <div id="bar" role="toolbar" aria-label="Deck controls">
+    <span class="title" id="title"></span>
+    <div class="mid">
+      <button id="prev" title="Previous (Left arrow)" aria-label="Previous slide">&#9664;</button>
+      <span id="counter" aria-live="polite">1 / 1</span>
+      <button id="next" title="Next (Right arrow, Space)" aria-label="Next slide">&#9654;</button>
+    </div>
+    <div class="right">
+      <button id="thumbsBtn" title="Slide thumbnails (T)" aria-pressed="false">Slides</button>
+      <button id="notesBtn" title="Speaker notes (N)" aria-pressed="false">Notes</button>
+      <div class="sep"></div>
+      <button id="fsBtn" title="Fullscreen (F)" aria-label="Fullscreen">Fullscreen</button>
+    </div>
+  </div>
+</div>
+<script>
+(function () {
+  var params = new URLSearchParams(location.search);
+  var PRINT = params.get('print') === '1';
+  var manifest = null, slides = [], index = 0;
+  var stage = document.getElementById('stage');
+  var box = document.getElementById('frameBox');
+  var frames = {}; // index -> iframe
+
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function frameUrl(f) { return '/v' + manifest.version + '/frames/' + encodeURIComponent(f.slug) + '.html'; }
+  function snapUrl(f) { return '/_api/snapshot/' + manifest.version + '/' + encodeURIComponent(f.slug) + '.png'; }
+  function sandbox(frame) { frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms'); }
+
+  // The slide's size is the first slide's; others scale into it by their own size.
+  function scaleFor(f, w, h) { return Math.min(w / f.width, h / f.height); }
+
+  function layout() {
+    var f = slides[index];
+    if (!f) return;
+    var aw = stage.clientWidth, ah = stage.clientHeight;
+    var pad = document.body.classList.contains('fullscreen') ? 0 : 24;
+    var k = scaleFor(f, Math.max(aw - pad * 2, 50), Math.max(ah - pad * 2, 50));
+    box.style.width = Math.floor(f.width * k) + 'px';
+    box.style.height = Math.floor(f.height * k) + 'px';
+    Object.keys(frames).forEach(function (i) {
+      var s = slides[i], fr = frames[i];
+      fr.style.width = s.width + 'px'; fr.style.height = s.height + 'px';
+      fr.style.transform = 'scale(' + (Math.floor(f.width * k) / s.width) + ',' + (Math.floor(f.height * k) / s.height) + ')';
+    });
+  }
+
+  function ensureFrame(i) {
+    if (i < 0 || i >= slides.length || frames[i]) return;
+    var fr = document.createElement('iframe');
+    sandbox(fr);
+    fr.title = slides[i].name;
+    fr.addEventListener('load', function () {
+      // Same origin: keys pressed inside the slide still drive the deck.
+      try {
+        fr.contentWindow.addEventListener('keydown', onKey);
+        if (frames[index] === fr) fr.contentWindow.focus();
+      } catch (e) { /* cross-origin content: nothing to forward */ }
+    });
+    fr.src = frameUrl(slides[i]);
+    frames[i] = fr;
+    box.appendChild(fr);
+  }
+
+  function go(i, fromHash) {
+    i = Math.max(0, Math.min(slides.length - 1, i));
+    index = i;
+    ensureFrame(i); ensureFrame(i + 1); ensureFrame(i - 1);
+    Object.keys(frames).forEach(function (k) {
+      var n = Number(k);
+      if (Math.abs(n - i) > 1) { frames[k].remove(); delete frames[k]; return; }
+      frames[k].classList.toggle('current', n === i);
+    });
+    layout();
+    try { frames[i].contentWindow.focus(); } catch (e) { /* not loaded yet */ }
+    document.getElementById('counter').textContent = (i + 1) + ' / ' + slides.length;
+    document.getElementById('prev').disabled = document.getElementById('zonePrev').disabled = i === 0;
+    document.getElementById('next').disabled = document.getElementById('zoneNext').disabled = i === slides.length - 1;
+    var notes = document.getElementById('notes'), text = slides[i].notes || '';
+    notes.textContent = text || 'No notes for this slide.';
+    notes.classList.toggle('empty', !text);
+    var cur = null;
+    document.querySelectorAll('.thumb').forEach(function (t, n) {
+      var on = n === i; t.setAttribute('aria-current', on ? 'true' : 'false'); if (on) cur = t;
+    });
+    if (cur && document.body.classList.contains('thumbs-open') && cur.scrollIntoView) cur.scrollIntoView({ block: 'nearest' });
+    if (!fromHash && location.hash !== '#' + (i + 1)) history.replaceState(null, '', '#' + (i + 1));
+  }
+
+  function toggle(cls, btnId) {
+    var on = document.body.classList.toggle(cls);
+    if (btnId) document.getElementById(btnId).setAttribute('aria-pressed', on ? 'true' : 'false');
+    layout();
+    if (cls === 'thumbs-open' && on) go(index);
+  }
+
+  function fullscreen() {
+    var d = document;
+    if (d.fullscreenElement) { d.exitFullscreen(); return; }
+    if (d.documentElement.requestFullscreen) d.documentElement.requestFullscreen().catch(function () {});
+  }
+  document.addEventListener('fullscreenchange', function () {
+    document.body.classList.toggle('fullscreen', !!document.fullscreenElement);
+    layout();
+  });
+
+  function onKey(e) {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    var k = e.key, used = true;
+    if (k === 'ArrowRight' || k === 'ArrowDown' || k === 'PageDown' || k === ' ' || k === 'Enter') go(index + 1);
+    else if (k === 'ArrowLeft' || k === 'ArrowUp' || k === 'PageUp' || k === 'Backspace') go(index - 1);
+    else if (k === 'Home') go(0);
+    else if (k === 'End') go(slides.length - 1);
+    else if (k === 'f' || k === 'F') fullscreen();
+    else if (k === 'n' || k === 'N') toggle('notes-open', 'notesBtn');
+    else if (k === 't' || k === 'T') toggle('thumbs-open', 'thumbsBtn');
+    else used = false;
+    if (used) e.preventDefault();
+  }
+
+  function indexFromHash() {
+    var n = parseInt(location.hash.slice(1), 10);
+    return isFinite(n) ? Math.max(0, Math.min(slides.length - 1, n - 1)) : 0;
+  }
+
+  function startViewer() {
+    var strip = document.getElementById('thumbs');
+    slides.forEach(function (f, i) {
+      var b = el('button', 'thumb');
+      b.title = f.name; b.setAttribute('aria-label', 'Slide ' + (i + 1) + ': ' + f.name);
+      var wrap = el('span', 'img');
+      wrap.style.aspectRatio = f.width + ' / ' + f.height;
+      var img = new Image(); img.alt = ''; img.loading = 'lazy'; img.draggable = false;
+      img.onerror = function () { img.remove(); };
+      img.src = snapUrl(f);
+      wrap.appendChild(img);
+      b.appendChild(wrap); b.appendChild(el('span', 'n', String(i + 1)));
+      b.addEventListener('click', function () { go(i); });
+      strip.appendChild(b);
+    });
+    document.getElementById('prev').addEventListener('click', function () { go(index - 1); });
+    document.getElementById('next').addEventListener('click', function () { go(index + 1); });
+    document.getElementById('zonePrev').addEventListener('click', function () { go(index - 1); });
+    document.getElementById('zoneNext').addEventListener('click', function () { go(index + 1); });
+    document.getElementById('thumbsBtn').addEventListener('click', function () { toggle('thumbs-open', 'thumbsBtn'); });
+    document.getElementById('notesBtn').addEventListener('click', function () { toggle('notes-open', 'notesBtn'); });
+    document.getElementById('fsBtn').addEventListener('click', fullscreen);
+    document.addEventListener('keydown', onKey);
+    window.addEventListener('resize', layout);
+    window.addEventListener('hashchange', function () { go(indexFromHash(), true); });
+    document.getElementById('title').textContent = manifest.title;
+    go(indexFromHash(), true);
+    if (window.ResizeObserver) new ResizeObserver(layout).observe(stage);
+  }
+
+  // Every slide on its own page, at its own size. Named pages let a deck mix sizes.
+  function startPrint() {
+    document.body.classList.add('print');
+    document.getElementById('app').remove();
+    var rules = '@page { margin: 0 }';
+    var pending = slides.length;
+    function done() { if (--pending <= 0) document.body.dataset.ready = '1'; }
+    slides.forEach(function (f, i) {
+      rules += ' @page p' + i + ' { size: ' + f.width + 'px ' + f.height + 'px; margin: 0 }' +
+        ' .p' + i + ' { page: p' + i + '; width: ' + f.width + 'px; height: ' + f.height + 'px }';
+      var page = el('div', 'page p' + i);
+      var fr = document.createElement('iframe');
+      sandbox(fr); fr.title = f.name;
+      fr.addEventListener('load', done); fr.addEventListener('error', done);
+      fr.src = frameUrl(f);
+      page.appendChild(fr);
+      document.body.appendChild(page);
+    });
+    document.getElementById('pageRules').textContent = rules;
+    if (!slides.length) document.body.dataset.ready = '1';
+  }
+
+  function fail(err) {
+    var e = document.getElementById('error');
+    e.style.display = 'flex';
+    e.textContent = 'Could not load the deck: ' + (err && err.message || err);
+    if (PRINT) document.body.dataset.ready = '1';
+  }
+
+  if (!(window.vide && window.vide.manifest)) { fail(new Error('runtime missing')); return; }
+  window.vide.manifest().then(function (m) {
+    manifest = m;
+    slides = m.frames || [];
+    document.title = m.title;
+    if (PRINT) startPrint(); else startViewer();
+  }, fail);
+})();
+</script>
+</body>
+</html>

@@ -29,8 +29,8 @@ afterEach(() => {
 })
 
 describe('catalog', () => {
-  it('exposes the five tools and short instructions', () => {
-    expect(Object.keys(tools)).toEqual(['canvas_publish', 'canvas_add_asset', 'canvas_list', 'canvas_read', 'canvas_open'])
+  it('exposes the five core tools and short instructions', () => {
+    expect(Object.keys(tools).slice(0, 5)).toEqual(['canvas_publish', 'canvas_add_asset', 'canvas_list', 'canvas_read', 'canvas_open'])
     for (const t of Object.values(tools)) expect(t.description.length).toBeGreaterThan(40)
     expect(CANVAS_INSTRUCTIONS).toMatch(/same id/)
   })
@@ -152,5 +152,42 @@ describe('canvas_list, canvas_read, canvas_open', () => {
     expect(opener).toHaveBeenLastCalledWith(`vide-canvas://${id}/`)
     await expect(call('canvas_open', { id, version: 0 })).rejects.toThrow(/positive/)
     await expect(call('canvas_open', { id: 'abcdefghij12' })).rejects.toThrow(/No canvas/)
+  })
+})
+
+describe('boards and edits', () => {
+  it('publishes frames as a board and lists them on read', async () => {
+    const out = await call('canvas_publish', {
+      title: 'Options',
+      frames: [{ name: 'Blue', html: '<p>blue</p>' }, { name: 'Red', html: '<p>red</p>', interactive: true, width: 400, height: 300 }],
+    })
+    const id = idOf(out)
+    expect(out).toContain('version 1')
+    const listing = await call('canvas_read', { id })
+    expect(listing).toContain('"Blue"')
+    expect(listing).toContain('"Red" 400x300 (interactive)')
+    expect(await call('canvas_read', { id, frame: 'Red' })).toContain('<p>red</p>')
+  })
+
+  it('applies edits, to a page and to a board frame', async () => {
+    const page = idOf(await call('canvas_publish', { title: 'P', html: '<h1>Old</h1>' }))
+    const out = await call('canvas_publish', { id: page, edits: [{ old_str: 'Old', new_str: 'New' }] })
+    expect(out).toContain('version 2')
+    expect(await call('canvas_read', { id: page })).toContain('<h1>New</h1>')
+
+    const board = idOf(await call('canvas_publish', { title: 'B', frames: [{ name: 'A', html: 'aa' }, { name: 'B', html: 'bb' }] }))
+    await call('canvas_publish', { id: board, frame: 'B', edits: [{ old_str: 'bb', new_str: 'cc' }] })
+    expect(await call('canvas_read', { id: board, frame: 'B' })).toContain('cc')
+    expect(await call('canvas_read', { id: board, frame: 'A' })).toContain('aa')
+  })
+
+  it('needs exactly one source, and an id for edits', async () => {
+    await expect(call('canvas_publish', { title: 'x' })).rejects.toThrow(/exactly one/)
+    await expect(call('canvas_publish', { title: 'x', html: 'a', frames: [{ name: 'a', html: 'b' }] })).rejects.toThrow(/exactly one/)
+    await expect(call('canvas_publish', { edits: [{ old_str: 'a', new_str: 'b' }] })).rejects.toThrow(/id/)
+  })
+
+  it('tells the model about boards', () => {
+    expect(CANVAS_INSTRUCTIONS).toMatch(/BOARD/)
   })
 })

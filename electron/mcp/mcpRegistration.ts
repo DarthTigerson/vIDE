@@ -45,7 +45,7 @@ function shQuote(value: string): string {
 // Electron itself inherits) — same reasoning as the interactive spawn in
 // electron/claude.ts, but here we only need the resolved absolute path, not
 // an interactive session.
-async function resolveClaudeBinary(): Promise<string> {
+export async function resolveClaudeBinary(): Promise<string> {
   const shell = process.env.SHELL ?? '/bin/zsh'
   const { stdout } = await run(shell, ['-lic', 'command -v claude'])
   const path = stdout.trim().split('\n').pop()

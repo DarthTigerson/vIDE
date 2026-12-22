@@ -5,6 +5,7 @@ import { buildScriptsTools, socketRunner, SCRIPTS_INSTRUCTIONS } from './mcp/scr
 import { buildBrowserTools, BROWSER_INSTRUCTIONS } from './mcp/browserTools'
 import { buildDocsTools, DOCS_INSTRUCTIONS } from './mcp/docsTools'
 import { buildCanvasTools, CANVAS_INSTRUCTIONS } from './mcp/canvasTools'
+import { inProcessCanvasClient } from './canvas/ops'
 import { appToolSet, type AppToolSource } from './mcp/appsTools'
 
 // The vIDE tool groups Claude reaches over MCP (electron/mcp/*McpServer.ts).
@@ -71,7 +72,7 @@ export function buildVideTools(groups: VideToolGroup[], ctx: VideToolContext, wi
       case 'canvas': {
         const openUrl = ctx.openUrl
         const opener = openUrl && windowId >= 0 ? async (url: string) => openUrl(windowId, url) : null
-        tools.push(...buildCanvasTools(ctx.dataDir, opener, { cwd }))
+        tools.push(...buildCanvasTools(ctx.dataDir, opener, { cwd, main: windowId >= 0 ? inProcessCanvasClient(windowId) : null }))
         instructions.push(CANVAS_INSTRUCTIONS)
         break
       }

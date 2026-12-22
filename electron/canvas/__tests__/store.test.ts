@@ -165,3 +165,37 @@ describe('deleteCanvas', () => {
     expect(readMeta(dir, a.id)).not.toBeNull()
   })
 })
+
+describe('restoreVersion', () => {
+  it('publishes a copy of an old page as the new latest', async () => {
+    const { mkdtempSync, rmSync } = await import('fs')
+    const { tmpdir } = await import('os')
+    const { join } = await import('path')
+    const { publishCanvas, restoreVersion, readCanvasHtml } = await import('../store')
+    const d = mkdtempSync(join(tmpdir(), 'canvas-restore-'))
+    try {
+      const a = publishCanvas(d, { title: 'A', html: 'one' })
+      publishCanvas(d, { title: 'A', html: 'two', id: a.id })
+      expect(restoreVersion(d, a.id, 1)).toBe(3)
+      expect(readCanvasHtml(d, a.id).html).toBe('one')
+      expect(() => restoreVersion(d, a.id, 9)).toThrow(/no version 9/)
+    } finally { rmSync(d, { recursive: true, force: true }) }
+  })
+
+  it('keeps a board\'s frames and sizes', async () => {
+    const { mkdtempSync, rmSync } = await import('fs')
+    const { tmpdir } = await import('os')
+    const { join } = await import('path')
+    const { publishCanvas, restoreVersion, readMeta, readCanvasHtml } = await import('../store')
+    const d = mkdtempSync(join(tmpdir(), 'canvas-restore-'))
+    try {
+      const a = publishCanvas(d, { title: 'B', frames: [{ name: 'One', html: '<p>1</p>', width: 500, height: 300 }], kind: 'deck' })
+      publishCanvas(d, { title: 'B', html: 'page', id: a.id })
+      const n = restoreVersion(d, a.id, 1)
+      const entry = readMeta(d, a.id)!.versions.find((v) => v.n === n)!
+      expect(entry.kind).toBe('deck')
+      expect(entry.frames).toMatchObject([{ slug: 'one', width: 500, height: 300 }])
+      expect(readCanvasHtml(d, a.id, n, 'one').html).toBe('<p>1</p>')
+    } finally { rmSync(d, { recursive: true, force: true }) }
+  })
+})

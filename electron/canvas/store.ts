@@ -18,9 +18,43 @@ export const MAX_CANVASES = 500
 const MAX_TITLE_LENGTH = 200
 const MAX_ASSET_PATH_LENGTH = 200
 
+export const MAX_VERSION_BYTES = 8 * 1024 * 1024
+export const MAX_FRAMES = { board: 12, deck: 60 } as const
+const FRAME_SIZE = { board: { width: 1280, height: 800 }, deck: { width: 1280, height: 720 } } as const
+
+// A board shows several pages side by side (options, variants); a deck is a
+// slide show. Their pages are frames, stored as v<n>/frames/<slug>.html; the
+// version has no index.html of its own, the built-in viewer stands in for it.
+export type CanvasKind = 'page' | 'board' | 'deck'
+
+export interface CanvasFrame {
+  slug: string
+  name: string
+  width: number
+  height: number
+  // Interactive pages get "Try it" instead of "Play" on a board.
+  interactive: boolean
+  // Speaker notes (decks).
+  notes?: string
+}
+
+export const MAX_NOTES_LENGTH = 5000
+
+export interface CanvasFrameInput {
+  name: string
+  html: string
+  width?: number
+  height?: number
+  interactive?: boolean
+  notes?: string
+}
+
 export interface CanvasVersion {
   n: number
   created: number
+  // Absent on canvases from before boards: a page.
+  kind?: CanvasKind
+  frames?: CanvasFrame[]
 }
 
 export interface CanvasMeta {
@@ -32,6 +66,9 @@ export interface CanvasMeta {
   projectRoot: string
   // Oldest first; the last one is the latest.
   versions: CanvasVersion[]
+  pinned?: boolean
+  // The session that last published it, when known (comment relay, comments.ts).
+  publisher?: { instanceId: string }
 }
 
 const ID_RE = /^[a-z0-9]{12}$/
@@ -98,7 +135,7 @@ function writeMeta(dataDir: string, meta: CanvasMeta): void {
   renameSync(tmp, path)
 }
 
-function dirSize(dir: string): number {
+export function dirSize(dir: string): number {
   let total = 0
   let items: string[]
   try {
@@ -128,18 +165,77 @@ export function latestVersion(meta: CanvasMeta): number {
 
 export interface PublishInput {
   title: string
-  html: string
+  // A page: exactly one of html or frames.
+  html?: string
+  frames?: CanvasFrameInput[]
+  // With frames: 'board' (the default) or 'deck'.
+  kind?: 'board' | 'deck'
   id?: string
   projectRoot?: string
+  publisher?: { instanceId: string }
+}
+
+export function versionKind(version: CanvasVersion | undefined): CanvasKind {
+  return version?.kind ?? 'page'
+}
+
+export function findVersion(meta: CanvasMeta, n?: number): CanvasVersion | undefined {
+  const wanted = n ?? latestVersion(meta)
+  return meta.versions.find((v) => v.n === wanted)
+}
+
+function slugify(name: string, taken: Set<string>): string {
+  const base = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'frame'
+  let slug = base
+  for (let i = 2; taken.has(slug); i++) slug = `${base}-${i}`
+  taken.add(slug)
+  return slug
+}
+
+function dimension(value: unknown, fallback: number): number {
+  const n = Number(value)
+  return Number.isInteger(n) && n >= 200 && n <= 4000 ? n : fallback
+}
+
+// Frames as stored, plus their files' contents, after checking the limits.
+function prepareFrames(frames: CanvasFrameInput[], kind: 'board' | 'deck'): { frames: CanvasFrame[]; files: string[] } {
+  if (!Array.isArray(frames) || frames.length === 0) throw new Error('frames must list at least one frame')
+  if (frames.length > MAX_FRAMES[kind]) throw new Error(`A ${kind} holds at most ${MAX_FRAMES[kind]} frames; this has ${frames.length}`)
+  const taken = new Set<string>()
+  const out: CanvasFrame[] = []
+  const files: string[] = []
+  frames.forEach((frame, i) => {
+    const name = String(frame?.name ?? '').trim().slice(0, 80) || `${kind === 'deck' ? 'Slide' : 'Frame'} ${i + 1}`
+    if (typeof frame?.html !== 'string' || !frame.html) throw new Error(`Frame "${name}" has no html`)
+    if (Buffer.byteLength(frame.html, 'utf-8') > MAX_HTML_BYTES) throw new Error(`Frame "${name}" is over ${MAX_HTML_BYTES / 1024 / 1024} MB`)
+    out.push({
+      slug: slugify(name, taken),
+      name,
+      width: dimension(frame.width, FRAME_SIZE[kind].width),
+      height: dimension(frame.height, FRAME_SIZE[kind].height),
+      interactive: frame.interactive === true,
+      ...(typeof frame.notes === 'string' && frame.notes.trim() ? { notes: frame.notes.slice(0, MAX_NOTES_LENGTH) } : {}),
+    })
+    files.push(frame.html)
+  })
+  return { frames: out, files }
 }
 
 // Creates a canvas, or adds a version to the one named by `id`.
 export function publishCanvas(dataDir: string, input: PublishInput): { id: string; version: number; created: boolean } {
   const title = String(input.title ?? '').trim().slice(0, MAX_TITLE_LENGTH)
   if (!title) throw new Error('title is required')
-  const htmlBytes = Buffer.byteLength(input.html, 'utf-8')
-  if (htmlBytes > MAX_HTML_BYTES) {
-    throw new Error(`HTML is ${(htmlBytes / 1024 / 1024).toFixed(1)} MB; the limit is ${MAX_HTML_BYTES / 1024 / 1024} MB per version. Move large data or images into assets.`)
+  const hasHtml = typeof input.html === 'string'
+  if (hasHtml === (input.frames !== undefined)) throw new Error('Give exactly one of html or frames')
+  const kind = hasHtml ? 'page' : (input.kind ?? 'board')
+  if (kind !== 'page' && kind !== 'board' && kind !== 'deck') throw new Error('kind must be board or deck')
+  const prepared = kind === 'page' ? null : prepareFrames(input.frames!, kind)
+  const htmlBytes = prepared
+    ? prepared.files.reduce((sum, html) => sum + Buffer.byteLength(html, 'utf-8'), 0)
+    : Buffer.byteLength(input.html!, 'utf-8')
+  const limit = prepared ? MAX_VERSION_BYTES : MAX_HTML_BYTES
+  if (htmlBytes > limit) {
+    throw new Error(`HTML is ${(htmlBytes / 1024 / 1024).toFixed(1)} MB; the limit is ${limit / 1024 / 1024} MB per version. Move large data or images into assets.`)
   }
 
   const now = Date.now()
@@ -163,11 +259,19 @@ export function publishCanvas(dataDir: string, input: PublishInput): { id: strin
   }
 
   const version = latestVersion(meta) + 1
-  mkdirSync(join(dir, `v${version}`), { recursive: true })
-  writeFileSync(join(dir, `v${version}`, 'index.html'), input.html)
-  meta.versions.push({ n: version, created: now })
+  const versionDir = join(dir, `v${version}`)
+  mkdirSync(versionDir, { recursive: true })
+  if (prepared) {
+    mkdirSync(join(versionDir, 'frames'))
+    prepared.frames.forEach((frame, i) => writeFileSync(join(versionDir, 'frames', `${frame.slug}.html`), prepared.files[i]))
+    meta.versions.push({ n: version, created: now, kind, frames: prepared.frames })
+  } else {
+    writeFileSync(join(versionDir, 'index.html'), input.html!)
+    meta.versions.push({ n: version, created: now })
+  }
   meta.title = title
   meta.updated = now
+  if (input.publisher?.instanceId) meta.publisher = { instanceId: input.publisher.instanceId }
   while (meta.versions.length > MAX_VERSIONS) {
     const dropped = meta.versions.shift()!
     rmSync(join(dir, `v${dropped.n}`), { recursive: true, force: true })
@@ -185,7 +289,16 @@ export function listCanvases(dataDir: string, query?: string): CanvasMeta[] {
     if (q && !meta.title.toLowerCase().includes(q) && !meta.id.includes(q)) continue
     metas.push(meta)
   }
-  return metas.sort((a, b) => b.updated - a.updated)
+  return metas.sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.updated - a.updated)
+}
+
+// Pins a canvas to the top of the palette list and the gallery.
+export function setPinned(dataDir: string, id: string, pinned: boolean): void {
+  const meta = requireMeta(dataDir, id)
+  if (!!meta.pinned === pinned) return
+  if (pinned) meta.pinned = true
+  else delete meta.pinned
+  writeMeta(dataDir, meta)
 }
 
 // Removes a canvas folder. Refuses a bad id before touching the disk.
@@ -193,13 +306,25 @@ export function deleteCanvas(dataDir: string, id: string): void {
   rmSync(canvasDir(dataDir, id), { recursive: true, force: true })
 }
 
-export function readCanvasHtml(dataDir: string, id: string, version?: number): { html: string; version: number; meta: CanvasMeta } {
+// A page's HTML. On a board or deck, give `frame` (a slug or a frame's name).
+export function readCanvasHtml(
+  dataDir: string, id: string, version?: number, frame?: string
+): { html: string; version: number; meta: CanvasMeta; kind: CanvasKind; frame?: CanvasFrame } {
   const meta = requireMeta(dataDir, id)
   const n = version ?? latestVersion(meta)
-  if (!meta.versions.some((v) => v.n === n)) {
+  const entry = meta.versions.find((v) => v.n === n)
+  if (!entry) {
     throw new Error(`Canvas ${id} has no version ${n}. Versions kept: ${meta.versions.map((v) => v.n).join(', ')}`)
   }
-  return { html: readFileSync(join(canvasDir(dataDir, id), `v${n}`, 'index.html'), 'utf-8'), version: n, meta }
+  const kind = versionKind(entry)
+  const versionDir = join(canvasDir(dataDir, id), `v${n}`)
+  if (kind === 'page') return { html: readFileSync(join(versionDir, 'index.html'), 'utf-8'), version: n, meta, kind }
+  const frames = entry.frames ?? []
+  const found = frames.find((f) => f.slug === frame || f.name === frame)
+  if (!found) {
+    throw new Error(`Version ${n} of canvas ${id} is a ${kind}; name a frame: ${frames.map((f) => `"${f.name}" (${f.slug})`).join(', ')}`)
+  }
+  return { html: readFileSync(join(versionDir, 'frames', `${found.slug}.html`), 'utf-8'), version: n, meta, kind, frame: found }
 }
 
 export function canvasVersionExists(dataDir: string, id: string, version: number): boolean {
@@ -271,4 +396,76 @@ export function realFileInside(root: string, file: string): string | null {
   } catch {
     return null
   }
+}
+
+export interface TextEdit {
+  old_str: string
+  new_str: string
+}
+
+// Applies edits in order, all or none: each old_str must occur exactly once
+// in the text as it stands after the earlier edits.
+export function applyEdits(html: string, edits: TextEdit[]): string {
+  if (!Array.isArray(edits) || edits.length === 0) throw new Error('edits must list at least one {old_str, new_str}')
+  let out = html
+  edits.forEach((edit, i) => {
+    const label = `Edit ${i + 1}`
+    if (typeof edit?.old_str !== 'string' || edit.old_str === '' || typeof edit.new_str !== 'string') {
+      throw new Error(`${label}: old_str (non-empty) and new_str are required`)
+    }
+    const first = out.indexOf(edit.old_str)
+    if (first === -1) throw new Error(`${label}: old_str was not found. Nothing was changed.`)
+    if (out.indexOf(edit.old_str, first + 1) !== -1) {
+      throw new Error(`${label}: old_str occurs more than once; add surrounding text to make it unique. Nothing was changed.`)
+    }
+    out = out.slice(0, first) + edit.new_str + out.slice(first + edit.old_str.length)
+  })
+  return out
+}
+
+// Publishes the latest version of canvas `id` with `edits` applied: to the
+// page, or on a board/deck to the frame `frame` (every other frame is copied).
+export function publishEdits(
+  dataDir: string,
+  input: { id: string; edits: TextEdit[]; frame?: string; title?: string; publisher?: { instanceId: string } }
+): { id: string; version: number; created: false } {
+  const current = readCanvasHtml(dataDir, input.id, undefined, input.frame)
+  const edited = applyEdits(current.html, input.edits)
+  const title = input.title?.trim() || current.meta.title
+  if (current.kind === 'page') return { ...publishCanvas(dataDir, { title, html: edited, id: input.id, publisher: input.publisher }), created: false }
+  const entry = findVersion(current.meta, current.version)!
+  const frames: CanvasFrameInput[] = (entry.frames ?? []).map((f) => ({
+    name: f.name,
+    width: f.width,
+    height: f.height,
+    interactive: f.interactive,
+    notes: f.notes,
+    html: f.slug === current.frame!.slug
+      ? edited
+      : readFileSync(join(canvasDir(dataDir, input.id), `v${current.version}`, 'frames', `${f.slug}.html`), 'utf-8'),
+  }))
+  return { ...publishCanvas(dataDir, { title, frames, kind: current.kind as 'board' | 'deck', id: input.id, publisher: input.publisher }), created: false }
+}
+
+// Publishes a copy of version `n` as the new latest, so history keeps going
+// forward instead of rewinding. Returns the new version number.
+export function restoreVersion(dataDir: string, id: string, n: number): number {
+  const meta = requireMeta(dataDir, id)
+  const entry = meta.versions.find((v) => v.n === n)
+  if (!entry) throw new Error(`Canvas ${id} has no version ${n}. Versions kept: ${meta.versions.map((v) => v.n).join(', ')}`)
+  const versionDir = join(canvasDir(dataDir, id), `v${n}`)
+  const kind = versionKind(entry)
+  if (kind === 'page') {
+    const html = readFileSync(join(versionDir, 'index.html'), 'utf-8')
+    return publishCanvas(dataDir, { title: meta.title, html, id }).version
+  }
+  const frames: CanvasFrameInput[] = (entry.frames ?? []).map((f) => ({
+    name: f.name,
+    html: readFileSync(join(versionDir, 'frames', `${f.slug}.html`), 'utf-8'),
+    width: f.width,
+    height: f.height,
+    interactive: f.interactive,
+    notes: f.notes,
+  }))
+  return publishCanvas(dataDir, { title: meta.title, frames, kind: kind as 'board' | 'deck', id }).version
 }

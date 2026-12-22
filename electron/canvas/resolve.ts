@@ -41,6 +41,14 @@ export function contentTypeFor(file: string): string {
 export type CanvasTarget =
   | { id: string; kind: 'page'; version: number | 'latest'; rel: string }
   | { id: string; kind: 'asset'; rel: string }
+  // vIDE's own files: the page runtime, the board and deck viewers, kits.
+  | { id: string; kind: 'vide'; rel: string }
+  // The page runtime's calls back into vIDE (canvas/api.ts).
+  | { id: string; kind: 'api'; version: number | 'latest'; path: string[] }
+
+// Reserved first path segments a canvas's own files cannot use.
+export const VIDE_SEGMENT = '_vide'
+export const API_SEGMENT = '_api'
 
 export function canvasUrl(id: string, version?: number): string {
   return `${CANVAS_SCHEME}://${id}/${version === undefined ? '' : `v${version}/`}`
@@ -52,6 +60,8 @@ export function canvasUrl(id: string, version?: number): string {
 //   /assets/x    shared asset     /v3/assets/x   the same asset, so a page
 //                                 can link relatively from either URL
 //   /x.css, /v3/x.css   a file next to that version's index.html
+//   /frames/a.html  a board or deck frame (a file of that version)
+//   /_vide/x     vIDE's own file   /_api/..., /v3/_api/...  runtime calls
 export function parseCanvasUrl(raw: string): CanvasTarget | null {
   let url: URL
   try {
@@ -80,6 +90,12 @@ export function parseCanvasUrl(raw: string): CanvasTarget | null {
     version = Number(versionMatch[1])
     segments = segments.slice(1)
   }
+  if (segments[0] === API_SEGMENT) {
+    return segments.length > 1 ? { id, kind: 'api', version, path: segments.slice(1) } : null
+  }
+  if (segments[0] === VIDE_SEGMENT) {
+    return segments.length > 1 && version === 'latest' ? { id, kind: 'vide', rel: segments.slice(1).join('/') } : null
+  }
   if (segments[0] === 'assets') {
     return segments.length > 1 ? { id, kind: 'asset', rel: segments.slice(1).join('/') } : null
   }
@@ -97,6 +113,7 @@ export function resolveCanvasFile(dataDir: string, raw: string): { file: string;
 
   let root: string
   let rel: string
+  if (target.kind === 'vide' || target.kind === 'api') return null
   if (target.kind === 'asset') {
     root = join(dir, 'assets')
     rel = target.rel

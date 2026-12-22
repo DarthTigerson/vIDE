@@ -48,6 +48,10 @@ import { AppInstaller } from './apps/appInstaller'
 import { registerAppScheme, handleAppProtocol } from './apps/appProtocol'
 import { registerCanvasHandlers } from './canvas/ipc'
 import { canvasSchemeRegistration, handleCanvasProtocol } from './canvas/protocol'
+import { registerCanvasFeatures } from './canvas/features'
+import { registerCanvasPermissions } from './canvas/permissions'
+import { registerCanvasOpRoute } from './canvas/opRoute'
+import { setCommentDelivery } from './canvas/relay'
 import { UpdateRunner } from './updateRunner'
 import { getChangelogForVersion, getChangelogReleases } from './changelog'
 import { getSystemMemoryUsage } from './systemMemory'
@@ -988,9 +992,13 @@ app.whenReady().then(async () => {
   browserViewMgr = new BrowserViewManager()
   browserViewMgr.registerHandlers()
   // The tabs' own partition: handlers are per session.
-  handleCanvasProtocol(getBrowserSession(), app.getPath('userData'))
+  const canvasContext = { dataDir: app.getPath('userData'), webDir: join(app.getAppPath(), 'electron', 'canvas', 'web') }
+  registerCanvasFeatures(canvasContext)
+  handleCanvasProtocol(getBrowserSession(), canvasContext)
+  registerCanvasPermissions(getBrowserSession(), canvasContext.dataDir)
   const browserBridge = new BrowserBridge(app.getPath('userData'), browserViewMgr)
   browserBridge.start()
+  registerCanvasOpRoute(browserBridge)
   registerScriptRunRoute(browserBridge, ptyMgr)
   // appHost is created further down; routes and Bridge only run later.
   const appTools: AppToolSource = {
@@ -1022,6 +1030,31 @@ app.whenReady().then(async () => {
     askUser: (windowId, id) => void withWindow(windowId, (win) => sessions.askUser(win, id)),
   })
   sessions.setAgents(videAgents)
+  // "Send to agent" on a canvas comment: type it into the session that published
+  // the canvas (chat view: a message; terminal: a bracketed paste, then Enter).
+  setCommentDelivery(async (instanceId, text) => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (win.isDestroyed() || !sessions.hasSession(win.id, instanceId)) continue
+      // The page asked; the user decides. Its script could otherwise type into the session.
+      const { response } = await dialog.showMessageBox(win, {
+        type: 'question',
+        buttons: ['Send', 'Cancel'],
+        defaultId: 0,
+        cancelId: 1,
+        message: 'Send this canvas comment to the agent that made the canvas?',
+        detail: text.length > 600 ? `${text.slice(0, 600)}…` : text,
+      })
+      if (response !== 0) return 'declined'
+      const chat = sessions.chatOf(win, instanceId)
+      if (chat) chat.send(text, [])
+      else {
+        sessions.write(win, instanceId, `\x1b[200~${text.replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '')}\x1b[201~`)
+        setTimeout(() => sessions.write(win, instanceId, '\r'), 300)
+      }
+      return true
+    }
+    return false
+  })
   browserBridge.registerRoute(VIDE_AGENT_ROUTE, (windowId, body, instanceId, signal) =>
     videAgents.handle(windowId, instanceId, body, signal))
   const gitRunner = new GitRunner()
