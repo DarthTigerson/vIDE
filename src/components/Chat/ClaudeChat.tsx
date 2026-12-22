@@ -17,7 +17,8 @@ import { CodeBlock } from './CodeBlock'
 import { ComposerLight, CopyButton, DiffCard, Icon, Spinner, Step, TextPreview } from './BridgeChat'
 import { ClaudeIcon, RockyIcon } from '@/components/ActivityBar/ActivityBar'
 import { editDiff, formatDuration, type ToolIcon } from './bridgeToolView'
-import { changedFiles, countSteps, describeClaudeTool, editsOf, groupChat, isKeptStep, type ToolItem } from './claudeToolView'
+import { canvasOfStep, changedFiles, countSteps, describeClaudeTool, editsOf, groupChat, isKeptStep, type ToolItem } from './claudeToolView'
+import { CanvasChatCard } from './CanvasChatCard'
 import { SessionPicker } from './SessionPicker'
 import { createFilePathActivateHandler, openUrlInBrowserTab } from './terminalLinks'
 
@@ -118,6 +119,7 @@ const ToolStep = memo(function ToolStep({ item, cwd, waiting }: { item: ToolItem
   const file = typeof item.input.file_path === 'string' ? item.input.file_path : undefined
   const images = item.images ?? []
   const shown = allImages ? images : images.slice(0, MAX_SHOWN_IMAGES)
+  const canvas = canvasOfStep(item)
   return (
     <Step
       tone={waiting ? 'warn' : failed ? 'err' : !running && view.icon === 'edit' ? 'ok' : 'muted'}
@@ -155,6 +157,7 @@ const ToolStep = memo(function ToolStep({ item, cwd, waiting }: { item: ToolItem
           {failed && item.result && <TextPreview text={item.result} tone="err" />}
         </>
       )}
+      {canvas && <CanvasChatCard id={canvas.id} version={canvas.version} />}
       {shown.length > 0 && (
         <div className="mt-1.5 flex flex-wrap items-start gap-3">
           {shown.map((image, i) => <Picture key={i} image={image} className="max-h-40 max-w-60" />)}

@@ -4,6 +4,8 @@ import { clampToViewport } from '@/components/ui/clampToViewport'
 import { MenuButton, MenuDivider } from '@/components/ui/MenuItems'
 import { formatRelativeTime } from '@/components/Browser/formatRelativeTime'
 import { useCoverNativeViews } from '@/lib/nativeViewCover'
+import { useCanvasThumbnail } from '@/lib/canvasThumbnail'
+import { KIND_BADGE } from './canvasKind'
 import { activeCanvasId, openCanvasInCanvasTab, shareCanvasInCanvasTab } from '@/lib/canvasTab'
 import { useBrowserStore } from '@/stores/browserStore'
 import { useEditorStore } from '@/stores/editorStore'
@@ -28,12 +30,6 @@ const VIEWS: { id: CanvasView; label: string; icon: React.ReactNode }[] = [
   { id: 'grid', label: 'Two a row', icon: <path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" strokeLinejoin="round" /> },
   { id: 'large', label: 'One a row', icon: <path d="M4 4h16v10H4zM4 18h16" strokeLinejoin="round" strokeLinecap="round" /> },
 ]
-
-const KIND_BADGE: Record<CanvasListItem['kind'], { label: string; className: string }> = {
-  board: { label: 'Board', className: 'bg-accent/15 text-accent' },
-  page: { label: 'Page', className: 'bg-blue-500/15 text-blue-500' },
-  deck: { label: 'Deck', className: 'bg-purple-500/15 text-purple-500' },
-}
 
 function projectName(root: string): string {
   return root.split('/').filter(Boolean).pop() ?? root
@@ -333,30 +329,10 @@ function CanvasCard({ canvas, selected, menuOpen, onOpen, onMenu }: {
   )
 }
 
-// Thumbnails by canvas version. A version never changes, so each is fetched
-// once a session; main renders it once and keeps it on disk.
-const thumbnails = new Map<string, Promise<string | null>>()
-
-function useThumbnail(id: string, version: number): string | null {
-  const key = `${id}:${version}`
-  const [src, setSrc] = useState<string | null>(null)
-  useEffect(() => {
-    let cancelled = false
-    let pending = thumbnails.get(key)
-    if (!pending) {
-      pending = window.api.canvasThumbnail(id, version).catch(() => null)
-      thumbnails.set(key, pending)
-    }
-    void pending.then((url) => { if (!cancelled) setSrc(url) })
-    return () => { cancelled = true }
-  }, [key, id, version])
-  return src
-}
-
 // The version's snapshot (the first frame of a board or deck); a drawn
 // stand-in for its kind until it arrives, or if it can't be rendered.
 function Thumbnail({ canvas, selected, className }: { canvas: CanvasListItem; selected?: boolean; className: string }) {
-  const src = useThumbnail(canvas.id, canvas.latest)
+  const src = useCanvasThumbnail(canvas.id, canvas.latest)
   const kind = canvas.kind
   return (
     <span

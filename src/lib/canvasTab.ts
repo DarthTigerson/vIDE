@@ -7,8 +7,9 @@ import { useEditorStore } from '@/stores/editorStore'
 // Opens a canvas in the one browser tab canvases share: a tab already showing
 // this canvas, else any open tab showing a canvas (navigated to it), else a new
 // browser tab. Returns the browser tab's id.
-export function openCanvasInCanvasTab(canvasId: string): string {
-  const url = canvasPageUrl(canvasId)
+export function openCanvasInCanvasTab(canvasId: string, version?: number): string {
+  // An older version opens at its own address; the latest at the canvas's.
+  const url = version ? `${canvasPageUrl(canvasId)}v${version}/` : canvasPageUrl(canvasId)
   const editor = useEditorStore.getState()
   const browser = useBrowserStore.getState()
   const shown = Object.entries(browser.tabs).filter(
