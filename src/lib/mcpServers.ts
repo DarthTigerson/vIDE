@@ -14,6 +14,8 @@ export interface McpServerMeta {
   description: string
   // Who gets these tools: Claude through MCP, Bridge/llama built in.
   agents: string
+  // Shown as "(Beta)" after the name, like the chat view.
+  beta?: boolean
 }
 
 // vIDE's own MCP servers, in list order. Servers registered in Claude Code
@@ -43,6 +45,7 @@ export const MCP_SERVERS: McpServerMeta[] = [
     name: 'vide-canvas',
     description: 'Makes pages, reports and small tools and shows them in a vIDE browser tab, with versions.',
     agents: 'Claude Code, Codex, Bridge and Llama sessions, while enabled.',
+    beta: true,
   },
   {
     id: 'scripts',

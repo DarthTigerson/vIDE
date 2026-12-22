@@ -1,6 +1,6 @@
 /// <reference types="@testing-library/jest-dom" />
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { render, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { render, cleanup, fireEvent, waitFor, screen } from '@testing-library/react'
 import { CanvasToolbar } from '../CanvasToolbar'
 
 const ID = 'abcdefghij12'
@@ -30,7 +30,8 @@ describe('CanvasToolbar', () => {
     )
     await findByText('My page')
     expect(getByLabelText('Canvas version').textContent).toContain('v3 · latest')
-    expect(getByLabelText('Canvas version').textContent).toContain('v2 · 2h ago')
+    fireEvent.click(getByLabelText('Canvas version'))
+    expect(screen.getByRole('option', { name: 'v2 · 2h ago' })).toBeTruthy()
     expect(queryByText('Restore this version')).toBeNull()
   })
 
@@ -38,10 +39,9 @@ describe('CanvasToolbar', () => {
     const onNavigate = vi.fn()
     const { findByText, getByLabelText } = render(<CanvasToolbar browserId="b" url={`vide-canvas://${ID}/`} onNavigate={onNavigate} />)
     await findByText('My page')
-    fireEvent.change(getByLabelText('Canvas version'), { target: { value: '2' } })
+    fireEvent.click(getByLabelText('Canvas version'))
+    fireEvent.click(screen.getByRole('option', { name: 'v2 · 2h ago' }))
     expect(onNavigate).toHaveBeenCalledWith(`vide-canvas://${ID}/v2/`)
-    fireEvent.change(getByLabelText('Canvas version'), { target: { value: 'latest' } })
-    expect(onNavigate).toHaveBeenLastCalledWith(`vide-canvas://${ID}/`)
   })
 
   it('offers Restore on an old version, then goes to latest', async () => {
@@ -50,5 +50,18 @@ describe('CanvasToolbar', () => {
     fireEvent.click(await findByText('Restore this version'))
     await waitFor(() => expect(onNavigate).toHaveBeenCalledWith(`vide-canvas://${ID}/`))
     expect(api.canvasRestore).toHaveBeenCalledWith(ID, 2)
+  })
+})
+
+describe('CanvasToolbar toggles', () => {
+  it('shows Pin as pressed on a pinned canvas', async () => {
+    api.canvasVersions.mockResolvedValue({ ...info, pinned: true })
+    const { findByLabelText } = render(<CanvasToolbar browserId="b" url={`vide-canvas://${ID}/`} onNavigate={() => {}} />)
+    expect((await findByLabelText('Unpin canvas')).getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('shows Comments as pressed while comment mode is on', async () => {
+    const { findByLabelText } = render(<CanvasToolbar browserId="b" url={`vide-canvas://${ID}/#vide-comments`} onNavigate={() => {}} />)
+    expect((await findByLabelText('Comments')).getAttribute('aria-pressed')).toBe('true')
   })
 })

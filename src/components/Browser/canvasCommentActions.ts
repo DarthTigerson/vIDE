@@ -1,5 +1,6 @@
 import { createElement } from 'react'
 import type { CanvasToolbarAction, CanvasToolbarContext } from './canvasToolbarActions'
+import { toolbarIcon } from './canvasToolbarIcon'
 
 const MODE = 'vide-comments'
 
@@ -19,11 +20,8 @@ export function commentsAreOn(url: string): boolean {
 export const COMMENTS_ACTION: CanvasToolbarAction = {
   id: 'comments',
   label: 'Comments',
-  icon: createElement(
-    'svg',
-    { width: 14, height: 14, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round', strokeLinejoin: 'round' },
-    createElement('path', { d: 'M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z' })
-  ),
+  icon: toolbarIcon(createElement('path', { key: 'p', d: 'M4 5h16v11h-9l-4.5 3.5V16H4z' })),
+  active: (ctx: CanvasToolbarContext) => commentsAreOn(ctx.url),
   // Pins need one page: not on a board or deck viewer (a frame opened full size is fine).
   visible: (ctx: CanvasToolbarContext) => (ctx.kind !== 'board' && ctx.kind !== 'deck') || ctx.url.includes('/frames/'),
   run: async (ctx: CanvasToolbarContext) => {

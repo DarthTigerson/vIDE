@@ -76,8 +76,8 @@ describe('AgentToolingSettingsPage', () => {
 
   it('lists vide-canvas with its tool count, and its switch turns it off', async () => {
     render(<AgentToolingSettingsPage />)
-    expect(await within(card('vide-canvas')).findByText('2 tools')).toBeInTheDocument()
-    fireEvent.contextMenu(card('vide-canvas'))
+    expect(await within(card('vide-canvas (Beta)')).findByText('2 tools')).toBeInTheDocument()
+    fireEvent.contextMenu(card('vide-canvas (Beta)'))
     expect(menuItems()).toEqual(['Disable'])
     fireEvent.click(screen.getByText('Disable'))
     await vi.waitFor(() => expect(api.canvasMcpDisable).toHaveBeenCalled())

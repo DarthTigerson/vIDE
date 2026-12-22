@@ -164,7 +164,7 @@ function BuiltInCard({ server, state, count, tools, query }: {
   const canSwitch = !!setEnabled && !pending
   return (
     <ToolCard
-      name={server.name}
+      name={server.beta ? `${server.name} (Beta)` : server.name}
       description={server.description}
       icon={
         <span

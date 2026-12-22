@@ -1,4 +1,5 @@
 import { createElement, type ReactNode } from 'react'
+import { toolbarIcon } from './canvasToolbarIcon'
 import { PIN_ACTION, SHARE_ACTION } from './canvasShareActions'
 import { COMMENTS_ACTION } from './canvasCommentActions'
 
@@ -22,19 +23,17 @@ export interface CanvasToolbarAction {
   icon: ReactNode
   run: (ctx: CanvasToolbarContext) => void | Promise<void>
   visible?: (ctx: CanvasToolbarContext) => boolean
+  // A toggle that is on (Pinned, Comments shown): drawn in the accent colour.
+  active?: (ctx: CanvasToolbarContext) => boolean
 }
+
 
 // Buttons on the canvas toolbar, right of the version picker. Later features
 // (Export, Comments, Share) add their entry here.
 export const CANVAS_TOOLBAR_ACTIONS: CanvasToolbarAction[] = []
 
 function exportIcon(extra: ReactNode): ReactNode {
-  return createElement(
-    'svg',
-    { width: 14, height: 14, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round', strokeLinejoin: 'round' },
-    createElement('path', { d: 'M8 2v8M5 7l3 3 3-3M3 13h10' }),
-    extra
-  )
+  return toolbarIcon(createElement('path', { key: 'a', d: 'M12 3v12M7 10l5 5 5-5M4 20h16' }), extra)
 }
 
 async function exportCanvas(ctx: CanvasToolbarContext, format: 'pdf' | 'pptx'): Promise<void> {
@@ -58,7 +57,7 @@ CANVAS_TOOLBAR_ACTIONS.push(
   {
     id: 'export-pptx',
     label: 'Export as PowerPoint',
-    icon: exportIcon(createElement('path', { d: 'M12 2.5h2M13 1.5v2' })),
+    icon: exportIcon(createElement('rect', { key: 'b', x: 17, y: 2, width: 5, height: 4, rx: 1 })),
     visible: (ctx) => ctx.kind === 'deck',
     run: (ctx) => exportCanvas(ctx, 'pptx'),
   }
