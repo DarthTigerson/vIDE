@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useCanvasStore } from '@/stores/canvasStore'
 import type { CanvasVersionsInfo } from '@/types/api'
 import { canvasIdOfUrl } from '@/lib/canvasUrl'
 import { formatRelativeTime } from './formatRelativeTime'
@@ -61,6 +62,7 @@ export function CanvasToolbar({ browserId, url, isLoading, zoomPercent, onNaviga
     setBusy(true)
     try {
       await window.api.canvasRestore(canvasId!, viewing)
+      void useCanvasStore.getState().load()
       onNavigate(`vide-canvas://${canvasId}/`)
     } catch {
       // The picker still shows the old version; nothing else to undo.

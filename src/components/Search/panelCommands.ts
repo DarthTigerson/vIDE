@@ -14,7 +14,7 @@ import { useBottomTerminalStore } from '@/stores/bottomTerminalStore'
 import { openNewBrowserTab } from '@/lib/openBrowserTab'
 import { isMac } from '@/lib/platform'
 import { canvasPageUrl } from '@/lib/canvasUrl'
-import { closeCanvasTabs } from '@/lib/canvasTab'
+import { useCanvasStore } from '@/stores/canvasStore'
 import { openUrlInBrowserTab } from '@/components/Chat/terminalLinks'
 import { useBrowserStore } from '@/stores/browserStore'
 import { useEditorStore } from '@/stores/editorStore'
@@ -144,7 +144,7 @@ export function panelCommands(): Command[] {
         placeholder: 'Pin which canvas?',
         emptyText: 'No canvases to pin',
         items: canvasItems((await window.api.canvasList()).filter((c) => !c.pinned)),
-        onPick: (id) => { void window.api.canvasPin(id, true).catch(() => {}) },
+        onPick: (id) => { void useCanvasStore.getState().pin(id, true) },
       }),
     },
     {
@@ -156,7 +156,7 @@ export function panelCommands(): Command[] {
         placeholder: 'Unpin which canvas?',
         emptyText: 'No pinned canvases',
         items: canvasItems((await window.api.canvasList()).filter((c) => c.pinned)),
-        onPick: (id) => { void window.api.canvasPin(id, false).catch(() => {}) },
+        onPick: (id) => { void useCanvasStore.getState().pin(id, false) },
       }),
     },
     {
@@ -180,7 +180,7 @@ export function panelCommands(): Command[] {
               message: `Delete the canvas "${title}" and all its versions? This can't be undone.`,
               confirmLabel: 'Delete',
               onConfirm: () => {
-                void window.api.canvasDelete(id).then(() => closeCanvasTabs(id)).catch(() => {})
+                void useCanvasStore.getState().remove(id)
               },
             })
           },

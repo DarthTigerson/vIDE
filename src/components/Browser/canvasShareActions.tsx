@@ -1,4 +1,5 @@
 import type { CanvasToolbarAction } from './canvasToolbarActions'
+import { useCanvasStore } from '@/stores/canvasStore'
 import { toolbarIcon } from './canvasToolbarIcon'
 
 // Window event the toolbar's share modal (CanvasShareModal) listens for.
@@ -11,7 +12,7 @@ export const PIN_ACTION: CanvasToolbarAction = {
   icon: toolbarIcon(<path key="p" d="M12 17v5M9 3h6l-1 6 3 3v2H7v-2l3-3z" />),
   // Pinned canvases come first in Open Canvas… and on top of the Canvas panel.
   active: (ctx) => !!ctx.pinned,
-  run: (ctx) => window.api.canvasPin(ctx.canvasId, !ctx.pinned),
+  run: (ctx) => useCanvasStore.getState().pin(ctx.canvasId, !ctx.pinned),
 }
 
 export const SHARE_ACTION: CanvasToolbarAction = {
