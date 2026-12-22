@@ -645,6 +645,18 @@ describe('BrowserViewManager agent tabs', () => {
   }
   const frames = (win: any) => win.webContents.send.mock.calls.filter((c: any[]) => c[0] === 'meet:frame').map((c: any[]) => c[1])
 
+  it('findElement reports the page\'s own reason when nothing matches, not "Script failed to execute"', async () => {
+    const manager = new BrowserViewManager()
+    const win = fakeWin(41)
+    winsById.set(41, win)
+    await manager.navigateAgentTab(41, 'agent:find', 'https://example.com')
+    const wc = lastCreatedView().webContents
+    wc.executeJavaScript.mockResolvedValueOnce({ error: 'Selector not found: "h1"' })
+    await expect(manager.findElementInClaudeTab(41, 'h1', undefined, 'agent:find')).rejects.toThrow('Selector not found: "h1"')
+    wc.executeJavaScript.mockResolvedValueOnce({ x: 5, y: 6, tag: 'A', description: 'A: Learn more' })
+    await expect(manager.findElementInClaudeTab(41, undefined, 'learn more', 'agent:find')).resolves.toMatchObject({ x: 5, y: 6, tag: 'A' })
+  })
+
   it('creates an agent tab offscreen at 1280x800, without attaching it or telling the renderer', async () => {
     const manager = new BrowserViewManager()
     const win = fakeWin(40)

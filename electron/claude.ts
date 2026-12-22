@@ -484,6 +484,7 @@ export class ClaudeManager {
       emit: (event) => { if (current()) this.send(win, 'claude:chat', instanceId, event) },
       onBusy: (busy) => { if (current()) this.setBusy(win, inst, instanceId, busy) },
       onAsk: () => { if (current()) inst.sendApproval?.() },
+      onTask: (line) => { if (current()) inst.subagents?.handleTask(line) },
       onExit: () => {
         if (!current()) return
         inst.proc = undefined

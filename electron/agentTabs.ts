@@ -11,6 +11,8 @@ export const MAX_AGENT_TABS = 6
 // A browser_open_tab tab nobody has used for this long is closed: the parent
 // session cannot tell vIDE when a built-in subagent has finished.
 export const IDLE_TAB_MS = 10 * 60 * 1000
+// How many closed tabs keep the reason they closed.
+const MAX_CLOSED_REASONS = 200
 
 export function isAgentTabId(id: string): boolean {
   return id.startsWith(AGENT_TAB_PREFIX)
@@ -47,6 +49,8 @@ export class AgentTabs {
   // use_tab targets, keyed by session; a request with no instance id shares
   // one window-level key (how it behaved before there were sessions).
   private readonly targets = new Map<string, string>()
+  // Why recently closed tabs went away, keyed like `targets` by window and tab.
+  private readonly closedWhy = new Map<string, string>()
 
   constructor(private readonly now: () => number = () => Date.now()) {}
 
@@ -79,7 +83,8 @@ export class AgentTabs {
     let id: string
     if (tabId) {
       if (isAgentTabId(tabId) && !this.get(windowId, tabId) && tabId !== this.defaultTabId(instanceId, isSubAgent)) {
-        throw new Error(`Tab "${tabId}" not found — it may have been closed. Call browser_open_tab to get a new one.`)
+        const why = this.closedWhy.get(this.targetKey(windowId, tabId))
+        throw new Error(`Tab "${tabId}" ${why ? `was closed: ${why}.` : 'not found — it may have been closed.'} Call browser_open_tab to get a new one.`)
       }
       id = tabId
     } else {
@@ -145,8 +150,14 @@ export class AgentTabs {
     return this.add(windowId, { id, ownerId: instanceId, label, isolated: false, held: false, lastUsed: this.now(), opened: false, mainSessionId })
   }
 
-  close(windowId: number, tabId: string): boolean {
+  // `why` is told to an agent that later asks for the tab, so it can tell a
+  // restart from an idle timeout instead of guessing.
+  close(windowId: number, tabId: string, why?: string): boolean {
     const removed = this.tabsByWindow.get(windowId)?.delete(tabId) ?? false
+    if (removed && why) {
+      this.closedWhy.set(this.targetKey(windowId, tabId), why)
+      if (this.closedWhy.size > MAX_CLOSED_REASONS) this.closedWhy.delete(this.closedWhy.keys().next().value!)
+    }
     // A session pointed at it must not keep resolving to a tab that is gone.
     const prefix = `${windowId}\u0000`
     for (const [key, target] of this.targets) {
@@ -160,7 +171,7 @@ export class AgentTabs {
   // Returns the closed tab ids.
   closeAllOwnedBy(windowId: number, instanceId: string): string[] {
     const closed = this.list(windowId).filter((t) => t.ownerId === instanceId || t.mainSessionId === instanceId).map((t) => t.id)
-    for (const id of closed) this.close(windowId, id)
+    for (const id of closed) this.close(windowId, id, 'the session that owned it ended or restarted')
     this.release(windowId, instanceId)
     return closed
   }
@@ -176,7 +187,7 @@ export class AgentTabs {
         if (tab.opened && !tab.held && tab.lastUsed <= cutoff) swept.push({ windowId, tabId: tab.id })
       }
     }
-    for (const { windowId, tabId } of swept) this.close(windowId, tabId)
+    for (const { windowId, tabId } of swept) this.close(windowId, tabId, `nobody used it for ${Math.round(maxIdleMs / 60000)} minutes`)
     return swept
   }
 

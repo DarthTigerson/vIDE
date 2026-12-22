@@ -142,7 +142,7 @@ export function buildBrowserTools(socketPath: string, windowId: string, instance
         'use. Call this before screenshot/click/type/read_console_logs/read_page_text. ' +
         'When several subagents will use the browser at the same time, call browser_open_tab once per ' +
         'subagent and give each subagent its tabId to pass on every browser call; a vide-agent sub-agent ' +
-        'automatically gets its own tab.',
+        'automatically gets its own tab. Those tabs show in the user\'s Agent Meet (Meet mode / QA view).',
       inputSchema: {
         type: 'object',
         properties: { url: { type: 'string' } },
@@ -527,8 +527,11 @@ export function buildBrowserTools(socketPath: string, windowId: string, instance
         'subagents will use the browser at the same time, call browser_open_tab once per subagent and give ' +
         'each subagent its tabId to pass on every browser call (browser_navigate, browser_screenshot, ' +
         'browser_click, ...), so they do not drive each other\'s pages. A vide-agent sub-agent automatically ' +
-        'gets its own tab and needs no tabId. At most 6 agent tabs are open per window; a tab nobody uses ' +
-        'for 10 minutes is closed. Pass isolated: true for a tab with its own empty cookies and storage ' +
+        'gets its own tab and needs no tabId. These tabs are what the user watches in vIDE\'s Agent Meet ' +
+        '(also called Meet mode or the QA view): one view-only tile per tab, live, side by side. When the user ' +
+        'asks to QA, test or check something in vIDE with several agents, or to use Meet mode, this is the ' +
+        'tool. At most 6 agent tabs per main session; a tab nobody uses for 10 minutes is closed, and all of ' +
+        'a session\'s tabs close when the session ends or restarts. Pass isolated: true for a tab with its own empty cookies and storage ' +
         '(to test as a different user); by default tabs share the browser\'s logins.',
       inputSchema: {
         type: 'object',

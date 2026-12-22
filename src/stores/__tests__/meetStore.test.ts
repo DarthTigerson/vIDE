@@ -146,17 +146,19 @@ describe('meetWatch', () => {
 })
 
 describe('Meet tabs', () => {
-  it('opens a Meet tab in the background for a group\'s first page and closes it with the last', () => {
+  it('opens and switches to a Meet tab for a group\'s first page, and closes it with the last', () => {
     useEditorStore.getState().openTab({ path: '/a.ts', content: '', dirty: false })
     const stopStore = useMeetStore.getState().init()
     const stop = startMeetTabSync()
     pushTabs([tab('a', 'm1')])
     const e = useEditorStore.getState()
     expect(e.paneTabLists['pane-1']).toEqual(['/a.ts', buildMeetPath('m1')])
-    expect(e.activeTabPath).toBe('/a.ts')
-    // a second page of the same Meet adds no second tab
+    expect(e.activeTabPath).toBe(buildMeetPath('m1'))
+    // a second page of the same Meet adds no second tab and takes no focus
+    useEditorStore.getState().openTab({ path: '/a.ts', content: '', dirty: false })
     pushTabs([tab('a', 'm1'), tab('b', 'm1')])
     expect(useEditorStore.getState().tabs.filter((t) => t.path === buildMeetPath('m1'))).toHaveLength(1)
+    expect(useEditorStore.getState().activeTabPath).toBe('/a.ts')
     pushTabs([])
     expect(useEditorStore.getState().tabs.map((t) => t.path)).toEqual(['/a.ts'])
     stop()
@@ -180,12 +182,13 @@ describe('Meet tabs', () => {
     useEditorStore.getState().openTab({ path: '/a.ts', content: '', dirty: false })
     const stopStore = useMeetStore.getState().init()
     const stop = startMeetTabSync()
+    // Opening switches to the Meet, so it is the visible one.
     pushTabs([tab('a', 'm1')])
-    expect(useMeetStore.getState().visibleId).toBeNull()
-    useEditorStore.getState().openTab({ path: buildMeetPath('m1'), content: '', dirty: false })
     expect(useMeetStore.getState().visibleId).toBe('m1')
     useEditorStore.getState().openTab({ path: '/a.ts', content: '', dirty: false })
     expect(useMeetStore.getState().visibleId).toBeNull()
+    useEditorStore.getState().openTab({ path: buildMeetPath('m1'), content: '', dirty: false })
+    expect(useMeetStore.getState().visibleId).toBe('m1')
     stop()
     stopStore()
   })

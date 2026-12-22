@@ -30,6 +30,33 @@ describe('SubagentTracker', () => {
     expect(onChange).toHaveBeenLastCalledWith([])
   })
 
+  // web-fetch agents send no SubagentStart/Stop hooks; the chat stream's task_* lines still show them.
+  it('shows a chat-view task from task_started until it completes', () => {
+    tracker.handleTask({ subtype: 'task_started', task_id: 'aca690bcc486f7dca', task_type: 'local_agent', subagent_type: 'web-fetch', description: 'Fetch example.com heading' })
+    expect(tracker.list()).toEqual([{ id: 'aca690bcc486f7dca', type: 'web-fetch', description: 'Fetch example.com heading', status: 'running' }])
+    tracker.handleTask({ subtype: 'task_progress', task_id: 'aca690bcc486f7dca' })
+    expect(tracker.list()[0].status).toBe('running')
+    tracker.handleTask({ subtype: 'task_updated', task_id: 'aca690bcc486f7dca', patch: { status: 'completed' } })
+    expect(tracker.list()[0].status).toBe('done')
+    vi.advanceTimersByTime(DONE_LINGER_MS)
+    expect(tracker.list()).toEqual([])
+  })
+
+  it('keeps one row for an agent reported by both the hooks and the chat stream', () => {
+    tracker.handleEvent(start('a1'))
+    tracker.handleTask({ subtype: 'task_started', task_id: 'a1', task_type: 'local_agent', subagent_type: 'Explore', description: 'Map Git pages' })
+    expect(tracker.list()).toEqual([{ id: 'a1', type: 'Explore', description: 'Map Git pages', status: 'running' }])
+    tracker.handleTask({ subtype: 'task_notification', task_id: 'a1', status: 'completed' })
+    tracker.handleEvent(stop('a1'))
+    expect(tracker.list()).toHaveLength(1)
+    expect(tracker.list()[0].status).toBe('done')
+  })
+
+  it('ignores tasks that are not subagents', () => {
+    tracker.handleTask({ subtype: 'task_started', task_id: 'b1', task_type: 'local_bash', description: 'npm test' })
+    expect(tracker.list()).toEqual([])
+  })
+
   it('retries until the meta file holds the description', async () => {
     readFileMock.mockRejectedValueOnce(new Error('ENOENT')).mockResolvedValue('{"description":"Map Git pages"}')
     tracker.handleEvent(start('a1'))

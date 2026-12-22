@@ -895,18 +895,22 @@ export class BrowserViewManager {
     tabId = CLAUDE_TAB_ID
   ): Promise<{ x: number; y: number; tag: string; description: string }> {
     const wc = this.claudeTabWebContents(winId, tabId)
+    // The page script returns `{ error }` rather than throwing: an exception
+    // thrown inside executeJavaScript reaches us only as "Script failed to
+    // execute", without its message.
+    let result: { x: number; y: number; tag: string; description: string } | { error: string }
     if (selector) {
-      return wc.executeJavaScript(`(() => {
+      result = await wc.executeJavaScript(`(() => {
         const el = document.querySelector(${JSON.stringify(selector)})
-        if (!el) throw new Error('Selector not found: ' + ${JSON.stringify(selector)})
+        if (!el) return { error: 'Selector not found: ' + ${JSON.stringify(selector)} }
         el.scrollIntoView({ behavior: 'instant', block: 'center' })
         const r = el.getBoundingClientRect()
-        if (r.width === 0 && r.height === 0) throw new Error('Element matched but has no size (hidden?): ' + ${JSON.stringify(selector)})
+        if (r.width === 0 && r.height === 0) return { error: 'Element matched but has no size (hidden?): ' + ${JSON.stringify(selector)} }
         const desc = (el.id ? el.tagName + '#' + el.id : el.tagName) + ': ' + (el.textContent?.trim().slice(0, 60) ?? '')
         return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), tag: el.tagName, description: desc }
       })()`)
     } else if (text) {
-      return wc.executeJavaScript(`(() => {
+      result = await wc.executeJavaScript(`(() => {
         const needle = ${JSON.stringify(text.toLowerCase())}
         // Two-pass: interactive elements win over structural ones so that
         // clicking a label's visible text doesn't land on the <p>/<span>
@@ -915,15 +919,17 @@ export class BrowserViewManager {
         const STRUCTURAL = 'li,td,th,h1,h2,h3,h4,h5,h6,span,p,div'
         const match = (sel) => Array.from(document.querySelectorAll(sel)).find(el => el.textContent?.trim().toLowerCase().includes(needle))
         const el = match(INTERACTIVE) ?? match(STRUCTURAL)
-        if (!el) throw new Error('No visible element found containing text: ' + ${JSON.stringify(text)})
+        if (!el) return { error: 'No visible element found containing text: ' + ${JSON.stringify(text)} }
         el.scrollIntoView({ behavior: 'instant', block: 'center' })
         const r = el.getBoundingClientRect()
-        if (r.width === 0 && r.height === 0) throw new Error('Element found but not visible')
+        if (r.width === 0 && r.height === 0) return { error: 'Element found but not visible' }
         return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), tag: el.tagName, description: el.tagName + ': ' + (el.textContent?.trim().slice(0, 60) ?? '') }
       })()`)
     } else {
       throw new Error('Provide either selector or text')
     }
+    if ('error' in result) throw new Error(result.error)
+    return result
   }
 
   async scrollClaudeTab(winId: number, x: number, y: number, selector?: string, tabId = CLAUDE_TAB_ID): Promise<void> {

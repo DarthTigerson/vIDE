@@ -193,3 +193,18 @@ describe('AgentTabs grouping by main session (VIDE-200)', () => {
     expect(tabs.get(1, mine.id)).toBeDefined()
   })
 })
+
+describe('AgentTabs closed-tab reasons', () => {
+  it('tells an agent why its tab is gone: session restart or idle timeout', () => {
+    let t = 0
+    const tabs = new AgentTabs(() => t)
+    const a = tabs.open(1, 'main', 'Race A')
+    const b = tabs.open(1, 'other', 'Race B')
+    tabs.closeAllOwnedBy(1, 'main')
+    expect(() => tabs.resolve(1, 'main', a.id, false)).toThrow(`Tab "${a.id}" was closed: the session that owned it ended or restarted.`)
+    t = IDLE_TAB_MS + 1
+    tabs.sweepIdle()
+    expect(() => tabs.resolve(1, 'other', b.id, false)).toThrow('was closed: nobody used it for 10 minutes.')
+    expect(() => tabs.resolve(1, 'other', 'agent:never', false)).toThrow('not found — it may have been closed.')
+  })
+})

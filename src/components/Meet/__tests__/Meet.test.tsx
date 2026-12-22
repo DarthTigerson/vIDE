@@ -52,7 +52,7 @@ describe('Meet', () => {
   it('shows a tile per page with name, URL, view-only tag, frame and caption', () => {
     render(<Meet sessionId="main" />)
     expect(tiles()).toHaveLength(3)
-    expect(screen.getByText('3 sub-agents')).toBeTruthy()
+    expect(screen.getByText('3 pages')).toBeTruthy()
     // the sub-agent session's own title names its default tab
     expect(screen.getByLabelText('Login flow page, view only')).toBeTruthy()
     expect(screen.getByLabelText('Shop catalog page, view only')).toBeTruthy()

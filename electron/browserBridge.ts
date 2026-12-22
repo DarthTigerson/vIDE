@@ -249,7 +249,7 @@ export class BrowserBridge {
   // Forgets agent tabs whose view is gone (the user closed it in the panel).
   private pruneClosedTabs(windowId: number): void {
     for (const tab of this.agentTabs.list(windowId)) {
-      if (!this.browserViews.hasTab(windowId, tab.id)) this.agentTabs.close(windowId, tab.id)
+      if (!this.browserViews.hasTab(windowId, tab.id)) this.agentTabs.close(windowId, tab.id, 'its page was closed (the page closed itself or crashed)')
     }
   }
 
@@ -387,7 +387,7 @@ export class BrowserBridge {
       }
       // Throws for a tab the user holds.
       this.agentTabs.resolve(windowId, instanceId, explicitTabId, subAgent)
-      this.agentTabs.close(windowId, explicitTabId)
+      this.agentTabs.close(windowId, explicitTabId, 'browser_close_tab closed it')
       this.browserViews.closeAgentTab(windowId, explicitTabId)
       this.pushMeetTabs(windowId)
       this.endJson(res, { ok: true })

@@ -66,7 +66,7 @@ export function Meet({ sessionId, expanded = false }: { sessionId: string; expan
       <div className="flex shrink-0 items-center gap-3 border-b border-[#2e3036] px-3 py-1.5 text-sm">
         <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: hue }} />
         <span className="truncate font-medium">{title}</span>
-        <span className="shrink-0 text-xs text-[#9a9ca3]">{tiles.length} sub-agent{tiles.length === 1 ? '' : 's'}</span>
+        <span className="shrink-0 text-xs text-[#9a9ca3]">{tiles.length} page{tiles.length === 1 ? '' : 's'}</span>
         <div className="flex-1" />
         <div role="group" aria-label="View" className="flex shrink-0 rounded-md bg-[#23252a] p-0.5">
           {MODES.map((m) => (

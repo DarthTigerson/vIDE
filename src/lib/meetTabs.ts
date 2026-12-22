@@ -1,4 +1,4 @@
-import { useEditorStore, collectPaneIds } from '@/stores/editorStore'
+import { useEditorStore } from '@/stores/editorStore'
 import { useMeetStore, groupOf } from '@/stores/meetStore'
 import { buildMeetPath, getMeetId, isMeetTab } from '@/components/Settings/paths'
 
@@ -6,24 +6,8 @@ import { buildMeetPath, getMeetId, isMeetTab } from '@/components/Settings/paths
 // tab per main session, added when its first page appears, removed when its
 // last one goes, and told which Meet is on screen so only that one streams.
 
-// Adds the tab to the active window without selecting it: the user is busy
-// with something else, and a page appearing under them would be a surprise.
-// An empty window has nothing to interrupt, so the tab is selected there.
-function openInBackground(path: string) {
-  const state = useEditorStore.getState()
-  if (state.tabs.some((t) => t.path === path)) return
-  const paneId = collectPaneIds(state.layout).includes(state.activePaneId) ? state.activePaneId : collectPaneIds(state.layout)[0]
-  if (!paneId) return
-  const list = state.paneTabLists[paneId] ?? []
-  const empty = !state.paneTabs[paneId]
-  useEditorStore.setState({
-    tabs: [...state.tabs, { path, content: '', dirty: false }],
-    paneTabLists: { ...state.paneTabLists, [paneId]: [...list, path] },
-    ...(empty ? { paneTabs: { ...state.paneTabs, [paneId]: path }, ...(state.activePaneId === paneId ? { activeTabPath: path } : {}) } : {}),
-  })
-}
-
-// Shows a Meet in the active window (palette command).
+// Shows a Meet in the active window: when its first page appears, and from
+// the palette.
 export function showMeet(sessionId: string) {
   useEditorStore.getState().openTab({ path: buildMeetPath(sessionId), content: '', dirty: false })
 }
@@ -49,7 +33,9 @@ export function startMeetTabSync(): () => void {
     }
     for (const [id, pages] of next) {
       const before = known.get(id)
-      if (!before || [...pages].some((p) => !before.has(p))) openInBackground(buildMeetPath(id))
+      const isOpen = useEditorStore.getState().tabs.some((t) => t.path === buildMeetPath(id))
+      // Switched to once when it opens; an open Meet never takes focus again.
+      if (!isOpen && (!before || [...pages].some((p) => !before.has(p)))) showMeet(id)
     }
     for (const id of known.keys()) {
       if (!next.has(id)) useEditorStore.getState().closeTabEverywhere(buildMeetPath(id))
