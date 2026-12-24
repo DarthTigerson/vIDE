@@ -19,6 +19,9 @@ electron/**/*.d.ts
 # ...except electron/mobileWeb, which is hand-written JS served straight to
 # mobile clients (no .ts source, not a compiled artifact) — re-include it.
 !electron/mobileWeb/*.js
+# Same for the vIDE Canvas page runtime (electron/canvas/web/runtime), injected
+# into every canvas page as /_vide/runtime.js.
+!electron/canvas/web/runtime/*.js
 src/**/*.js
 src/**/*.d.ts
 electron.vite.config.js
