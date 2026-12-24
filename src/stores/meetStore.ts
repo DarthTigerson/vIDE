@@ -29,9 +29,19 @@ export interface MeetView {
   mode: MeetMode
   // The big tile in One page / Pin; null means the first tab.
   current: string | null
+  // The user picked the view (a mode, a tile, Take control): it stays. Until
+  // then the Meet follows its pages (viewMode).
+  chosen?: boolean
 }
 
 const DEFAULT_VIEW: MeetView = { mode: 'grid', current: null }
+
+// The mode a Meet shows: the user's choice, else Pin for a lone page (it fills
+// the Meet) and Grid once there are more.
+export function viewMode(view: MeetView, pages: number): MeetMode {
+  if (view.chosen) return view.mode
+  return pages > 1 ? 'grid' : 'pin'
+}
 
 export function groupOf(tab: MeetTab): string {
   return tab.mainSessionId || MEET_UNGROUPED
@@ -70,6 +80,8 @@ interface MeetStore {
   // Shows a tab in One page, or as the pinned one in Pin; Grid becomes One page.
   select: (id: string, tabId: string) => void
   step: (id: string, delta: number) => void
+  // Take control of a page (it becomes the big one) or give it back.
+  setHeld: (id: string, tabId: string, held: boolean) => void
 }
 
 let lastWatch: string | null = null
@@ -101,12 +113,16 @@ export const useMeetStore = create<MeetStore>((set, get) => ({
         }
         for (const id of Object.keys(activity)) if (!ids.has(id)) delete activity[id]
         const keep = <T>(rec: Record<string, T>) => Object.fromEntries(Object.entries(rec).filter(([id]) => groups.has(id)))
+        const views = keep(s.views)
+        // Down to one page, a Meet forgets the view chosen for many: it must
+        // not carry over to the session's next batch of agents.
+        for (const id of groups) if (tabsOfGroup(tabs, id).length <= 1) delete views[id]
         return {
           tabs,
           frames,
           activity,
           lastActive: keep(s.lastActive),
-          views: keep(s.views),
+          views,
           expandedId: s.expandedId && groups.has(s.expandedId) ? s.expandedId : null,
         }
       })
@@ -147,12 +163,12 @@ export const useMeetStore = create<MeetStore>((set, get) => ({
   setExpanded: (id) => set({ expandedId: id }),
 
   setMode: (id, mode) =>
-    set((s) => ({ views: { ...s.views, [id]: { ...(s.views[id] ?? DEFAULT_VIEW), mode } } })),
+    set((s) => ({ views: { ...s.views, [id]: { ...(s.views[id] ?? DEFAULT_VIEW), mode, chosen: true } } })),
 
   select: (id, tabId) =>
     set((s) => {
-      const view = s.views[id] ?? DEFAULT_VIEW
-      return { views: { ...s.views, [id]: { mode: view.mode === 'grid' ? 'single' : view.mode, current: tabId } } }
+      const mode = viewMode(s.views[id] ?? DEFAULT_VIEW, tabsOfGroup(s.tabs, id).length)
+      return { views: { ...s.views, [id]: { mode: mode === 'grid' ? 'single' : mode, current: tabId, chosen: true } } }
     }),
 
   step: (id, delta) => {
@@ -161,6 +177,16 @@ export const useMeetStore = create<MeetStore>((set, get) => ({
     const view = get().views[id] ?? DEFAULT_VIEW
     const next = tiles[(currentIndex(view, tiles) + delta + tiles.length) % tiles.length]
     set((s) => ({ views: { ...s.views, [id]: { ...view, current: next.tabId } } }))
+  },
+
+  setHeld: (id, tabId, held) => {
+    if (held) {
+      set((s) => {
+        const mode = viewMode(s.views[id] ?? DEFAULT_VIEW, tabsOfGroup(s.tabs, id).length)
+        return { views: { ...s.views, [id]: { mode: mode === 'grid' ? 'pin' : mode, current: tabId, chosen: true } } }
+      })
+    }
+    void window.api.meetSetHeld(tabId, held)
   },
 }))
 
@@ -174,10 +200,15 @@ function syncWatch() {
   let fps = 1
   if (id && tiles.length > 0) {
     const view = s.views[id] ?? DEFAULT_VIEW
-    if (view.mode === 'grid' || tiles.length === 1) {
+    const mode = viewMode(view, tiles.length)
+    if (tiles.some((t) => t.held)) {
+      // A page the user is driving needs every frame; the rest come along.
+      ids = mode === 'single' ? [tiles[currentIndex(view, tiles)].tabId] : tiles.map((t) => t.tabId)
+      fps = SINGLE_FPS
+    } else if (mode === 'grid' || tiles.length === 1) {
       ids = tiles.map((t) => t.tabId)
       fps = tiles.length === 1 ? SINGLE_FPS : GRID_FPS
-    } else if (view.mode === 'single') {
+    } else if (mode === 'single') {
       ids = [tiles[currentIndex(view, tiles)].tabId]
       fps = SINGLE_FPS
     } else {

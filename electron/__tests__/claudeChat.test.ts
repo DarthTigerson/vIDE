@@ -140,6 +140,17 @@ describe('ClaudeChat', () => {
     expect(events.at(-1)).toEqual({ type: 'ask-done', id: 'r1' })
   })
 
+  it('keeps an ask open past the end of the turn (a background subagent\'s), until the CLI cancels it', async () => {
+    await start()
+    say({ type: 'control_request', request_id: 'bg', request: { subtype: 'can_use_tool', tool_name: 'mcp__vide-browser__browser_navigate', input: { url: 'x' } } })
+    await until('ask')
+    say({ type: 'result', subtype: 'success', duration_ms: 10, modelUsage: {} })
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(events).not.toContainEqual({ type: 'ask-done', id: 'bg' })
+    say({ type: 'control_cancel_request', request_id: 'bg' })
+    await until('ask-done')
+  })
+
   it('answers a question with the picked labels', async () => {
     const chat = await start()
     sent()

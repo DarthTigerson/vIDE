@@ -13,7 +13,7 @@ vi.mock('electron', () => ({
   shell: { openExternal: (...args: unknown[]) => openExternalMock(...args) },
 }))
 
-import { BrowserBridge, parseShimRequest } from '../browserBridge'
+import { BrowserBridge, parseShimRequest, SUBAGENT_TAB_LINGER_MS } from '../browserBridge'
 import { CLAUDE_TAB_ID } from '../browserViews'
 
 describe('parseShimRequest', () => {
@@ -75,6 +75,8 @@ function fakeBrowserViews() {
     agentTabInfo: vi.fn((_w: number, id: string) => ({ url: `https://${id.slice(6)}.test/`, title: `Title ${id.slice(6)}` })),
     watchAgentTabs: vi.fn(),
     openAgentTabCopy: vi.fn(() => true),
+    sendUserInput: vi.fn(),
+    focusAgentTab: vi.fn(),
     listUserTabs: vi.fn(() => []),
     captureClaudeTab: vi.fn(async () => ({
       png: Buffer.from('fake-png'),
@@ -367,11 +369,12 @@ describe('BrowserBridge — one tab per agent', () => {
     rmSync(userDataDir, { recursive: true, force: true })
   })
 
-  it('keeps a top-level session on the claude-controlled tab, with or without an instance id', async () => {
+  it('gives a top-level session its own unlabelled agent tab, and keeps a request with no instance id on the claude-controlled tab', async () => {
     await call('/navigate', { url: 'https://a.test' }, 'main-1')
+    expect(browserViews.navigateAgentTab).toHaveBeenCalledWith(7, 'agent:main-1', 'https://a.test', { isolated: false })
+    expect(bridge.agentTabs.get(7, 'agent:main-1')).toMatchObject({ label: '', mainSessionId: 'main-1', opened: false })
     await call('/navigate', { url: 'https://b.test' })
-    expect(browserViews.navigateClaudeTab).toHaveBeenCalledTimes(2)
-    expect(browserViews.navigateAgentTab).not.toHaveBeenCalled()
+    expect(browserViews.navigateClaudeTab).toHaveBeenCalledTimes(1)
   })
 
   it('gives a vide-agent sub-agent its own tab, created by its first navigate', async () => {
@@ -424,7 +427,7 @@ describe('BrowserBridge — one tab per agent', () => {
     await call('/navigate', { url: 'https://b.test' }, 'b')
     expect(browserViews.navigateUserTab).toHaveBeenCalledTimes(1)
     expect(browserViews.navigateUserTab).toHaveBeenCalledWith(7, 'user-tab', 'https://a.test')
-    expect(browserViews.navigateClaudeTab).toHaveBeenCalledWith(7, 'https://b.test')
+    expect(browserViews.navigateAgentTab).toHaveBeenCalledWith(7, 'agent:b', 'https://b.test', { isolated: false })
   })
 
   it('rejects calls to a held tab', async () => {
@@ -459,6 +462,91 @@ describe('BrowserBridge — one tab per agent', () => {
       vi.useRealTimers()
     }
     expect(browserViews.closeAgentTab).toHaveBeenCalledWith(7, tabId)
+  })
+
+  describe('built-in subagents (the PreToolUse hook)', () => {
+    const hookBody = (extra: Record<string, unknown>) => JSON.stringify({
+      hook_event_name: 'PreToolUse', tool_name: 'mcp__vide-browser__browser_navigate', tool_input: { url: 'https://w.test' }, ...extra,
+    })
+    const hook = async (body: string, instance = 'main-1') =>
+      JSON.parse((await post(socketPath, '/browser-tool-hook', { 'X-Vide-Window-Id': '7', 'X-Vide-Instance-Id': instance }, body)).body)
+
+    it('points a subagent\'s call at a tab of its own, labelled from the session, and leaves the main session\'s calls alone', async () => {
+      bridge.setSubagentLabeler((_w, instance, agent) => `${instance}/${agent}`)
+      const answer = await hook(hookBody({ agent_id: 'a1', agent_type: 'general-purpose' }))
+      expect(answer).toEqual({
+        hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: { url: 'https://w.test', tabId: 'agent:main-1.a1' } },
+      })
+      expect(bridge.agentTabs.get(7, 'agent:main-1.a1')).toMatchObject({ ownerId: 'main-1', mainSessionId: 'main-1', label: 'main-1/a1', subagentId: 'a1' })
+      expect(await hook(hookBody({}))).toEqual({})
+    })
+
+    it('makes the subagent\'s page at once, so another call landing first does not prune it', async () => {
+      const pages = new Set<string>()
+      browserViews.hasTab.mockImplementation(((_w: number, id: string) => pages.has(id)) as any)
+      browserViews.navigateAgentTab.mockImplementation((async (_w: number, id: string) => { pages.add(id) }) as any)
+      await hook(hookBody({ agent_id: 'a1' }))
+      await hook(hookBody({ agent_id: 'a2' }))
+      expect(browserViews.navigateAgentTab).toHaveBeenCalledWith(7, 'agent:main-1.a1', 'about:blank', { isolated: false })
+      // a1's navigate reaches the bridge after a2's hook: both tabs still stand
+      expect((await call('/navigate', { url: 'https://w.test', tabId: 'agent:main-1.a1' }, 'main-1')).status).toBe(200)
+      expect((await call('/navigate', { url: 'https://w.test', tabId: 'agent:main-1.a2' }, 'main-1')).status).toBe(200)
+      expect(bridge.meetList(7).map((t) => t.tabId).sort()).toEqual(['agent:main-1.a1', 'agent:main-1.a2'])
+    })
+
+    it('leaves a call alone that already names a tab, or uses a tool without one', async () => {
+      expect(await hook(hookBody({ agent_id: 'a1', tool_input: { url: 'x', tabId: 'agent:mine' } }))).toEqual({})
+      expect(await hook(hookBody({ agent_id: 'a1', tool_name: 'mcp__vide-browser__browser_list_tabs', tool_input: {} }))).toEqual({})
+      expect(await hook('not json')).toEqual({})
+      expect(bridge.agentTabs.list(7)).toEqual([])
+    })
+
+    it('groups a vide-agent sub-agent\'s own subagents under its main session', async () => {
+      mains.set('codex-1', 'main-1')
+      await hook(hookBody({ agent_id: 'a1' }), 'codex-1')
+      expect(bridge.agentTabs.get(7, 'agent:codex-1.a1')?.mainSessionId).toBe('main-1')
+    })
+
+    it('lets the call through untouched at the tab limit', async () => {
+      for (let i = 0; i < 6; i++) await call('/open-tab', { label: `t${i}` }, 'main-1')
+      expect(await hook(hookBody({ agent_id: 'a7' }))).toEqual({})
+    })
+
+    it('closes a finished subagent\'s tab after a minute, unless it is resumed or held', async () => {
+      await hook(hookBody({ agent_id: 'a1' }))
+      await hook(hookBody({ agent_id: 'a2' }))
+      await hook(hookBody({ agent_id: 'a3' }))
+      vi.useFakeTimers()
+      try {
+        bridge.subagentStopped(7, 'main-1', 'a1')
+        bridge.subagentStopped(7, 'main-1', 'a2')
+        bridge.subagentStopped(7, 'main-1', 'a3')
+        bridge.agentTabs.setHeld(7, 'agent:main-1.a3', true)
+        vi.advanceTimersByTime(SUBAGENT_TAB_LINGER_MS - 1)
+        expect(browserViews.closeAgentTab).not.toHaveBeenCalled()
+        // a2 is resumed: its next call cancels the close
+        void bridge.browserToolHook(7, 'main-1', hookBody({ agent_id: 'a2' }))
+        vi.advanceTimersByTime(1)
+      } finally {
+        vi.useRealTimers()
+      }
+      expect(browserViews.closeAgentTab).toHaveBeenCalledTimes(1)
+      expect(browserViews.closeAgentTab).toHaveBeenCalledWith(7, 'agent:main-1.a1')
+      expect(bridge.agentTabs.get(7, 'agent:main-1.a2')).toBeDefined()
+      expect(bridge.agentTabs.get(7, 'agent:main-1.a3')).toBeDefined()
+    })
+  })
+
+  it('Take control holds an agent tab and focuses it; Give back frees it; other tabs are refused', async () => {
+    const { tabId } = JSON.parse((await call('/open-tab', { label: 'x' }, 'main-1')).body)
+    expect(bridge.setHeld(7, tabId, true)).toBe(true)
+    expect(browserViews.focusAgentTab).toHaveBeenCalledWith(7, tabId)
+    expect((await call('/screenshot', { tabId }, 'main-1')).status).toBe(400)
+    expect(bridge.meetList(7)[0]).toMatchObject({ tabId, held: true })
+    expect(bridge.setHeld(7, tabId, false)).toBe(true)
+    expect((await call('/screenshot', { tabId }, 'main-1')).status).toBe(200)
+    expect(bridge.setHeld(7, CLAUDE_TAB_ID, true)).toBe(false)
+    expect(bridge.setHeld(7, 'agent:gone', true)).toBe(false)
   })
 })
 
@@ -514,7 +602,7 @@ describe('BrowserBridge — main-session groups and the Meet (VIDE-200, VIDE-179
     const { tabId } = JSON.parse((await call('/open-tab', { label: 'Checkout' }, 'main-1')).body)
     await call('/navigate', { url: 'https://s.test' }, 'codex-2')
     expect(bridge.meetList(7, 'main-1')).toEqual([
-      { tabId, mainSessionId: 'main-1', ownerInstanceId: 'main-1', label: 'Checkout', url: `https://${tabId.slice(6)}.test/`, title: `Title ${tabId.slice(6)}` },
+      { tabId, mainSessionId: 'main-1', ownerInstanceId: 'main-1', label: 'Checkout', url: `https://${tabId.slice(6)}.test/`, title: `Title ${tabId.slice(6)}`, held: false },
     ])
     expect(bridge.meetList(7).map((t) => t.mainSessionId).sort()).toEqual(['main-1', 'main-2'])
     expect(sent('meet:tabs').length).toBeGreaterThanOrEqual(2)
@@ -541,8 +629,9 @@ describe('BrowserBridge — main-session groups and the Meet (VIDE-200, VIDE-179
     expect(activity[1].point).toEqual({ x: 12, y: 34 })
     expect(activity[2].detail.length).toBeLessThan(100)
 
+    // the shared Claude tab of a request with no session is not in the Meet
     win.webContents.send.mockClear()
-    await call('/navigate', { url: 'https://c.test/' }, 'main-1')
+    await call('/navigate', { url: 'https://c.test/' })
     expect(sent('meet:activity')).toEqual([])
   })
 })

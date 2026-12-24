@@ -318,7 +318,8 @@ export class ClaudeChat {
     const items: RawItem[] = this.reader.abandon()
     if (typeof line.duration_ms === 'number') items.push({ kind: 'end', id: randomUUID(), ms: line.duration_ms })
     this.add(items)
-    ;[...this.asks.keys()].forEach((id) => this.closeAsk(id))
+    // Open asks stay: a background subagent's outlive the turn that started
+    // it, and the CLI cancels the ones it drops (control_cancel_request).
     this.emit({ type: 'delta', text: '' })
     this.setBusy(false)
   }

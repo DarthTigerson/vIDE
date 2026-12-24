@@ -159,6 +159,23 @@ export interface MeetFrame {
 
 export type MeetTabChange = 'navigated' | 'title' | 'closed'
 
+// A user's input on a Meet tile they took control of, in page pixels.
+export type MeetInput =
+  | { type: 'mouseDown' | 'mouseUp' | 'mouseMove'; x: number; y: number; button?: 'left' | 'middle' | 'right'; clickCount?: number; modifiers?: string[] }
+  | { type: 'mouseWheel'; x: number; y: number; deltaX: number; deltaY: number; modifiers?: string[] }
+  | { type: 'keyDown' | 'keyUp' | 'char'; keyCode: string; modifiers?: string[] }
+  | { type: 'edit'; command: 'copy' | 'cut' | 'paste' | 'selectAll' | 'undo' | 'redo' }
+
+const EDIT_COMMANDS = new Set(['copy', 'cut', 'paste', 'selectAll', 'undo', 'redo'])
+const MOUSE_BUTTONS = new Set(['left', 'middle', 'right'])
+const MODIFIERS = new Set(['shift', 'control', 'alt', 'meta', 'isAutoRepeat'])
+
+function pagePoint(input: { x: unknown; y: unknown }): { x: number; y: number } | null {
+  const x = Math.round(Number(input.x))
+  const y = Math.round(Number(input.y))
+  return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null
+}
+
 // CLAUDE_TAB_ID is the reserved browser-view id for the tab the vide-browser
 // MCP server (VIDE-53) drives on Claude's behalf — never one of the user's own
 // tabs, which are addressed by the path-like ids buildBrowserPath generates.
@@ -816,6 +833,49 @@ export class BrowserViewManager {
 
   // The page to send input to. An offscreen page has no window to focus, so
   // it is given focus first or key events and insertText would be dropped.
+  // Take control (the Meet): the user's own mouse and keys on an agent's
+  // offscreen page. Comes from the renderer, so every field is checked.
+  sendUserInput(winId: number, tabId: string, input: MeetInput): void {
+    if (!isAgentTabId(tabId) || !input || typeof input !== 'object') return
+    const wc = this.get(winId, tabId)?.webContents
+    if (!wc || wc.isDestroyed()) return
+    if (input.type === 'edit') {
+      if (EDIT_COMMANDS.has(input.command)) wc[input.command]()
+      return
+    }
+    const modifiers = Array.isArray(input.modifiers) ? input.modifiers.filter((m) => MODIFIERS.has(m)) as Electron.InputEvent['modifiers'] : []
+    switch (input.type) {
+      case 'keyDown':
+      case 'keyUp':
+      case 'char': {
+        const keyCode: unknown = input.keyCode
+        if (typeof keyCode === 'string' && keyCode) wc.sendInputEvent({ type: input.type, keyCode, modifiers })
+        return
+      }
+      case 'mouseWheel': {
+        const point = pagePoint(input)
+        // Electron's wheel deltas point the other way from the DOM's.
+        if (point) wc.sendInputEvent({ type: 'mouseWheel', ...point, deltaX: -(Number(input.deltaX) || 0), deltaY: -(Number(input.deltaY) || 0), canScroll: true, modifiers })
+        return
+      }
+      case 'mouseDown':
+      case 'mouseUp':
+      case 'mouseMove': {
+        const point = pagePoint(input)
+        if (!point) return
+        const button = MOUSE_BUTTONS.has(input.button ?? '') ? input.button : 'left'
+        const clickCount = Number.isInteger(input.clickCount) ? Math.min(3, Math.max(1, input.clickCount!)) : 1
+        wc.sendInputEvent({ type: input.type, ...point, button, clickCount, modifiers })
+      }
+    }
+  }
+
+  // The page the user took control of takes keyboard focus.
+  focusAgentTab(winId: number, tabId: string): void {
+    const wc = this.get(winId, tabId)?.webContents
+    if (wc && !wc.isDestroyed()) wc.focus()
+  }
+
   private inputTarget(winId: number, tabId: string): Electron.WebContents {
     const wc = this.claudeTabWebContents(winId, tabId)
     if (isAgentTabId(tabId)) wc.focus()

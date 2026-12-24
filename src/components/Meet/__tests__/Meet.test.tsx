@@ -7,14 +7,18 @@ import { useMeetStore } from '@/stores/meetStore'
 import { useClaudeStore } from '@/stores/claudeStore'
 
 function tab(tabId: string, label: string, ownerInstanceId = ''): MeetTab {
-  return { tabId, mainSessionId: 'main', ownerInstanceId, label, url: `localhost:5173/${tabId}`, title: label }
+  return { tabId, mainSessionId: 'main', ownerInstanceId, label, url: `localhost:5173/${tabId}`, title: label, held: false }
 }
 
 const meetOpenCopy = vi.fn().mockResolvedValue(true)
+const meetSetHeld = vi.fn().mockResolvedValue(true)
+const meetInput = vi.fn()
 
 beforeEach(() => {
   meetOpenCopy.mockClear()
-  ;(window as unknown as { api: unknown }).api = { meetOpenCopy }
+  meetSetHeld.mockClear()
+  meetInput.mockClear()
+  ;(window as unknown as { api: unknown }).api = { meetOpenCopy, meetSetHeld, meetInput }
   // jsdom has no layout: report a stage big enough for every tile.
   vi.stubGlobal('ResizeObserver', class {
     constructor(private cb: (e: unknown[]) => void) {}
@@ -51,6 +55,7 @@ const tiles = () => [...document.querySelectorAll<HTMLElement>('[data-meet-tile]
 describe('Meet', () => {
   it('shows a tile per page with name, URL, view-only tag, frame and caption', () => {
     render(<Meet sessionId="main" />)
+    fireEvent.click(screen.getByRole('button', { name: 'Grid' }))
     expect(tiles()).toHaveLength(3)
     expect(screen.getByText('3 pages')).toBeTruthy()
     // the sub-agent session's own title names its default tab
@@ -70,8 +75,18 @@ describe('Meet', () => {
     expect(second.className).not.toContain('border-[var(--hue)]')
   })
 
-  it('switches views: clicking a tile shows it alone, Grid brings the rest back', () => {
+  it('shows several pages in Grid and a lone page as Pin, until the user picks a view', () => {
     render(<Meet sessionId="main" />)
+    expect(screen.getByRole('button', { name: 'Grid' })).toHaveAttribute('aria-pressed', 'true')
+    cleanup()
+    useMeetStore.setState({ tabs: [tab('agent:2', 'Shop catalog')] })
+    render(<Meet sessionId="main" />)
+    expect(screen.getByRole('button', { name: 'Pin' })).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('switches views: clicking a tile in Grid shows it alone, Grid brings the rest back', () => {
+    render(<Meet sessionId="main" />)
+    fireEvent.click(screen.getByRole('button', { name: 'Grid' }))
     fireEvent.click(tiles()[1])
     expect(screen.getByRole('button', { name: 'One page' })).toHaveAttribute('aria-pressed', 'true')
     expect(tiles().filter((t) => !t.hidden).map((t) => t.dataset.meetTile)).toEqual(['agent:2'])
@@ -87,6 +102,34 @@ describe('Meet', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Pin' }))
     expect(tiles().filter((t) => !t.hidden)).toHaveLength(3)
     expect(screen.queryByRole('group', { name: 'Jump to page' })).toBeNull()
+  })
+
+  it('Take control asks main to hold the page and makes it the big one', () => {
+    render(<Meet sessionId="main" />)
+    fireEvent.click(screen.getByRole('button', { name: 'Grid' }))
+    fireEvent.click(screen.getAllByRole('button', { name: 'Take control' })[1])
+    expect(meetSetHeld).toHaveBeenCalledWith('agent:2', true)
+    expect(useMeetStore.getState().views.main).toEqual({ mode: 'pin', current: 'agent:2', chosen: true })
+  })
+
+  it('a held page takes the user\'s mouse and keys, in page pixels, and Give back returns it', () => {
+    useMeetStore.setState({ tabs: [{ ...tab('agent:2', 'Shop catalog'), held: true }] })
+    render(<Meet sessionId="main" />)
+    expect(screen.getByText("You're in control")).toBeTruthy()
+    const page = tiles()[0].querySelector('[tabindex]') as HTMLElement
+    fireEvent.mouseDown(page, { clientX: 0, clientY: 0, button: 0, detail: 1 })
+    expect(meetInput).toHaveBeenCalledWith('agent:2', expect.objectContaining({ type: 'mouseDown', x: 0, y: 0, button: 'left', clickCount: 1 }))
+    fireEvent.keyDown(page, { key: 'k' })
+    expect(meetInput).toHaveBeenCalledWith('agent:2', { type: 'char', keyCode: 'k', modifiers: [] })
+    fireEvent.click(screen.getByRole('button', { name: 'Give back' }))
+    expect(meetSetHeld).toHaveBeenCalledWith('agent:2', false)
+  })
+
+  it('a page nobody took control of sends nothing', () => {
+    render(<Meet sessionId="main" />)
+    fireEvent.keyDown(tiles()[1], { key: 'k' })
+    fireEvent.mouseDown(tiles()[1].lastElementChild!)
+    expect(meetInput).not.toHaveBeenCalled()
   })
 
   it('opens a copy through the arrow button without changing the view', () => {

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { useClaudeStore } from '@/stores/claudeStore'
-import { useMeetStore, tabsOfGroup, currentIndex } from '@/stores/meetStore'
+import { useMeetStore, tabsOfGroup, currentIndex, viewMode } from '@/stores/meetStore'
 import { GAP, layoutTiles } from '@/lib/meetLayout'
 import type { MeetMode } from '@/lib/meetLayout'
 import { useSessionLabel } from '@/lib/sessionLabel'
@@ -15,8 +15,9 @@ const MODES: { id: MeetMode; label: string }[] = [
 ]
 const FALLBACK_HUE = '#D97757'
 
-// All the pages one main session's sub-agents have open, view only. Rendered
-// in a browser panel tab, or filling the window when expanded.
+// All the pages one main session and its sub-agents have open, view only
+// until the user takes control of one. Rendered in a browser panel tab, or
+// filling the window when expanded.
 export function Meet({ sessionId, expanded = false }: { sessionId: string; expanded?: boolean }) {
   const allTabs = useMeetStore((s) => s.tabs)
   const view = useMeetStore((s) => s.views[sessionId]) ?? { mode: 'grid' as MeetMode, current: null }
@@ -26,7 +27,7 @@ export function Meet({ sessionId, expanded = false }: { sessionId: string; expan
   const known = useClaudeStore((s) => s.instances.some((i) => i.id === sessionId))
   const label = useSessionLabel(sessionId)
   const title = known && sessionId !== MEET_UNGROUPED ? label : 'Agents'
-  const { setMode, select, step, setExpanded } = useMeetStore.getState()
+  const { setMode, select, step, setExpanded, setHeld } = useMeetStore.getState()
 
   const stageRef = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState({ w: 0, h: 0 })
@@ -50,10 +51,11 @@ export function Meet({ sessionId, expanded = false }: { sessionId: string; expan
   }, [expanded, setExpanded])
 
   const current = currentIndex(view, tiles)
-  const rects = layoutTiles(view.mode, tiles.length, current, Math.max(0, size.w - 2 * GAP), Math.max(0, size.h - 2 * GAP))
+  const mode = viewMode(view, tiles.length)
+  const rects = layoutTiles(mode, tiles.length, current, Math.max(0, size.w - 2 * GAP), Math.max(0, size.h - 2 * GAP))
 
   const onKeyDown = (e: KeyboardEvent) => {
-    if (view.mode !== 'single' || tiles.length < 2) return
+    if (mode !== 'single' || tiles.length < 2) return
     if (e.key === 'ArrowRight') step(sessionId, 1)
     else if (e.key === 'ArrowLeft') step(sessionId, -1)
     else if (/^[1-6]$/.test(e.key) && +e.key <= tiles.length) select(sessionId, tiles[+e.key - 1].tabId)
@@ -73,9 +75,9 @@ export function Meet({ sessionId, expanded = false }: { sessionId: string; expan
             <button
               key={m.id}
               type="button"
-              aria-pressed={view.mode === m.id}
+              aria-pressed={mode === m.id}
               onClick={() => setMode(sessionId, m.id)}
-              className={`rounded px-2.5 py-0.5 text-xs ${view.mode === m.id ? 'bg-[#3a3d44] text-[#e7e7e9]' : 'text-[#9a9ca3] hover:text-[#e7e7e9]'}`}
+              className={`rounded px-2.5 py-0.5 text-xs ${mode === m.id ? 'bg-[#3a3d44] text-[#e7e7e9]' : 'text-[#9a9ca3] hover:text-[#e7e7e9]'}`}
             >
               {m.label}
             </button>
@@ -97,13 +99,14 @@ export function Meet({ sessionId, expanded = false }: { sessionId: string; expan
               key={tab.tabId}
               tab={tab}
               rect={rects[i] ?? null}
-              big={view.mode !== 'grid' && i === current}
+              big={mode !== 'grid' && i === current}
               active={tab.tabId === lastActive}
-              onSelect={() => { if (view.mode !== 'single' || i !== current) select(sessionId, tab.tabId) }}
+              onSelect={() => { if (mode !== 'single' || i !== current) select(sessionId, tab.tabId) }}
+              onHeld={(held) => setHeld(sessionId, tab.tabId, held)}
             />
           ))}
         </div>
-        {size.w > 0 && view.mode === 'single' && tiles.length > 1 && (
+        {size.w > 0 && mode === 'single' && tiles.length > 1 && (
           <div className="absolute bottom-[18px] left-1/2 z-[5] flex -translate-x-1/2 gap-1.5 rounded-[10px] bg-[rgba(18,18,20,.86)] p-1.5" role="group" aria-label="Jump to page">
             {tiles.map((tab, i) => (
               <JumpButton key={tab.tabId} index={i} tab={tab} current={i === current} onClick={() => select(sessionId, tab.tabId)} />
@@ -111,7 +114,7 @@ export function Meet({ sessionId, expanded = false }: { sessionId: string; expan
           </div>
         )}
         {tiles.length === 0 && (
-          <div className="absolute inset-0 grid place-items-center text-sm text-[#9a9ca3]">No sub-agent pages are open.</div>
+          <div className="absolute inset-0 grid place-items-center text-sm text-[#9a9ca3]">No agent pages are open.</div>
         )}
       </div>
     </div>

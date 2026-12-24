@@ -10,19 +10,20 @@ vi.hoisted(() => {
   }
 })
 
-import { useMeetStore, groupOf, tabsOfGroup, resetMeetWatchForTests, GRID_FPS, SINGLE_FPS, PIN_FPS } from '../meetStore'
+import { useMeetStore, groupOf, tabsOfGroup, resetMeetWatchForTests, viewMode, GRID_FPS, SINGLE_FPS, PIN_FPS } from '../meetStore'
 import { useEditorStore } from '../editorStore'
 import { startMeetTabSync } from '@/lib/meetTabs'
 import { buildMeetPath } from '@/components/Settings/paths'
 
 function tab(tabId: string, mainSessionId = 'main', extra: Partial<MeetTab> = {}): MeetTab {
-  return { tabId, mainSessionId, ownerInstanceId: '', label: tabId, url: `https://x/${tabId}`, title: tabId, ...extra }
+  return { tabId, mainSessionId, ownerInstanceId: '', label: tabId, url: `https://x/${tabId}`, title: tabId, held: false, ...extra }
 }
 
 let pushTabs: (tabs: MeetTab[]) => void
 let pushFrame: (f: MeetFrame) => void
 let pushActivity: (a: MeetActivity) => void
 const meetWatch = vi.fn()
+const meetSetHeld = vi.fn()
 let revoked: string[]
 let created = 0
 
@@ -43,6 +44,7 @@ beforeEach(() => {
     api: {
       meetList: vi.fn().mockResolvedValue([]),
       meetWatch,
+      meetSetHeld,
       onMeetTabs: (cb: (tabs: MeetTab[]) => void) => { pushTabs = cb; return () => {} },
       onMeetFrame: (cb: (f: MeetFrame) => void) => { pushFrame = cb; return () => {} },
       onMeetActivity: (cb: (a: MeetActivity) => void) => { pushActivity = cb; return () => {} },
@@ -105,12 +107,66 @@ describe('meetStore', () => {
     pushTabs([tab('a'), tab('b'), tab('c')])
     const { select, setMode, step } = useMeetStore.getState()
     select('main', 'b')
-    expect(useMeetStore.getState().views.main).toEqual({ mode: 'single', current: 'b' })
+    expect(useMeetStore.getState().views.main).toEqual({ mode: 'single', current: 'b', chosen: true })
     setMode('main', 'pin')
     select('main', 'c')
-    expect(useMeetStore.getState().views.main).toEqual({ mode: 'pin', current: 'c' })
+    expect(useMeetStore.getState().views.main).toEqual({ mode: 'pin', current: 'c', chosen: true })
     step('main', 1)
     expect(useMeetStore.getState().views.main.current).toBe('a')
+    stop()
+  })
+})
+
+describe('meetStore view follows the pages until the user picks one', () => {
+  const mode = () => viewMode(useMeetStore.getState().views.main ?? { mode: 'grid', current: null }, tabsOfGroup(useMeetStore.getState().tabs, 'main').length)
+
+  it('shows one page as Pin and goes to Grid with the second', () => {
+    const stop = useMeetStore.getState().init()
+    pushTabs([tab('a')])
+    expect(mode()).toBe('pin')
+    pushTabs([tab('a'), tab('b')])
+    expect(mode()).toBe('grid')
+    stop()
+  })
+
+  it('keeps a mode the user picked as pages come and go', () => {
+    const stop = useMeetStore.getState().init()
+    pushTabs([tab('a'), tab('b')])
+    useMeetStore.getState().setMode('main', 'pin')
+    pushTabs([tab('a'), tab('b'), tab('c')])
+    expect(mode()).toBe('pin')
+    stop()
+  })
+
+  it('forgets the choice once down to one page, so the next batch starts fresh', () => {
+    const stop = useMeetStore.getState().init()
+    pushTabs([tab('a'), tab('b')])
+    useMeetStore.getState().setMode('main', 'single')
+    pushTabs([tab('a')])
+    pushTabs([tab('a'), tab('c')])
+    expect(mode()).toBe('grid')
+    stop()
+  })
+})
+
+describe('meetStore setHeld', () => {
+  it('Take control makes the page the big one (Grid becomes Pin) and tells main; Give back only tells main', () => {
+    const stop = useMeetStore.getState().init()
+    pushTabs([tab('a'), tab('b')])
+    useMeetStore.getState().setHeld('main', 'b', true)
+    expect(useMeetStore.getState().views.main).toEqual({ mode: 'pin', current: 'b', chosen: true })
+    expect(meetSetHeld).toHaveBeenLastCalledWith('b', true)
+    useMeetStore.getState().setHeld('main', 'b', false)
+    expect(meetSetHeld).toHaveBeenLastCalledWith('b', false)
+    expect(useMeetStore.getState().views.main).toEqual({ mode: 'pin', current: 'b', chosen: true })
+    stop()
+  })
+
+  it('streams every frame while the user is in control', () => {
+    const stop = useMeetStore.getState().init()
+    useMeetStore.getState().setVisible('main')
+    pushTabs([tab('a'), tab('b', 'main', { held: true })])
+    expect(meetWatch).toHaveBeenLastCalledWith(['a', 'b'], SINGLE_FPS)
     stop()
   })
 })

@@ -55,6 +55,9 @@ const SESSION_HOOK_SETTINGS = {
 // vIDE (browserGuard.ts). It goes through the running app's socket rather than
 // starting a process that loads the check each time. -f, the short timeout and
 // `|| true` make any failure allow the command.
+// The second one sends a built-in subagent's browser calls to a tab of its own
+// (BrowserBridge.browserToolHook): its answer adds a tabId, so each subagent is
+// its own Meet tile without Claude passing anything on.
 const BROWSER_GUARD_HOOK = {
   PreToolUse: [{
     matcher: 'Bash',
@@ -63,6 +66,14 @@ const BROWSER_GUARD_HOOK = {
       command:
         'curl -sf --max-time 2 --unix-socket "$VIDE_BROWSER_SHIM_SOCK" -H "X-Vide-Window-Id: $VIDE_WINDOW_ID" ' +
         '--data-binary @- http://vide-browser-shim/guard-command || true',
+    }],
+  }, {
+    matcher: 'mcp__vide-browser__.*',
+    hooks: [{
+      type: 'command',
+      command:
+        'curl -sf --max-time 2 --unix-socket "$VIDE_BROWSER_SHIM_SOCK" -H "X-Vide-Window-Id: $VIDE_WINDOW_ID" ' +
+        '-H "X-Vide-Instance-Id: $VIDE_INSTANCE_ID" --data-binary @- http://vide-browser-shim/browser-tool-hook || true',
     }],
   }],
 }
@@ -156,6 +167,8 @@ interface WindowState {
 interface BrowserBridgeLike {
   getSpawnEnv(windowId: number): Record<string, string>
   registerRoute?(url: string, handler: (windowId: number, body: string, instanceId?: string) => Promise<unknown>): void
+  setSubagentLabeler?(labeler: (windowId: number, instanceId: string, agentId: string) => string): void
+  subagentStopped?(windowId: number, instanceId: string, agentId: string): void
 }
 
 function newInstanceState(): InstanceState {
@@ -183,8 +196,13 @@ export class ClaudeManager {
   registerHandlers(): void {
     this.browserBridge?.registerRoute?.('/claude-event', async (windowId, body, instanceId) => {
       const inst = instanceId ? this.byWindow.get(windowId)?.instances.get(instanceId) : undefined
-      if (inst && instanceId) this.handleHookEvent(inst, instanceId, body)
+      if (inst && instanceId) this.handleHookEvent(inst, instanceId, body, windowId)
       return {}
+    })
+    // A built-in subagent's Meet tile is named by what it was asked to do.
+    this.browserBridge?.setSubagentLabeler?.((windowId, instanceId, agentId) => {
+      const agent = this.byWindow.get(windowId)?.instances.get(instanceId)?.subagents?.list().find((a) => a.id === agentId)
+      return agent?.description || agent?.type || ''
     })
 
     ipcMain.handle('claude:spawn', async (event, cwd: string, instanceId: string, mode: SessionMode = 'attach', kind?: string, codexAgents = false) => {
@@ -571,15 +589,18 @@ export class ClaudeManager {
   // Busy is only a guess from output timing (a launch banner or a resize
   // repaint looks the same as a reply), fine for the icon but not for a sound.
   // The sound needs Claude's own Stop event (Codex: createNotificationScanner).
-  private handleHookEvent(inst: InstanceState, instanceId: string, body: string): void {
+  private handleHookEvent(inst: InstanceState, instanceId: string, body: string, windowId: number): void {
     inst.subagents?.handleEvent(body)
-    let event: { hook_event_name?: string; background_tasks?: { type?: string; status?: string }[] } | null
+    let event: { hook_event_name?: string; agent_id?: unknown; background_tasks?: { type?: string; status?: string }[] } | null
     try {
       event = JSON.parse(body)
     } catch {
       return
     }
     switch (event?.hook_event_name) {
+      case 'SubagentStop':
+        if (typeof event.agent_id === 'string') this.browserBridge?.subagentStopped?.(windowId, instanceId, event.agent_id)
+        return
       case 'Notification': // a permission prompt (see the matcher)
         if (!inst.chat) inst.sendApproval?.() // a chat reports its own
         return
