@@ -41,7 +41,7 @@ export const EXCLUDED_CHANNELS = new Set<string>([
   'mobile:disconnectDevice', 'mobile:disconnectAll', 'mobile:setDisplay', 'mobile:setDefaultMode',
   // Mobile server control — a mobile client doesn't control its own pairing server
 
-  'meet:list', 'meet:watch', 'meet:open-copy', 'meet:tabs', 'meet:frame', 'meet:activity',
+  'meet:list', 'meet:watch', 'meet:open-copy', 'meet:set-held', 'meet:input', 'meet:tabs', 'meet:frame', 'meet:activity',
   // Agent Meet (VIDE-179) — desktop-only for now: JPEG frames of the agents' offscreen pages for the browser panel's Meet tab
 
   // MCP (Model Context Protocol) toggle channels — desktop-config-only (NOT the underlying todos/notes data, which are implemented below)

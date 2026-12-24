@@ -183,6 +183,8 @@ contextBridge.exposeInMainWorld('api', {
   meetList: (mainSessionId?: string) => ipcRenderer.invoke('meet:list', mainSessionId),
   meetWatch: (tabIds: string[], fps: number) => ipcRenderer.invoke('meet:watch', tabIds, fps),
   meetOpenCopy: (tabId: string) => ipcRenderer.invoke('meet:open-copy', tabId),
+  meetSetHeld: (tabId: string, held: boolean) => ipcRenderer.invoke('meet:set-held', tabId, held),
+  meetInput: (tabId: string, input: unknown) => ipcRenderer.send('meet:input', tabId, input),
   onMeetTabs: (cb: (tabs: unknown[]) => void) => {
     const handler = (_: Electron.IpcRendererEvent, tabs: unknown[]) => cb(tabs)
     ipcRenderer.on('meet:tabs', handler)

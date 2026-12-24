@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { AgentTabs, CLAUDE_TAB_ID, HELD_TAB_MESSAGE, IDLE_TAB_MS, MAX_AGENT_TABS } from '../agentTabs'
+import { AgentTabs, CLAUDE_TAB_ID, HELD_TAB_MESSAGE, IDLE_TAB_MS, MAX_AGENT_TABS, subagentTabId } from '../agentTabs'
 
 function setup() {
   let t = 1000
@@ -8,37 +8,32 @@ function setup() {
 }
 
 describe('AgentTabs.resolve', () => {
-  it('defaults to the shared Claude tab for top-level sessions and requests without an instance id', () => {
+  it('gives every session its own agent tab, and a request with no session the shared Claude tab', () => {
     const { tabs } = setup()
-    expect(tabs.resolve(1, 'inst', undefined, false)).toBe(CLAUDE_TAB_ID)
-    expect(tabs.resolve(1, undefined, undefined, false)).toBe(CLAUDE_TAB_ID)
-    expect(tabs.resolve(1, undefined, undefined, true)).toBe(CLAUDE_TAB_ID)
-  })
-
-  it('gives a sub-agent session its own default tab', () => {
-    const { tabs } = setup()
-    expect(tabs.resolve(1, 'codex-ab12', undefined, true)).toBe('agent:codex-ab12')
+    expect(tabs.resolve(1, 'inst', undefined)).toBe('agent:inst')
+    expect(tabs.resolve(1, 'codex-ab12', undefined)).toBe('agent:codex-ab12')
+    expect(tabs.resolve(1, undefined, undefined)).toBe(CLAUDE_TAB_ID)
   })
 
   it('prefers an explicit tabId, then the use_tab target, then the default', () => {
     const { tabs } = setup()
     const open = tabs.open(1, 'a', 'Login')
     tabs.use(1, 'a', 'user-tab')
-    expect(tabs.resolve(1, 'a', undefined, false)).toBe('user-tab')
-    expect(tabs.resolve(1, 'a', open.id, false)).toBe(open.id)
+    expect(tabs.resolve(1, 'a', undefined)).toBe('user-tab')
+    expect(tabs.resolve(1, 'a', open.id)).toBe(open.id)
     tabs.release(1, 'a')
-    expect(tabs.resolve(1, 'a', undefined, false)).toBe(CLAUDE_TAB_ID)
+    expect(tabs.resolve(1, 'a', undefined)).toBe('agent:a')
   })
 
   it('passes an unknown non-agent tabId through for the caller to check', () => {
     const { tabs } = setup()
-    expect(tabs.resolve(1, 'a', 'browser/xyz', false)).toBe('browser/xyz')
+    expect(tabs.resolve(1, 'a', 'browser/xyz')).toBe('browser/xyz')
   })
 
   it('rejects an unknown agent tabId, but accepts the session\'s own default before it exists', () => {
     const { tabs } = setup()
-    expect(() => tabs.resolve(1, 'a', 'agent:nope', false)).toThrow(/not found/)
-    expect(tabs.resolve(1, 'sub', 'agent:sub', true)).toBe('agent:sub')
+    expect(() => tabs.resolve(1, 'a', 'agent:nope')).toThrow(/not found/)
+    expect(tabs.resolve(1, 'sub', 'agent:sub')).toBe('agent:sub')
   })
 
   it('keeps use_tab per session, with a window-level key when there is no instance id', () => {
@@ -47,24 +42,24 @@ describe('AgentTabs.resolve', () => {
     tabs.use(1, 'b', 'tab-b')
     tabs.use(1, undefined, 'tab-w')
     tabs.use(2, 'a', 'tab-other-window')
-    expect(tabs.resolve(1, 'a', undefined, false)).toBe('tab-a')
-    expect(tabs.resolve(1, 'b', undefined, false)).toBe('tab-b')
-    expect(tabs.resolve(1, undefined, undefined, false)).toBe('tab-w')
-    expect(tabs.resolve(1, 'c', undefined, false)).toBe(CLAUDE_TAB_ID)
+    expect(tabs.resolve(1, 'a', undefined)).toBe('tab-a')
+    expect(tabs.resolve(1, 'b', undefined)).toBe('tab-b')
+    expect(tabs.resolve(1, undefined, undefined)).toBe('tab-w')
+    expect(tabs.resolve(1, 'c', undefined)).toBe('agent:c')
     tabs.release(1, 'a')
-    expect(tabs.resolve(1, 'a', undefined, false)).toBe(CLAUDE_TAB_ID)
-    expect(tabs.resolve(1, 'b', undefined, false)).toBe('tab-b')
+    expect(tabs.resolve(1, 'a', undefined)).toBe('agent:a')
+    expect(tabs.resolve(1, 'b', undefined)).toBe('tab-b')
   })
 
   it('refuses a held tab and works again once it is given back', () => {
     const { tabs } = setup()
     const { id } = tabs.open(1, 'a', 'Checkout')
     tabs.setHeld(1, id, true)
-    expect(() => tabs.resolve(1, 'a', id, false)).toThrow(HELD_TAB_MESSAGE)
+    expect(() => tabs.resolve(1, 'a', id)).toThrow(HELD_TAB_MESSAGE)
     tabs.use(1, 'a', id)
-    expect(() => tabs.resolve(1, 'a', undefined, false)).toThrow(HELD_TAB_MESSAGE)
+    expect(() => tabs.resolve(1, 'a', undefined)).toThrow(HELD_TAB_MESSAGE)
     tabs.setHeld(1, id, false)
-    expect(tabs.resolve(1, 'a', undefined, false)).toBe(id)
+    expect(tabs.resolve(1, 'a', undefined)).toBe(id)
   })
 })
 
@@ -93,7 +88,7 @@ describe('AgentTabs open/close', () => {
     tabs.use(1, 'a', a.id)
     expect(tabs.close(1, a.id)).toBe(true)
     expect(tabs.close(1, a.id)).toBe(false)
-    expect(tabs.resolve(1, 'a', undefined, false)).toBe(CLAUDE_TAB_ID)
+    expect(tabs.resolve(1, 'a', undefined)).toBe('agent:a')
   })
 
   it('ensureDefault is idempotent', () => {
@@ -110,7 +105,7 @@ describe('AgentTabs open/close', () => {
     tabs.use(1, 'a', 'user-tab')
     expect(tabs.closeAllOwnedBy(1, 'a').sort()).toEqual([mine.id, def.id].sort())
     expect(tabs.list(1).map((t) => t.id)).toEqual([theirs.id])
-    expect(tabs.resolve(1, 'a', undefined, false)).toBe(CLAUDE_TAB_ID)
+    expect(tabs.resolve(1, 'a', undefined)).toBe('agent:a')
   })
 })
 
@@ -120,7 +115,7 @@ describe('AgentTabs.sweepIdle', () => {
     const idle = tabs.open(1, 'a', 'idle')
     const busy = tabs.open(1, 'a', 'busy')
     advance(IDLE_TAB_MS - 1)
-    tabs.resolve(1, 'a', busy.id, false) // touch
+    tabs.resolve(1, 'a', busy.id) // touch
     advance(2)
     expect(tabs.sweepIdle()).toEqual([{ windowId: 1, tabId: idle.id }])
     expect(tabs.list(1).map((t) => t.id)).toEqual([busy.id])
@@ -143,7 +138,7 @@ describe('AgentTabs.disposeWindow', () => {
     tabs.use(1, 'a', 'user-tab')
     tabs.disposeWindow(1)
     expect(tabs.list(1)).toEqual([])
-    expect(tabs.resolve(1, 'a', undefined, false)).toBe(CLAUDE_TAB_ID)
+    expect(tabs.resolve(1, 'a', undefined)).toBe('agent:a')
   })
 })
 
@@ -201,10 +196,35 @@ describe('AgentTabs closed-tab reasons', () => {
     const a = tabs.open(1, 'main', 'Race A')
     const b = tabs.open(1, 'other', 'Race B')
     tabs.closeAllOwnedBy(1, 'main')
-    expect(() => tabs.resolve(1, 'main', a.id, false)).toThrow(`Tab "${a.id}" was closed: the session that owned it ended or restarted.`)
+    expect(() => tabs.resolve(1, 'main', a.id)).toThrow(`Tab "${a.id}" was closed: the session that owned it ended or restarted.`)
     t = IDLE_TAB_MS + 1
     tabs.sweepIdle()
-    expect(() => tabs.resolve(1, 'other', b.id, false)).toThrow('was closed: nobody used it for 10 minutes.')
-    expect(() => tabs.resolve(1, 'other', 'agent:never', false)).toThrow('not found — it may have been closed.')
+    expect(() => tabs.resolve(1, 'other', b.id)).toThrow('was closed: nobody used it for 10 minutes.')
+    expect(() => tabs.resolve(1, 'other', 'agent:never')).toThrow('not found — it may have been closed.')
+  })
+})
+
+describe('AgentTabs built-in subagent tabs', () => {
+  it('gives each subagent of a session its own tab, owned by the session and idempotent', () => {
+    const { tabs } = setup()
+    const a = tabs.ensureSubagent(1, 'main', 'a1', 'Race: Boa')
+    expect(a).toMatchObject({ id: subagentTabId('main', 'a1'), ownerId: 'main', mainSessionId: 'main', label: 'Race: Boa', subagentId: 'a1', opened: true })
+    expect(tabs.ensureSubagent(1, 'main', 'a1', 'other')).toBe(a)
+    expect(tabs.ensureSubagent(1, 'main', 'a2', 'x').id).not.toBe(a.id)
+    expect(tabs.resolve(1, 'main', a.id)).toBe(a.id)
+  })
+
+  it('counts subagent tabs in the session\'s limit and closes them with the session', () => {
+    const { tabs } = setup()
+    for (let i = 0; i < MAX_AGENT_TABS; i++) tabs.ensureSubagent(1, 'main', `a${i}`, '')
+    expect(() => tabs.ensureSubagent(1, 'main', 'seventh', '')).toThrow(/6 agent browser tabs/)
+    expect(tabs.closeAllOwnedBy(1, 'main')).toHaveLength(MAX_AGENT_TABS)
+  })
+
+  it('sweeps an idle subagent tab', () => {
+    const { tabs, advance } = setup()
+    const a = tabs.ensureSubagent(1, 'main', 'a1', '')
+    advance(IDLE_TAB_MS + 1)
+    expect(tabs.sweepIdle()).toEqual([{ windowId: 1, tabId: a.id }])
   })
 })

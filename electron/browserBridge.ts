@@ -3,8 +3,8 @@ import { createServer, IncomingMessage, Server, ServerResponse } from 'http'
 import { mkdirSync, writeFileSync, chmodSync, existsSync, unlinkSync } from 'fs'
 import { join } from 'path'
 import { tmpdir } from 'os'
-import type { BrowserViewManager } from './browserViews'
-import { AgentTabs, CLAUDE_TAB_ID, isAgentTabId, type SessionInfo } from './agentTabs'
+import type { BrowserViewManager, MeetInput } from './browserViews'
+import { AgentTabs, CLAUDE_TAB_ID, isAgentTabId, subagentTabId, type SessionInfo } from './agentTabs'
 import { guardHookResponse } from './browserGuard'
 import { VIDE_AGENT_SCRIPT } from './videAgent'
 
@@ -17,6 +17,10 @@ export interface MeetTab {
   label: string
   url: string
   title: string
+  // The user took control of the page (Take control): agents wait.
+  held: boolean
+  // A Claude session's built-in subagent the page is for (its agent_id).
+  subagentId?: string
 }
 
 // What an agent is doing in a tab, for the Meet tile's caption and cursor.
@@ -29,6 +33,10 @@ export interface MeetActivity {
 }
 
 const ACTIVITY_DETAIL_MAX = 80
+// A finished subagent's page stays this long, so its end state is seen.
+export const SUBAGENT_TAB_LINGER_MS = 60_000
+// The vide-browser tools that act on a page and so take a tabId (browserTools.ts).
+const TAB_FREE_TOOLS = new Set(['browser_list_tabs', 'browser_use_tab', 'browser_release_tab', 'browser_open_tab', 'browser_close_tab'])
 
 export const BROWSER_OPEN_EXTERNAL_URL_CHANNEL = 'browser:open-external-url'
 const IDLE_SWEEP_INTERVAL_MS = 60_000
@@ -145,6 +153,13 @@ export class BrowserBridge {
   // dedicated Claude tab, or its own `agent:` tab for a vide-agent sub-agent.
   readonly agentTabs: AgentTabs
   private sweepTimer: NodeJS.Timeout | null = null
+  private lingerTimers = new Map<string, NodeJS.Timeout>()
+  // A built-in subagent's description, for its tile (claude.ts's SubagentTracker).
+  private subagentLabel: (windowId: number, instanceId: string, agentId: string) => string = () => ''
+
+  setSubagentLabeler(labeler: (windowId: number, instanceId: string, agentId: string) => string): void {
+    this.subagentLabel = labeler
+  }
   // Window-scoped routes other features hang off this same socket (the
   // vide-scripts MCP server's /run-script), so a vIDE-spawned CLI has one
   // way back into its window rather than one socket per feature.
@@ -178,6 +193,83 @@ export class BrowserBridge {
       this.browserViews.watchAgentTabs(winIdOf(event), Array.isArray(tabIds) ? tabIds.filter((t) => typeof t === 'string') : [], Number(fps))
     })
     ipcMain.handle('meet:open-copy', (event, tabId: string) => this.browserViews.openAgentTabCopy(winIdOf(event), tabId))
+    ipcMain.handle('meet:set-held', (event, tabId: string, held: boolean) => this.setHeld(winIdOf(event), tabId, !!held))
+    ipcMain.on('meet:input', (event, tabId: string, input: MeetInput) => {
+      const windowId = winIdOf(event)
+      // Only a page the user took control of takes their input.
+      if (typeof tabId === 'string' && this.agentTabs.get(windowId, tabId)?.held) this.browserViews.sendUserInput(windowId, tabId, input)
+    })
+  }
+
+  // Take control / Give back on a Meet tile. Agent calls to a held tab fail
+  // with HELD_TAB_MESSAGE until it is given back.
+  setHeld(windowId: number, tabId: string, held: boolean): boolean {
+    if (!isAgentTabId(tabId) || !this.agentTabs.get(windowId, tabId)) return false
+    this.agentTabs.setHeld(windowId, tabId, held)
+    if (held) this.browserViews.focusAgentTab(windowId, tabId)
+    this.pushMeetTabs(windowId)
+    return true
+  }
+
+  // PreToolUse hook on Claude's vide-browser tools (claude.ts). A call from a
+  // built-in subagent (it carries agent_id) goes to that subagent's own tab,
+  // so the parent passes nothing on and each subagent is its own Meet tile.
+  // An empty answer leaves the call alone.
+  async browserToolHook(windowId: number, instanceId: string | undefined, body: string): Promise<Record<string, unknown>> {
+    let event: Record<string, unknown>
+    try {
+      event = JSON.parse(body)
+    } catch {
+      return {}
+    }
+    const agentId = event?.agent_id
+    const tool = typeof event?.tool_name === 'string' ? event.tool_name.replace(/^mcp__vide-browser__/, '') : ''
+    const input = event?.tool_input && typeof event.tool_input === 'object' ? event.tool_input as Record<string, unknown> : null
+    if (!instanceId || typeof agentId !== 'string' || !/^[A-Za-z0-9_-]+$/.test(agentId) || !input) return {}
+    if (TAB_FREE_TOOLS.has(tool) || input.tabId) return {}
+    const mainSessionId = this.sessionInfo(windowId, instanceId)?.mainSessionId ?? instanceId
+    const tabId = subagentTabId(instanceId, agentId)
+    clearTimeout(this.lingerTimers.get(tabId))
+    try {
+      this.agentTabs.ensureSubagent(windowId, instanceId, agentId, this.subagentLabel(windowId, instanceId, agentId), mainSessionId)
+    } catch {
+      // At the tab limit: the call goes on to the session's own tab.
+      return {}
+    }
+    // Its page is made now, like browser_open_tab's: a registered tab with no
+    // page would be pruned by the next request (pruneClosedTabs), and the tile
+    // shows from the subagent's first call.
+    if (!this.browserViews.hasTab(windowId, tabId)) {
+      try {
+        await this.browserViews.navigateAgentTab(windowId, tabId, 'about:blank', { isolated: false })
+      } catch {
+        this.agentTabs.close(windowId, tabId)
+        return {}
+      }
+      this.pushMeetTabs(windowId)
+    }
+    return {
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        updatedInput: { ...input, tabId },
+      },
+    }
+  }
+
+  // A built-in subagent finished: its page stays a minute, then closes and
+  // frees its slot. A subagent that is resumed keeps it.
+  subagentStopped(windowId: number, instanceId: string, agentId: string): void {
+    const tabId = subagentTabId(instanceId, agentId)
+    if (!this.agentTabs.get(windowId, tabId)) return
+    clearTimeout(this.lingerTimers.get(tabId))
+    this.lingerTimers.set(tabId, setTimeout(() => {
+      this.lingerTimers.delete(tabId)
+      const tab = this.agentTabs.get(windowId, tabId)
+      if (!tab || tab.held) return
+      this.agentTabs.close(windowId, tabId, 'its subagent finished')
+      this.browserViews.closeAgentTab(windowId, tabId)
+      this.pushMeetTabs(windowId)
+    }, SUBAGENT_TAB_LINGER_MS))
   }
 
   // The window's agent tabs that have a page, optionally of one main session.
@@ -194,6 +286,8 @@ export class BrowserBridge {
         label: tab.label,
         url: info.url,
         title: info.title,
+        held: tab.held,
+        ...(tab.subagentId ? { subagentId: tab.subagentId } : {}),
       })
     }
     return tabs
@@ -227,6 +321,8 @@ export class BrowserBridge {
   stop(): void {
     if (this.sweepTimer) clearInterval(this.sweepTimer)
     this.sweepTimer = null
+    this.lingerTimers.forEach(clearTimeout)
+    this.lingerTimers.clear()
     this.server?.close()
     this.server = null
   }
@@ -320,6 +416,11 @@ export class BrowserBridge {
     const instanceHeader = req.headers['x-vide-instance-id']
     const instanceId = (Array.isArray(instanceHeader) ? instanceHeader[0] : instanceHeader) || undefined
 
+    if (req.url === '/browser-tool-hook') {
+      this.endJson(res, await this.browserToolHook(windowId, instanceId, body))
+      return
+    }
+
     const extraRoute = req.url ? this.extraRoutes.get(req.url) : undefined
     if (extraRoute) {
       const hangUp = new AbortController()
@@ -337,11 +438,11 @@ export class BrowserBridge {
     const mainSessionId = session?.mainSessionId ?? instanceId
     const explicitTabId = new URLSearchParams(body).get('tabId') || undefined
     // Resolved once; all handlers below use this rather than hardcoding CLAUDE_TAB_ID.
-    const resolveTab = () => this.agentTabs.resolve(windowId, instanceId, explicitTabId, subAgent)
+    const resolveTab = () => this.agentTabs.resolve(windowId, instanceId, explicitTabId)
 
     if (req.url === '/list-tabs') {
       const tabs = this.browserViews.listUserTabs(windowId)
-      this.endJson(res, { tabs, activeTabId: this.agentTabs.target(windowId, instanceId) ?? this.agentTabs.defaultTabId(instanceId, subAgent) })
+      this.endJson(res, { tabs, activeTabId: this.agentTabs.target(windowId, instanceId) ?? this.agentTabs.defaultTabId(instanceId) })
       return
     }
     if (req.url === '/use-tab') {
@@ -354,9 +455,9 @@ export class BrowserBridge {
     }
     if (req.url === '/release-tab') {
       this.agentTabs.release(windowId, instanceId)
-      const activeTabId = this.agentTabs.defaultTabId(instanceId, subAgent)
+      const activeTabId = this.agentTabs.defaultTabId(instanceId)
       // If the dedicated Claude tab was closed while a user tab was active,
-      // silently recreate it so the next tool call doesn't error. (A sub-agent's
+      // silently recreate it so the next tool call doesn't error. (A session's
       // own tab is made on its next navigate.)
       if (activeTabId === CLAUDE_TAB_ID && !this.browserViews.hasTab(windowId, CLAUDE_TAB_ID)) {
         await this.browserViews.navigateClaudeTab(windowId, 'about:blank')
@@ -386,7 +487,7 @@ export class BrowserBridge {
         throw new Error(`Tab "${explicitTabId}" is not a tab from browser_open_tab, so it cannot be closed here`)
       }
       // Throws for a tab the user holds.
-      this.agentTabs.resolve(windowId, instanceId, explicitTabId, subAgent)
+      this.agentTabs.resolve(windowId, instanceId, explicitTabId)
       this.agentTabs.close(windowId, explicitTabId, 'browser_close_tab closed it')
       this.browserViews.closeAgentTab(windowId, explicitTabId)
       this.pushMeetTabs(windowId)
@@ -402,8 +503,9 @@ export class BrowserBridge {
       if (tabId === CLAUDE_TAB_ID) {
         await this.browserViews.navigateClaudeTab(windowId, url)
       } else if (isAgentTabId(tabId)) {
-        // A sub-agent's own tab is created by its first navigate.
-        const tab = this.agentTabs.get(windowId, tabId) ?? this.agentTabs.ensureDefault(windowId, instanceId ?? '', 'Sub-agent', mainSessionId)
+        // A session's own tab is created by its first navigate. A main
+        // session's has no label: its tile shows the session's name.
+        const tab = this.agentTabs.get(windowId, tabId) ?? this.agentTabs.ensureDefault(windowId, instanceId ?? '', subAgent ? 'Sub-agent' : '', mainSessionId)
         this.emitActivity(windowId, tabId, 'Navigating to', url)
         try {
           await this.browserViews.navigateAgentTab(windowId, tabId, url, { isolated: tab.isolated })

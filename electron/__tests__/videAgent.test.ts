@@ -274,4 +274,11 @@ describe('the vide-agent script', () => {
     expect(videAgentPrompt(true)).toContain('OpenAI Codex')
     expect(videAgentPrompt(false)).not.toContain('Codex')
   })
+
+  it('points browser work at Claude\'s own subagents, with or without Codex', () => {
+    for (const codex of [true, false]) {
+      expect(videAgentPrompt(codex)).toContain('the Agent tool')
+      expect(videAgentPrompt(codex)).toContain('Agent Meet')
+    }
+  })
 })

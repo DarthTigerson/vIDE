@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import type { CSSProperties } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import type { CSSProperties, KeyboardEvent, MouseEvent, WheelEvent } from 'react'
 import type { MeetTab } from '@/types/api'
 import { useClaudeStore } from '@/stores/claudeStore'
 import { useFileStore } from '@/stores/fileStore'
@@ -12,16 +12,19 @@ import { pickClaudeGif } from '@/assets/claudeGifs'
 import { pickRockyGif } from '@/assets/rockyGifs'
 import { pickCodexGif } from '@/assets/codexGifs'
 import { gifHueRotationDeg } from '@/lib/claudeInstanceHues'
+import { keyInputs, modifiersOf } from '@/lib/meetInput'
+import { isMac } from '@/lib/platform'
 
 // Tiles narrower than this drop the caption, URL and tag.
 const SMALL_TILE_PX = 260
 const FALLBACK_HUE = '#D97757'
 // The name a sub-agent's first page has until it is given another.
 const DEFAULT_LABEL = 'Sub-agent'
+const MOUSE_BUTTONS = ['left', 'middle', 'right'] as const
 
 // What a tile shows about the session behind it: its colour, name, logo kind,
 // and whether it has finished. A page opened by a built-in subagent belongs to
-// the main session itself.
+// the main session itself; a session's own page is named after the session.
 function useTileOwner(tab: MeetTab) {
   const projectRoot = useFileStore((s) => s.projectRoot)
   const ownerId = tab.ownerInstanceId || tab.mainSessionId
@@ -29,13 +32,14 @@ function useTileOwner(tab: MeetTab) {
   const kind = useClaudeStore((s) => s.instances.find((i) => i.id === ownerId)?.kind ?? 'claude')
   const isSub = useClaudeStore((s) => !!s.instances.find((i) => i.id === ownerId)?.parentId)
   const name = useClaudeStore((s) =>
-    isSub && (!tab.label || tab.label === DEFAULT_LABEL)
+    !tab.label || tab.label === DEFAULT_LABEL
       ? sessionLabel(s.instances, s.titleByInstance, projectRoot, ownerId)
-      : tab.label || 'Page')
-  // A sub-agent session is done once it stops working; a built-in subagent's
-  // page, once all of the main session's subagents are.
+      : tab.label)
+  // A session is done once it stops working; a built-in subagent's page, once
+  // that subagent is (a page from browser_open_tab: once all of them are).
   const done = useClaudeStore((s) => {
-    if (isSub) return !(s.busyByInstance[ownerId] ?? false)
+    if (tab.subagentId) return (s.subagentsByInstance[tab.mainSessionId] ?? []).find((a) => a.id === tab.subagentId)?.status === 'done'
+    if (isSub || !tab.label) return !(s.busyByInstance[ownerId] ?? false)
     const subagents = s.subagentsByInstance[tab.mainSessionId] ?? []
     return subagents.length > 0 && subagents.every((a) => a.status === 'done')
   })
@@ -60,14 +64,16 @@ function TileLogo({ kind, hue, done, small }: { kind: string; hue: string; done:
   )
 }
 
-// One sub-agent's page: a title bar and the latest frame. View only: nothing
-// here reaches the page, and a click only changes the Meet's view.
-export function MeetTile({ tab, rect, big, active, onSelect }: {
+// One agent's page: a title bar and the latest frame. View only until the
+// user takes control: then their mouse and keys go to the page (agents wait),
+// until they give it back.
+export function MeetTile({ tab, rect, big, active, onSelect, onHeld }: {
   tab: MeetTab
   rect: Rect | null
   big: boolean
   active: boolean
   onSelect: () => void
+  onHeld: (held: boolean) => void
 }) {
   const owner = useTileOwner(tab)
   const frame = useMeetStore((s) => s.frames[tab.tabId])
@@ -80,8 +86,43 @@ export function MeetTile({ tab, rect, big, active, onSelect }: {
     return () => clearTimeout(timer)
   }, [activity])
 
+  const pageRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (tab.held) pageRef.current?.focus()
+  }, [tab.held])
+
   const small = !!rect && rect.w < SMALL_TILE_PX
   const scale = rect ? pageScale(rect.w) : 1
+  const send = (input: Parameters<typeof window.api.meetInput>[1]) => window.api.meetInput(tab.tabId, input)
+  // Tile pixels to page pixels.
+  const at = (e: MouseEvent | WheelEvent) => {
+    const box = pageRef.current!.getBoundingClientRect()
+    return { x: (e.clientX - box.left) / scale, y: (e.clientY - box.top) / scale }
+  }
+  const mouse = (type: 'mouseDown' | 'mouseUp' | 'mouseMove') => (e: MouseEvent) => {
+    if (type === 'mouseDown') pageRef.current?.focus()
+    e.preventDefault()
+    send({ type, ...at(e), button: MOUSE_BUTTONS[e.button] ?? 'left', clickCount: Math.max(1, e.detail), modifiers: modifiersOf(e) })
+  }
+  const key = (phase: 'down' | 'up') => (e: KeyboardEvent) => {
+    // Every key is the page's, not vIDE's (Esc too: Give back is the way out).
+    e.preventDefault()
+    e.stopPropagation()
+    for (const input of keyInputs(e, phase, isMac)) send(input)
+  }
+  const controls = tab.held
+    ? {
+        tabIndex: 0,
+        onMouseDown: mouse('mouseDown'),
+        onMouseUp: mouse('mouseUp'),
+        onMouseMove: mouse('mouseMove'),
+        onContextMenu: (e: MouseEvent) => e.preventDefault(),
+        onWheel: (e: WheelEvent) => send({ type: 'mouseWheel', ...at(e), deltaX: e.deltaX, deltaY: e.deltaY, modifiers: modifiersOf(e) }),
+        onKeyDown: key('down'),
+        onKeyUp: key('up'),
+        onClick: (e: MouseEvent) => e.stopPropagation(),
+      }
+    : {}
   const style = {
     '--hue': owner.hue,
     ...(rect ? { left: rect.x, top: rect.y, width: rect.w, height: rect.h } : {}),
@@ -91,15 +132,15 @@ export function MeetTile({ tab, rect, big, active, onSelect }: {
     <div
       role="group"
       tabIndex={0}
-      aria-label={`${owner.name} page, view only`}
+      aria-label={`${owner.name} page, ${tab.held ? 'you are in control' : 'view only'}`}
       data-meet-tile={tab.tabId}
       hidden={!rect}
       onClick={onSelect}
       onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) onSelect() }}
       className={[
         'absolute overflow-hidden rounded-[9px] border-2 bg-[#2b2d31] outline-none transition-[left,top,width,height,border-color,box-shadow] duration-[350ms] ease-out motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-accent',
-        big ? 'cursor-default' : 'cursor-zoom-in',
-        active ? 'border-[var(--hue)] shadow-[0_0_0_3px_color-mix(in_srgb,var(--hue)_28%,transparent)]' : 'border-[#2e3036]',
+        big || tab.held ? 'cursor-default' : 'cursor-zoom-in',
+        tab.held ? 'border-accent ring-[3px] ring-accent/30' : active ? 'border-[var(--hue)] shadow-[0_0_0_3px_color-mix(in_srgb,var(--hue)_28%,transparent)]' : 'border-[#2e3036]',
       ].join(' ')}
       style={style}
     >
@@ -109,10 +150,20 @@ export function MeetTile({ tab, rect, big, active, onSelect }: {
         {!small && (
           <>
             <span className="min-w-0 flex-1 truncate font-mono text-[0.68rem] text-[#9a9ca3]">{tab.url}</span>
-            <span className="shrink-0 rounded border border-[#2e3036] px-[5px] text-[0.66rem] text-[#9a9ca3]">View only</span>
+            {tab.held
+              ? <span className="shrink-0 rounded bg-accent/20 px-[5px] text-[0.66rem] text-accent">You're in control</span>
+              : <span className="shrink-0 rounded border border-[#2e3036] px-[5px] text-[0.66rem] text-[#9a9ca3]">View only</span>}
           </>
         )}
         {small && <span className="flex-1" />}
+        <button
+          type="button"
+          title={tab.held ? 'Give the page back to the agent' : 'Take control of this page: the agent waits until you give it back'}
+          onClick={(e) => { e.stopPropagation(); onHeld(!tab.held) }}
+          className={`shrink-0 rounded px-[6px] text-[0.66rem] font-medium ${tab.held ? 'bg-accent text-on-accent hover:opacity-90' : 'border border-[#2e3036] text-[#e7e7e9] hover:bg-white/10'}`}
+        >
+          {tab.held ? 'Give back' : small ? 'Take' : 'Take control'}
+        </button>
         <button
           type="button"
           title="Open a copy in vIDE browser"
@@ -127,7 +178,7 @@ export function MeetTile({ tab, rect, big, active, onSelect }: {
           </svg>
         </button>
       </div>
-      <div className="absolute inset-x-0 bottom-0 top-[26px] overflow-hidden bg-white">
+      <div ref={pageRef} {...controls} className="absolute inset-x-0 bottom-0 top-[26px] overflow-hidden bg-white outline-none">
         {frame ? (
           <img src={frame} alt="" draggable={false} className="pointer-events-none h-full w-full select-none object-fill" />
         ) : (
@@ -140,7 +191,7 @@ export function MeetTile({ tab, rect, big, active, onSelect }: {
             style={{ left: activity.point.x * scale, top: activity.point.y * scale }}
           />
         )}
-        {activity && !small && (
+        {activity && !small && !tab.held && (
           <div className="absolute bottom-2 left-2 max-w-[calc(100%-70px)] truncate rounded-md bg-[rgba(18,18,20,.84)] px-[9px] py-1 text-[0.72rem] text-white">
             <b className="font-semibold" style={{ color: owner.hue }}>{activity.action}</b> {activity.detail}
           </div>

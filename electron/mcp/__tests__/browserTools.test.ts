@@ -3,7 +3,7 @@ import { createServer, IncomingMessage, Server, ServerResponse } from 'http'
 import { mkdtempSync, rmSync, existsSync, unlinkSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
-import { buildBrowserTools } from '../browserTools'
+import { buildBrowserTools, BROWSER_INSTRUCTIONS } from '../browserTools'
 import type { McpToolDef } from '../protocol'
 
 function readBody(req: IncomingMessage): Promise<string> {
@@ -238,10 +238,11 @@ describe('browserTools — per-agent tabs', () => {
     expect(new URLSearchParams(seen[1].body).get('tabId')).toBe('agent:abc123')
   })
 
-  it('tells Claude to open one tab per subagent', () => {
+  it('says every subagent gets its own tab without being handed one, and pages show in the Meet', () => {
     const tools = buildBrowserTools(socketPath, '5')
-    for (const name of ['browser_navigate', 'browser_open_tab']) {
-      expect(findTool(tools, name).description).toContain('browser_open_tab once per subagent')
-    }
+    expect(findTool(tools, 'browser_navigate').description).toContain('Every subagent gets its own tab')
+    expect(findTool(tools, 'browser_open_tab').description).toContain('so does each of your subagents')
+    expect(BROWSER_INSTRUCTIONS).toContain('there is no tabId to pass on')
+    expect(BROWSER_INSTRUCTIONS).toContain('Agent Meet')
   })
 })

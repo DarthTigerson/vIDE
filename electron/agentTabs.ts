@@ -4,7 +4,8 @@ import { randomBytes } from 'crypto'
 // Electron: BrowserBridge calls it per request and BrowserViewManager owns the
 // real views. See docs/superpowers/specs/2026-12-22-browser-grid-design.md.
 
-// The one tab a top-level session drives (VIDE-53); never counted as an agent tab.
+// The tab a request with no session drives (Bridge/llama, VIDE-53); never
+// counted as an agent tab. A session has an `agent:` tab of its own instead.
 export const CLAUDE_TAB_ID = 'claude-controlled'
 export const AGENT_TAB_PREFIX = 'agent:'
 export const MAX_AGENT_TABS = 6
@@ -16,6 +17,10 @@ const MAX_CLOSED_REASONS = 200
 
 export function isAgentTabId(id: string): boolean {
   return id.startsWith(AGENT_TAB_PREFIX)
+}
+
+export function subagentTabId(instanceId: string, agentId: string): string {
+  return `${AGENT_TAB_PREFIX}${instanceId}.${agentId}`
 }
 
 export interface AgentTab {
@@ -34,6 +39,10 @@ export interface AgentTab {
   // root, or the session that called browser_open_tab). Tabs are grouped, and
   // limited, by it; undefined is the window's ungrouped bucket (VIDE-200).
   mainSessionId?: string
+  // A Claude session's built-in subagent (the Agent tool) that the tab is for:
+  // the hooks' agent_id. Its PreToolUse hook points the subagent's browser
+  // calls here, so it needs no tabId.
+  subagentId?: string
 }
 
 // What the resolver says about a session (main.ts wires it from VideAgents).
@@ -79,16 +88,16 @@ export class AgentTabs {
   // session took over with use_tab, else the session's own default. A user tab
   // id comes back unchecked (the caller knows which exist). Touches an agent
   // tab it lands on, and refuses one the user holds.
-  resolve(windowId: number, instanceId: string | undefined, tabId: string | undefined, isSubAgent: boolean): string {
+  resolve(windowId: number, instanceId: string | undefined, tabId: string | undefined): string {
     let id: string
     if (tabId) {
-      if (isAgentTabId(tabId) && !this.get(windowId, tabId) && tabId !== this.defaultTabId(instanceId, isSubAgent)) {
+      if (isAgentTabId(tabId) && !this.get(windowId, tabId) && tabId !== this.defaultTabId(instanceId)) {
         const why = this.closedWhy.get(this.targetKey(windowId, tabId))
         throw new Error(`Tab "${tabId}" ${why ? `was closed: ${why}.` : 'not found — it may have been closed.'} Call browser_open_tab to get a new one.`)
       }
       id = tabId
     } else {
-      id = this.targets.get(this.targetKey(windowId, instanceId)) ?? this.defaultTabId(instanceId, isSubAgent)
+      id = this.targets.get(this.targetKey(windowId, instanceId)) ?? this.defaultTabId(instanceId)
     }
     const tab = this.get(windowId, id)
     if (tab) {
@@ -98,9 +107,10 @@ export class AgentTabs {
     return id
   }
 
-  // `agent:<instanceId>` for a vide-agent sub-agent, else the shared Claude tab.
-  defaultTabId(instanceId: string | undefined, isSubAgent: boolean): string {
-    return isSubAgent && instanceId ? `${AGENT_TAB_PREFIX}${instanceId}` : CLAUDE_TAB_ID
+  // `agent:<instanceId>` for any session (so the Meet shows it), else the
+  // shared Claude tab of a request with no session.
+  defaultTabId(instanceId: string | undefined): string {
+    return instanceId ? `${AGENT_TAB_PREFIX}${instanceId}` : CLAUDE_TAB_ID
   }
 
   use(windowId: number, instanceId: string | undefined, tabId: string): void {
@@ -141,13 +151,23 @@ export class AgentTabs {
     return this.add(windowId, { id, ownerId: instanceId, label, isolated, held: false, lastUsed: this.now(), opened: true, mainSessionId })
   }
 
-  // A sub-agent's default tab, registered the first time it navigates there.
+  // A session's default tab, registered the first time it navigates there.
   // Idempotent: returns the existing tab.
   ensureDefault(windowId: number, instanceId: string, label: string, mainSessionId?: string): AgentTab {
     const id = `${AGENT_TAB_PREFIX}${instanceId}`
     const existing = this.get(windowId, id)
     if (existing) return existing
     return this.add(windowId, { id, ownerId: instanceId, label, isolated: false, held: false, lastUsed: this.now(), opened: false, mainSessionId })
+  }
+
+  // A built-in subagent's tab, registered by its first browser call (its
+  // PreToolUse hook). Owned by the session it runs in, so it closes with it,
+  // and swept when idle like an opened tab. Idempotent.
+  ensureSubagent(windowId: number, instanceId: string, agentId: string, label: string, mainSessionId: string = instanceId): AgentTab {
+    const id = subagentTabId(instanceId, agentId)
+    const existing = this.get(windowId, id)
+    if (existing) return existing
+    return this.add(windowId, { id, ownerId: instanceId, label, isolated: false, held: false, lastUsed: this.now(), opened: true, mainSessionId, subagentId: agentId })
   }
 
   // `why` is told to an agent that later asks for the tab, so it can tell a

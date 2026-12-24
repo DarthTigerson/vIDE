@@ -380,6 +380,8 @@ export function createMobileApi(wsUrl: string): Window['api'] {
     meetList: stubInvoke([] as never[]),
     meetWatch: stubInvoke(undefined as void),
     meetOpenCopy: stubInvoke(false),
+    meetSetHeld: stubInvoke(false),
+    meetInput: stubSend(),
     onMeetTabs: stubOn(),
     onMeetFrame: stubOn(),
     onMeetActivity: stubOn(),
