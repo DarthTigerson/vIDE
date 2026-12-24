@@ -1,4 +1,15 @@
 # vIDE
+## v0.4.6 (2026-12-24)
+- **Every agent in the Meet**: any Claude or Codex session that uses the vIDE browser now shows its page in Agent Meet, main sessions included, not only sub-agents. Each of Claude's own sub-agents gets a page of its own automatically, named after its task, so asking for "agents in the browser" just works with no setup. A finished sub-agent's page stays for a minute so you can see where it ended, then closes
+- **Take control**: every Meet tile has a Take control button. Your mouse, scrolling and typing then go straight to that page, with copy, paste and undo working as usual, while the agent waits. Give back hands the page back to the agent, so you can log in or get past a cookie banner without leaving the Meet
+- **Meet layout follows the agents**: a single page fills the Meet, and it switches to a grid as more agents join. Once you pick a view yourself it stays, until the Meet is down to one page again
+- Claude now uses its own sub-agents when asked for agents that work in the browser, instead of trying to start Codex or terminal sub-agents
+
+**Bug fixes**
+- Fixed vIDE Canvas pages not being able to save data, take file uploads, ask Claude or show comments in the released app: the part of vIDE that gives pages these features was missing from the 0.4.5 download
+- Fixed background sub-agents in the chat view getting stuck forever when they asked for permission after Claude's turn had ended. Their prompts disappeared before you could answer them
+
+
 ## v0.4.5 (2026-12-23)
 - **vIDE Canvas (Beta)**: Claude, Codex and Bridge can now publish HTML pages that open in a vIDE browser tab, and each change is kept as a version you can go back to. A canvas can be a single page, a board with options side by side, or a slide deck you can export as PDF or PowerPoint. Pages can save data, take file uploads, ask Claude a question and collect your comments, and a comment's Send to agent always asks you first. Pages pick up vIDE's theme colours. Canvases only exist in sessions vIDE starts, and you can turn them off in Settings > Agent Tooling. Sharing over your network is coming soon
 - **Canvas app**: a sidebar panel lists the project's canvases with thumbnails, in a list or a grid, filtered by kind. Pin, restore or delete them from there or from the Action Palette. Publishing, templates and restores show as preview cards in the chat view, and boards get zoom controls in the browser toolbar
